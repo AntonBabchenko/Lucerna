@@ -1160,10 +1160,11 @@
       "reason": {
         "noBuildForTarget": "尚未发布适用于该 Minecraft 版本和加载器的构建。",
         "noProjectToAsk": "此 jar 未关联模组页面，因此无法自动重新获取。",
-        "packOrigin": "此模组来自整合包——请改从整合包更新流程更改其版本。",
+        "packOrigin": "这个模组包本身会安装这个版本的模组。如果游戏无法用它启动，就禁用它 —— 只能用另一个模组包版本来替换。",
         "queryFailed": "无法检查替代项——请稍后重试。",
         "loaderTooOld": "此模组是为与此实例不同的 Minecraft 版本构建的——其加载器已是您所用版本的最新版本。重新安装无济于事；请将实例的 Minecraft 版本改为匹配的版本，或移除此模组。",
-        "loaderTooOldFor": "为 Minecraft {mc} 构建。此实例运行的是其他版本，且其加载器已是该版本可用的最新版本——重新安装无济于事。请将实例的 Minecraft 版本改为匹配的版本，或移除此模组。"
+        "loaderTooOldFor": "为 Minecraft {mc} 构建。此实例运行的是其他版本，且其加载器已是该版本可用的最新版本——重新安装无济于事。请将实例的 Minecraft 版本改为匹配的版本，或移除此模组。",
+        "packOriginCovered": "此模组来自整合包，可通过上方按钮修复。"
       },
       "unjudgedReason": {
         "unreadable": "无法读取该文件。",
@@ -1183,7 +1184,21 @@
         "removed": "已移除",
         "failedBadge": "失败"
       },
-      "doneBtn": "完成"
+      "doneBtn": "完成",
+      "pack": {
+        "restoreTitle": "整合包“{pack} {version}”中的模组适用于 {platform}",
+        "restoreTitleGeneric": "整合包“{pack} {version}”中的模组适用于其他运行环境",
+        "restoreBodyMc": "此实例当前使用 Minecraft {instanceMc}。请恢复为整合包所需的版本。",
+        "restoreBodyLoader": "此实例当前使用的模组加载器与整合包要求不符。请恢复为整合包所需的加载器。",
+        "restoreBodyBoth": "此实例当前使用 Minecraft {instanceMc}，模组加载器也与整合包要求不符。请恢复为整合包所需的运行环境。",
+        "restoreBtn": "恢复为 {platform}",
+        "restoreBtnGeneric": "恢复整合包的运行环境",
+        "switchBtn": "选择其他整合包版本（{count} 个适用于 {instancePlatform}）",
+        "noAlternatives": "此整合包没有适用于 {instancePlatform} 的其他版本。",
+        "matchesTitle": "整合包“{pack} {version}”本身就包含这些版本的模组",
+        "unavailable": "无法获取整合包“{pack}”适用的 Minecraft 版本信息。",
+        "retryBtn": "重试"
+      }
     },
     "ops": {
       "onlyTargets": "{count, plural, =1 {仅此一项} other {仅这些}}",
@@ -1518,7 +1533,8 @@
       "riskLoaderChange": "模组加载器 {from} → {to}。为旧加载器版本构建的模组可能无法加载。",
       "riskCustomizationsUser": "您自行添加的 {count} 个模组将被保留。它们是为当前版本选择的，可能无法在此版本中工作。",
       "riskCustomizationsManual": "手动放置的 {count} 个 jar 将被保留，且不会检查兼容性。",
-      "riskBundledOverrides": "更改版本不会重新应用整合包内置的配置文件——您当前的配置保持原样。如果新版本需要自己的配置，请在之后使用「重新导入整合包文件」。"
+      "riskBundledOverrides": "更改版本不会重新应用整合包内置的配置文件——您当前的配置保持原样。如果新版本需要自己的配置，请在之后使用「重新导入整合包文件」。",
+      "filterLoaderLabel": "模组加载器"
     },
     "manual": {
       "title": "完成安装“{pack}”",
@@ -1616,6 +1632,15 @@
         "heading": "{count, plural, one {# 个整合包文件仍需要手动下载} other {# 个整合包文件仍需要手动下载}}",
         "maybeManual": "可能是仍需下载的文件之一"
       }
+    },
+    "restore": {
+      "title": "恢复为 Minecraft {packMc}？",
+      "titleLoader": "恢复整合包所需的模组加载器？",
+      "body": "将按当前已安装的版本重新应用整合包“{pack}”，不会更改任何模组文件。",
+      "bodyWithChanges": "将按当前已安装的版本重新应用整合包“{pack}”，以下文件将发生变化：",
+      "alreadyMatches": "此实例已使用整合包指定的 Minecraft 和模组加载器，恢复操作不会带来任何变化。",
+      "confirmBtn": "恢复",
+      "cancelBtn": "取消"
     }
   },
   "servers": {
