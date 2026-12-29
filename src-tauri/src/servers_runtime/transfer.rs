@@ -363,13 +363,17 @@ impl russh::client::Handler for CaptureHostKey {
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &russh::keys::ssh_key::PublicKey,
+        server_key: &russh::keys::PublicKeyOrCertificate,
     ) -> std::result::Result<bool, Self::Error> {
         // SSH wire-format encoding of the public key → stable SHA-256 hex
-        // fingerprint. `to_bytes` only fails on an encoding bug, not on
-        // attacker input; treat a failure as "no fingerprint" so the caller's
-        // TOFU check rejects rather than silently trusting.
-        let fp = server_public_key
+        // fingerprint. Always the KEY, never a certificate wrapped around it:
+        // that is what every stored `known_host_fp` was computed from. (The
+        // default client config asks for no host certificates.) `to_bytes` only
+        // fails on an encoding bug, not on attacker input; treat a failure as
+        // "no fingerprint" so the caller's TOFU check rejects rather than
+        // silently trusting.
+        let fp = server_key
+            .public_key()
             .to_bytes()
             .ok()
             .map(|bytes| host_key_fingerprint(&bytes));
@@ -1139,6 +1143,30 @@ mod tests {
         let d = tempdir().unwrap();
         let r = enumerate_upload_files(&d.path().join("nope"));
         assert!(r.is_err());
+    }
+
+    /// A stored `known_host_fp` must keep matching across `russh` upgrades, or
+    /// every saved SFTP target reports a changed host key. The expected value
+    /// comes from OpenSSH, not from this code: `ssh-keygen -lf k.pub -E sha256`
+    /// (its base64 as hex), which hashes the same wire bytes.
+    #[tokio::test]
+    async fn captured_host_key_fingerprint_matches_openssh() {
+        let key = russh::keys::ssh_key::PublicKey::from_openssh(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPCuDkV313AQ23k5l3SA4n8x2yKxSuHiOA71i2Q1U9iY",
+        )
+        .unwrap();
+        let captured_fp = Arc::new(std::sync::Mutex::new(None));
+        let mut handler = CaptureHostKey {
+            captured_fp: captured_fp.clone(),
+        };
+        let accepted = russh::client::Handler::check_server_key(&mut handler, &key.into())
+            .await
+            .unwrap();
+        assert!(accepted);
+        assert_eq!(
+            captured_fp.lock().unwrap().as_deref(),
+            Some("7ba363190086aa72b59c9e994ae1a0f0466628b321ab3efa444015f983b7d461")
+        );
     }
 
     #[test]

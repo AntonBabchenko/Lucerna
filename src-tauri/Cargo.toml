@@ -83,7 +83,7 @@ md-5 = "0.11.0"
 # 9.x: every older release was yanked (zip-rs/zip2#1075). Not `deflate`, which
 # in 9.x adds the zlib-rs backend: these two keep the miniz_oxide backend that
 # `flate2` below already brings, as 2.x's `deflate` did.
-zip = { version = "9.0.4", default-features = false, features = ["deflate-flate2", "deflate-zopfli"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2", "deflate-zopfli"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 quick-xml = { version = "0.41", default-features = false, features = ["serialize"] }
 # NBT (de)serialization for the per-instance `servers.dat` saved-server list.
@@ -136,7 +136,7 @@ sigstore-verify = "0.8.0"
 # `hashlink`; the reader calls `prepare`, never `prepare_cached`) and the
 # wasm32-unknown-unknown FFI crate (`sqlite-wasm-rs`).
 rusqlite = { version = "0.41", default-features = false, features = ["bundled"] }
-russh = { version = "0.61.2", default-features = false, features = ["aws-lc-rs", "flate2"] }
+russh = { version = "0.65.4", default-features = false, features = ["aws-lc-rs", "flate2"] }
 russh-sftp = "2.3.0"
 # Screenshot viewer: decode PNG + downscale to cached JPEG thumbnails/previews
 # (thumb::render_data_url). Desktop shortcuts: encode an instance's picture as a

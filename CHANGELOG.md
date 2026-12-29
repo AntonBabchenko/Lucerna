@@ -38,6 +38,20 @@ behaviour is worth knowing, it is stated as a property of the feature under
   crafted `app.db` and `-wal` pair, such as in a copied Modrinth App folder
   picked for import, could make the older SQLite return stale bytes of the
   launcher's memory as profile data.
+- Bumped `serde_json` 1.0.149 → 1.0.157 for RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659. A mod or data pack with a crafted
+  description file could crash the launcher when it read that file.
+- Bumped `russh` 0.61.2 → 0.65.4 for RUSTSEC-2026-0492 and RUSTSEC-2026-0495.
+  Uploading a server over SFTP now ignores channel messages the host had no
+  right to send; the second advisory is about an SSH agent, which Lucerna does
+  not run. Host keys you already trusted stay trusted.
+- Bumped `zbus` 5.15.0 → 5.19.2 for RUSTSEC-2026-0724. On Linux, another
+  program could cut the launcher off from D-Bus, which it uses to bring its open
+  window forward when it is started again.
+- Bumped `ammonia`, `cookie`, `curve25519-dalek`, `url` and `zip` for
+  RUSTSEC-2026-0533, RUSTSEC-2026-0716, RUSTSEC-2026-0594, RUSTSEC-2026-0620,
+  RUSTSEC-2026-0592 and RUSTSEC-2026-0548. Lucerna's own code does not use the
+  affected features.
 
 ## [0.29.0] — 2026-11-07
 
