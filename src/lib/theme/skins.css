@@ -6,8 +6,8 @@
    own box (`input.border`): a field inside a composite box must not get a second
    one. [data-buttons] is only there to outrank the plain bevel in app.css.
 
-   Edges are drawn INSIDE an element's box: lists and dialogs clip what is
-   outside, and sidebar buttons stand 4px apart. */
+   Lists and dialogs clip what is outside an element's box, and sidebar buttons
+   stand 4px apart: an edge that goes outside is a few pixels at most. */
 
 .landscape {
   display: none;
@@ -204,19 +204,24 @@
 
   /* A lighthouse behind the whole sidebar, at any height: the foot stands on the
      bottom edge, the top hangs from the top one, plain sky repeats between them.
+     The foot is on top, or a short sidebar would lose the lantern behind clouds.
      96 pixels wide, so 240px stay covered at every --px. */
   & [data-sidebar] {
     --px: 3px;
     border-right: 2px solid rgb(var(--border-emphasis));
     background:
-      url('./skins/lighthouse-top-day.png') 50% 0 / calc(96 * var(--px)) auto no-repeat,
       url('./skins/lighthouse-foot-day.png') 50% 100% / calc(96 * var(--px)) auto no-repeat,
+      url('./skins/lighthouse-top-day.png') 50% 0 / calc(96 * var(--px)) auto no-repeat,
       url('./skins/lighthouse-sky-day.png') 50% calc(60 * var(--px)) / calc(96 * var(--px)) auto;
     image-rendering: pixelated;
   }
+  /* It inherits: an instance's own picture is not pixel art. */
+  & [data-sidebar] > * {
+    image-rendering: auto;
+  }
   &.dark [data-sidebar] {
     background-image:
-      url('./skins/lighthouse-top-night.png'), url('./skins/lighthouse-foot-night.png'),
+      url('./skins/lighthouse-foot-night.png'), url('./skins/lighthouse-top-night.png'),
       url('./skins/lighthouse-sky-night.png');
   }
   /* A whole number of screen pixels at Windows' usual scales. */
@@ -659,4 +664,21 @@
     border-left: 8px solid currentColor;
     border-right: 0;
   }
+}
+
+/* A refused field says so by .border-danger alone, and every field rule above
+   outweighs it. Last, and as heavy as the heaviest of them. */
+:root:is(
+    [data-style='daynight'],
+    [data-style='forged'],
+    [data-style='bench'],
+    [data-style='cart']
+  )[data-buttons]
+  :is(input, textarea).border.border-danger {
+  --edge: rgb(var(--danger));
+  border-color: rgb(var(--danger));
+}
+/* Its edge is painted under a transparent border, to leave the corners out. */
+:root[data-style='daynight'][data-buttons] :is(input, textarea).border.border-danger {
+  border-color: transparent;
 }
