@@ -3,11 +3,11 @@
   // user added. Native radios, so arrows, Tab and the announced "2 of 3" are the
   // browser's. State and saving are style.svelte.ts.
   import { onMount, tick } from 'svelte';
-  import { t } from '$lib/i18n';
+  import { locale, t } from '$lib/i18n';
   import { commands, type ThemeEntry, type ThemeRead } from '$lib/ipc/bindings';
   import { describeStoreError, formatError } from '$lib/ipc/format-error';
   import { saveFailure } from '$lib/settings/app-settings.svelte';
-  import { THEMES_GUIDE_URL } from '$lib/settings/disclaimer';
+  import { themesGuideUrl } from '$lib/settings/disclaimer';
   import BusyButton from '$lib/ui/BusyButton.svelte';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import { Icon } from '$lib/ui/icons';
@@ -228,7 +228,7 @@
     <button
       type="button"
       class="btn-link inline-flex items-center gap-1 text-sm"
-      onclick={() => void openExternalHttps(THEMES_GUIDE_URL)}
+      onclick={() => void openExternalHttps(themesGuideUrl($locale))}
       data-testid="style-guide"
     >
       {$t('settings.general.appearance.style.guide')}

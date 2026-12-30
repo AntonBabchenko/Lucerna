@@ -1,8 +1,10 @@
 // Settings → Appearance → Style, driven the way a user does.
+import { existsSync } from 'node:fs';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { patch, list, readFile, save, remove, pick } = vi.hoisted(() => ({
+const { patch, list, readFile, save, remove, pick, openUrl } = vi.hoisted(() => ({
+  openUrl: vi.fn(),
   patch: vi.fn(),
   list: vi.fn(),
   readFile: vi.fn(),
@@ -20,8 +22,10 @@ vi.mock('$lib/ipc/bindings', () => ({
     themeDelete: (id: string) => remove(id),
   },
 }));
+vi.mock('$lib/ui/safe-open', () => ({ openExternalHttps: (url: string) => openUrl(url) }));
 vi.mock('$lib/theme/pick-theme-file', () => ({ pickThemeFile: () => pick() }));
 
+import { locale } from '$lib/i18n';
 import type { Theme } from '$lib/ipc/bindings';
 import { __resetAppSettingsForTest, loadAppSettings } from '$lib/settings/app-settings.svelte';
 import { __resetPaintForTest } from '$lib/theme/paint';
@@ -182,6 +186,25 @@ describe('the list', () => {
     list.mockResolvedValue(REFUSED);
     await initStyle('custom:lost');
     await waitFor(() => expect(screen.getByTestId('style-issue').textContent).toContain('locked'));
+  });
+});
+
+describe('the guide link', () => {
+  afterEach(() => locale.set('en'));
+
+  it.each([
+    ['en', 'docs/THEMES.md'],
+    ['ru', 'docs/THEMES.ru.md'],
+    // No guide in this language: the English one, not a page that does not exist.
+    ['zh-Hans', 'docs/THEMES.md'],
+  ])('opens the guide in the language of the interface: %s', async (code, path) => {
+    await open();
+    await locale.set(code);
+    await fireEvent.click(screen.getByTestId('style-guide'));
+    expect(openUrl).toHaveBeenLastCalledWith(
+      expect.stringMatching(new RegExp(`/blob/main/${path}$`)),
+    );
+    expect(existsSync(path)).toBe(true);
   });
 });
 

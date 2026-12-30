@@ -66,9 +66,18 @@ describe('the colour table', () => {
     expect([...list.matchAll(/"(\w+)"/g)].map((m) => m[1])).toEqual(COLOR_NAMES);
   });
 
-  it('is what the guide lists', () => {
-    const guide = read('docs/THEMES.md');
+  it.each(['docs/THEMES.md', 'docs/THEMES.ru.md'])('is what the guide lists: %s', (path) => {
+    const guide = read(path);
     for (const name of COLOR_NAMES) expect(guide, name).toContain(`| \`${name}\` |`);
+  });
+
+  it('is described the same way in both guides', () => {
+    // Everything written in code: keys, values, examples. Only the prose is translated.
+    const code = (path: string) =>
+      (read(path).match(/```[\s\S]*?```|`[^`\n]+`/g) ?? []).map((c) =>
+        c.replace(/"author": .*/, ''),
+      );
+    expect(code('docs/THEMES.ru.md').sort()).toEqual(code('docs/THEMES.md').sort());
   });
 });
 

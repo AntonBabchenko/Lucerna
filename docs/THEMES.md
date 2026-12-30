@@ -1,5 +1,7 @@
 # Making a theme
 
+[Русская версия](THEMES.ru.md)
+
 A Lucerna theme is one small `.json` file: colours for light mode, colours for
 dark mode, and a few choices about shape. It holds no code, no images and no
 links, so a theme from someone else cannot run or download anything.
