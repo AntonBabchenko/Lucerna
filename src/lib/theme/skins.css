@@ -14,7 +14,12 @@
 }
 
 /* The lantern beside the name, in every style but Classic and imported ones. */
-:root:is([data-style='daynight'], [data-style='forged'], [data-style='bench'], [data-style='cart']) {
+:root:is(
+  [data-style='daynight'],
+  [data-style='forged'],
+  [data-style='bench'],
+  [data-style='cart']
+) {
   & [data-ui='brand']::before {
     content: '';
     width: 24px;
@@ -54,7 +59,8 @@
    A 2px edge whose four corner pixels are missing: a transparent border with the
    edge painted into it as four strips, each 2px short at both ends. */
 :root[data-style='daynight'][data-buttons] {
-  & :is(
+  &
+    :is(
       .btn-primary,
       .btn-success,
       .btn-danger,
@@ -144,7 +150,15 @@
   & .btn-lg {
     padding-block: 6px 10px;
   }
-  & :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft):active:not(:disabled) {
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
     box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.2);
   }
   & [data-ui='main-tabs'] [role='tab'] {
@@ -237,7 +251,8 @@
     --seam: rgb(var(--control-track));
   }
 
-  & :is(
+  &
+    :is(
       .btn-primary,
       .btn-success,
       .btn-danger,
@@ -261,14 +276,23 @@
   & .btn-secondary:hover:not(:disabled) {
     background-color: rgb(var(--bg-muted));
   }
-  & :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft):active:not(:disabled) {
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
     border-color: var(--shade) var(--lit) var(--lit) var(--shade);
     box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
   }
   & :is([data-ui='card'], [data-ui='dialog'], [data-ui='popover'], [data-card-shell='tile']) {
     box-shadow: 0 0 0 2px var(--seam);
   }
-  & :is(
+  &
+    :is(
       .filter-control,
       input.border,
       textarea.border,
@@ -421,7 +445,15 @@
   & .btn-secondary:hover:not(:disabled) {
     background-color: rgb(var(--bg-muted));
   }
-  & :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft):active:not(:disabled) {
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
     box-shadow: inset 0 3px 0 rgb(0 0 0 / 0.28);
   }
   & :is(.filter-control, input.border, textarea.border, [data-ui='select'], [data-ui='segmented']) {
@@ -478,7 +510,8 @@
     --ink: #0b0818;
   }
 
-  & :is(
+  &
+    :is(
       .btn-primary,
       .btn-success,
       .btn-danger,
@@ -508,7 +541,15 @@
     border-width: 2px;
     border-color: rgb(var(--border-emphasis));
   }
-  & :is([data-ui='card'], [data-ui='toast'], [data-ui='banner'], [data-ui='dialog'], [data-ui='popover'], [data-card-shell='tile']) {
+  &
+    :is(
+      [data-ui='card'],
+      [data-ui='toast'],
+      [data-ui='banner'],
+      [data-ui='dialog'],
+      [data-ui='popover'],
+      [data-card-shell='tile']
+    ) {
     box-shadow: 4px 4px 0 var(--ink);
   }
   /* On the darkened page the ink cannot be seen. */
@@ -520,7 +561,15 @@
     margin-bottom: 3px;
     box-shadow: 0 3px 0 var(--ink);
   }
-  & :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft):active:not(:disabled) {
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
     transform: translateY(3px);
     box-shadow: none;
   }
