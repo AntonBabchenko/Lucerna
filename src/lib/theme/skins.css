@@ -37,6 +37,17 @@
     background-color: rgb(var(--control-thumb));
     box-shadow: none;
   }
+  /* .btn-lg's `text-base` is also Tailwind's colour for --bg-base, so the big
+     buttons would write in the page colour. */
+  & .btn-primary {
+    color: rgb(var(--on-accent));
+  }
+  & .btn-success {
+    color: rgb(var(--on-success));
+  }
+  & .btn-danger {
+    color: rgb(var(--on-danger));
+  }
 }
 
 /* ── Day and Night ───────────────────────────────────────────────────────────
