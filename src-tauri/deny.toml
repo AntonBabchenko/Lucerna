@@ -14,7 +14,8 @@ version = 2
 yanked = "deny"
 # Most entries below are `unmaintained` advisories on a DEEP TRANSITIVE
 # dependency we do not control and cannot upgrade, grouped by the upstream that
-# pulls them in. The ONE exception to "never ignore a vulnerability" is the
+# pulls them in. (chrono is the one that is also a direct dependency; see its
+# entry.) The ONE exception to "never ignore a vulnerability" is the
 # quick-xml build-dependency block at the end: our runtime quick-xml is patched
 # (>= 0.41.0); those two IDs flag only a build-time-only copy with no upstream
 # fix (see the block comment). A genuinely new advisory — any other
@@ -50,6 +51,13 @@ ignore = [
   "RUSTSEC-2026-0370", # zvariant
   "RUSTSEC-2026-0371", # zbus_names
   "RUSTSEC-2026-0372", # zvariant_derive
+  # chrono (unmaintained 2026, "no safe upgrade", every version affected; no
+  # vulnerability is reported). The one entry here that is also a DIRECT
+  # dependency: Lucerna formats and stores timestamps with it. russh-sftp,
+  # russh-util and trash pull it in too, so dropping our own use would not clear
+  # the finding. Remove when Lucerna moves to `jiff`/`time` and those crates drop
+  # it. A vulnerability in chrono would be a new id and still fails CI.
+  "RUSTSEC-2026-0543", # chrono
   # ── Build-dependency-only quick-xml DoS (the "never ignore a vuln" exception) ──
   # Our RUNTIME quick-xml is pinned to >= 0.41.0 (patched — see Cargo.toml). These
   # two flag ONLY the copy pulled at BUILD time by `plist`
