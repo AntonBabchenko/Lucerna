@@ -18,6 +18,7 @@
   import { Icon } from '$lib/ui/icons';
   import { rainbowFx } from '$lib/fx/rainbow-fx.svelte';
   import { t } from '$lib/i18n';
+  import { dragArea } from '$lib/window/own-frame';
   import { tooltip } from '$lib/ui/tooltip';
   import { validateOfflineName } from '$lib/accounts/offline-name';
   import { serversUi } from '$lib/servers/servers-ui.svelte';
@@ -392,6 +393,7 @@
     outside <aside> would be invisible to that measurement and get clipped.
   -->
   {#if dataRootFallbackReason}
+    <div class="window-strip" data-tauri-drag-region={dragArea()}></div>
     <div
       class="mb-3 flex items-start gap-2 rounded-md bg-warning-bg border border-warning-text px-3 py-2 text-xs text-warning-text"
       data-testid="data-root-fallback-banner-compact"
@@ -409,11 +411,17 @@
     window's min-height floor.
   -->
   <div data-sidebar-content class="flex flex-col gap-3">
-    <div class="flex items-center justify-between" data-ui="brand">
-      <span class="font-heading font-bold text-lg text-primary">Lucerna</span>
+    <div
+      class="flex items-center justify-between"
+      data-ui="brand"
+      data-tauri-drag-region={dragArea()}
+    >
+      <span class="font-heading font-bold text-lg text-primary" data-tauri-drag-region={dragArea()}
+        >Lucerna</span
+      >
       <button
         type="button"
-        class="btn-icon btn-icon-sm"
+        class="btn-icon btn-icon-sm shrink-0 {compact ? 'mr-[var(--window-mini-end)]' : ''}"
         aria-label={compact ? $t('sidebar.compactExpand') : $t('sidebar.compactCollapse')}
         use:tooltip={compact ? $t('sidebar.compactExpand') : $t('sidebar.compactCollapse')}
         onclick={onToggleCompact}

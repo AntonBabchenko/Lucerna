@@ -62,6 +62,7 @@ src/lib/i18n/                       Locales (en, ru) + generated key union
 src/lib/changelog/locales/          Changelog translations: one Keep-a-Changelog mirror of CHANGELOG.md per locale (ru complete, parity-tested)
 src/lib/theme/                      Light/dark mode, styles, imported themes (tokens, contrast, painting)
 src/lib/ui/                         Shared design-system primitives
+src/lib/window/                     The launcher's own window buttons and drag areas (Windows)
 src/app.css                         Tailwind imports + minimal global CSS
 src/app.html                        SvelteKit HTML shell (page title lives here)
 static/                             Static assets served at root

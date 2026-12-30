@@ -18,6 +18,7 @@
 //! whole screen, since the compact/expanded layout is driven by a CSS state
 //! flag rather than the live window size.
 
+pub mod frame;
 pub mod geometry;
 pub mod geometry_file;
 pub mod persist;
@@ -34,14 +35,22 @@ const COMPACT_WIDTH: f64 = 240.0;
 /// Minimum width allowed while compact — must be <= COMPACT_WIDTH so the
 /// window can actually shrink to the strip.
 const COMPACT_MIN_WIDTH: f64 = 220.0;
-/// Minimum width restored when expanded (the two-column layout needs the room).
-const EXPANDED_MIN_WIDTH: f64 = 820.0;
+/// The narrowest the two-column layout works at.
+const NARROWEST_EXPANDED_WIDTH: f64 = 820.0;
+/// Minimum width restored when expanded. With the launcher's own window buttons
+/// in the tab row it is wider: the Russian tabs end at 737 px and the buttons
+/// take 138. A smaller screen lowers it (`geometry::min_width_on`).
+const EXPANDED_MIN_WIDTH: f64 = if frame::OWN_FRAME {
+    920.0
+} else {
+    NARROWEST_EXPANDED_WIDTH
+};
 /// Fallback minimum height when the sidebar content height couldn't be measured
 /// (matches tauri.conf.json's initial window).
 const FALLBACK_MIN_HEIGHT: f64 = 520.0;
 /// Fallback expanded size when none was captured (e.g. the app started directly
-/// in compact mode). Matches tauri.conf.json's initial window.
-const DEFAULT_EXPANDED_WIDTH: f64 = 820.0;
+/// in compact mode).
+const DEFAULT_EXPANDED_WIDTH: f64 = EXPANDED_MIN_WIDTH;
 const DEFAULT_EXPANDED_HEIGHT: f64 = 520.0;
 
 /// The sizing facts the window commands share. Registered as Tauri managed
@@ -54,6 +63,8 @@ pub struct WindowSizeState {
 
 #[derive(Debug)]
 struct SizingState {
+    /// The expanded window's minimum width on the screen it opened on.
+    min_width: f64,
     /// `(width, height)` in logical px captured before the last compact entry,
     /// so expanding can restore it.
     expanded_size: Option<(f64, f64)>,
@@ -62,7 +73,7 @@ struct SizingState {
     compact: bool,
     /// The startup hug may still shrink the window to the content height: true
     /// only while nothing has sized the window — no saved geometry applied
-    /// (`set_restored`), no compact toggle, no earlier hug.
+    /// (`set_placement`), no compact toggle, no earlier hug.
     hug_allowed: bool,
     /// A floor that arrived while the window was maximized or minimized, where
     /// any constraint call un-maximizes or resizes an iconic window. Applied by
@@ -78,6 +89,7 @@ impl Default for WindowSizeState {
     fn default() -> Self {
         Self {
             inner: Mutex::new(SizingState {
+                min_width: EXPANDED_MIN_WIDTH,
                 expanded_size: None,
                 compact: false,
                 hug_allowed: true,
@@ -107,9 +119,16 @@ impl WindowSizeState {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Startup: a saved size was applied, so the hug must never shrink it.
-    pub fn set_restored(&self, restored: bool) {
-        self.lock().hug_allowed = !restored;
+    /// Startup: what the window opens with. A saved size that was applied must
+    /// never be shrunk by the hug.
+    pub fn set_placement(&self, placement: &geometry::Placement) {
+        let mut state = self.lock();
+        state.hug_allowed = !placement.restored;
+        state.min_width = placement.min_width;
+    }
+
+    fn min_width(&self) -> f64 {
+        self.lock().min_width
     }
 
     /// What `persist` needs to save the right size while compact.
@@ -117,6 +136,7 @@ impl WindowSizeState {
         let state = self.lock();
         geometry::ModeSnapshot {
             compact: state.compact,
+            min_width: state.min_width,
             captured_expanded: state
                 .expanded_size
                 .map(|(width, height)| geometry::Size { width, height }),
@@ -193,7 +213,7 @@ struct ExpandedPlan {
     /// Re-enable `set_resizable(true)` + `set_maximizable(true)` — only needed
     /// when returning from compact, which locked them.
     unlock: bool,
-    /// Apply the min-size floor `(EXPANDED_MIN_WIDTH, min_height)`.
+    /// Apply the min-size floor `(min_width, min_height)`.
     apply_min_size: bool,
     /// Resize to this `(width, height)`, or `None` to leave the current size.
     resize_to: Option<(f64, f64)>,
@@ -213,6 +233,7 @@ fn plan_expanded(
     restored: Option<(f64, f64)>,
     is_maximized: bool,
     current_width: f64,
+    min_width: f64,
 ) -> ExpandedPlan {
     match restored {
         Some((width, height)) => ExpandedPlan {
@@ -228,8 +249,8 @@ fn plan_expanded(
         None => ExpandedPlan {
             unlock: false,
             apply_min_size: true,
-            resize_to: if current_width < EXPANDED_MIN_WIDTH - 1.0 {
-                Some((DEFAULT_EXPANDED_WIDTH, DEFAULT_EXPANDED_HEIGHT))
+            resize_to: if current_width < min_width - 1.0 {
+                Some((min_width, DEFAULT_EXPANDED_HEIGHT))
             } else {
                 None
             },
@@ -268,6 +289,7 @@ fn plan_expanded_floor(
     is_maximized: bool,
     is_minimized: bool,
     mode: FloorMode,
+    min_width: f64,
 ) -> ExpandedFloorPlan {
     if is_maximized || is_minimized {
         return ExpandedFloorPlan {
@@ -276,7 +298,7 @@ fn plan_expanded_floor(
             defer: true,
         };
     }
-    let width = current_width.max(EXPANDED_MIN_WIDTH);
+    let width = current_width.max(min_width);
     let resize_to = match mode {
         FloorMode::Hug => Some((width, height)),
         FloorMode::Arm => Some((width, current_height.max(height))),
@@ -287,7 +309,7 @@ fn plan_expanded_floor(
         FloorMode::Maintain => None,
     };
     ExpandedFloorPlan {
-        min_size: Some((EXPANDED_MIN_WIDTH, height)),
+        min_size: Some((min_width, height)),
         resize_to,
         defer: false,
     }
@@ -390,7 +412,7 @@ pub fn set_compact(
         })?;
         let current_width = phys.width as f64 / scale;
         let restored = state.lock().expanded_size.take();
-        let plan = plan_expanded(restored, is_maximized, current_width);
+        let plan = plan_expanded(restored, is_maximized, current_width, state.min_width());
 
         if plan.unlock {
             // Re-enable resizing/maximizing (only disabled by compact mode).
@@ -405,7 +427,7 @@ pub fn set_compact(
             // Floor the expanded window at the sidebar content height (not the
             // fixed config minimum), so it can be shrunk to the bottom buttons.
             window
-                .set_min_size(Some(LogicalSize::new(EXPANDED_MIN_WIDTH, min_height)))
+                .set_min_size(Some(LogicalSize::new(state.min_width(), min_height)))
                 .map_err(|e| Error::WindowIo {
                     details: format!("set_min_size expanded: {e}"),
                 })?;
@@ -502,6 +524,7 @@ fn apply_expanded_floor(app: &AppHandle, height: f64, request: FloorRequest) -> 
         is_maximized,
         is_minimized,
         mode,
+        state.min_width(),
     );
     state.set_pending_floor(plan.defer.then_some(height));
 
@@ -545,7 +568,7 @@ mod tests {
     #[test]
     fn transition_from_compact_unlocks_and_restores() {
         // restored = Some → genuine compact→expand toggle.
-        let plan = plan_expanded(Some((1000.0, 700.0)), false, 240.0);
+        let plan = plan_expanded(Some((1000.0, 700.0)), false, 240.0, EXPANDED_MIN_WIDTH);
         assert_eq!(
             plan,
             ExpandedPlan {
@@ -560,7 +583,7 @@ mod tests {
     fn maximized_startup_is_a_noop() {
         // restored = None + maximized → leave the window completely alone
         // (this is the F5-resets-the-window fix).
-        let plan = plan_expanded(None, true, 1920.0);
+        let plan = plan_expanded(None, true, 1920.0, EXPANDED_MIN_WIDTH);
         assert_eq!(
             plan,
             ExpandedPlan {
@@ -574,7 +597,7 @@ mod tests {
     #[test]
     fn normal_startup_applies_floor_without_resizing() {
         // restored = None + not maximized + wide enough → floor only.
-        let plan = plan_expanded(None, false, 1024.0);
+        let plan = plan_expanded(None, false, 1024.0, EXPANDED_MIN_WIDTH);
         assert_eq!(
             plan,
             ExpandedPlan {
@@ -589,7 +612,7 @@ mod tests {
     fn stale_narrow_startup_resizes_to_default() {
         // restored = None + not maximized + narrower than the expanded minimum
         // (e.g. a leftover compact width) → force the default expanded size.
-        let plan = plan_expanded(None, false, 240.0);
+        let plan = plan_expanded(None, false, 240.0, EXPANDED_MIN_WIDTH);
         assert_eq!(
             plan,
             ExpandedPlan {
@@ -604,24 +627,48 @@ mod tests {
     fn floor_hug_sizes_to_content_and_arms() {
         // Startup hug: resize to exactly the content height (a real set_size that
         // arms the min-size on wry), min floored at the content height.
-        let plan = plan_expanded_floor(506.0, 820.0, 520.0, false, false, FloorMode::Hug);
+        let plan = plan_expanded_floor(
+            506.0,
+            EXPANDED_MIN_WIDTH,
+            520.0,
+            false,
+            false,
+            FloorMode::Hug,
+            EXPANDED_MIN_WIDTH,
+        );
         assert_eq!(plan.min_size, Some((EXPANDED_MIN_WIDTH, 506.0)));
-        assert_eq!(plan.resize_to, Some((820.0, 506.0)));
+        assert_eq!(plan.resize_to, Some((EXPANDED_MIN_WIDTH, 506.0)));
     }
 
     #[test]
     fn floor_grows_when_content_exceeds_window() {
         // Not hug, content taller than the window → grow so buttons stay visible.
-        let plan = plan_expanded_floor(560.0, 900.0, 520.0, false, false, FloorMode::Maintain);
+        let plan = plan_expanded_floor(
+            560.0,
+            950.0,
+            520.0,
+            false,
+            false,
+            FloorMode::Maintain,
+            EXPANDED_MIN_WIDTH,
+        );
         assert_eq!(plan.min_size, Some((EXPANDED_MIN_WIDTH, 560.0)));
-        assert_eq!(plan.resize_to, Some((900.0, 560.0)));
+        assert_eq!(plan.resize_to, Some((950.0, 560.0)));
     }
 
     #[test]
     fn floor_only_updates_min_when_window_already_tall_enough() {
         // Not hug, window already ≥ content → update the min, don't touch size
         // (don't fight a window the user enlarged).
-        let plan = plan_expanded_floor(480.0, 1000.0, 700.0, false, false, FloorMode::Maintain);
+        let plan = plan_expanded_floor(
+            480.0,
+            1000.0,
+            700.0,
+            false,
+            false,
+            FloorMode::Maintain,
+            EXPANDED_MIN_WIDTH,
+        );
         assert_eq!(plan.min_size, Some((EXPANDED_MIN_WIDTH, 480.0)));
         assert_eq!(plan.resize_to, None);
     }
@@ -629,7 +676,15 @@ mod tests {
     #[test]
     fn floor_clamps_width_below_minimum() {
         // Width below the expanded minimum → clamp width up, keep height.
-        let plan = plan_expanded_floor(480.0, 700.0, 700.0, false, false, FloorMode::Maintain);
+        let plan = plan_expanded_floor(
+            480.0,
+            640.0,
+            700.0,
+            false,
+            false,
+            FloorMode::Maintain,
+            EXPANDED_MIN_WIDTH,
+        );
         assert_eq!(plan.resize_to, Some((EXPANDED_MIN_WIDTH, 700.0)));
     }
 
@@ -637,7 +692,15 @@ mod tests {
     fn floor_defers_when_maximized() {
         // Never disturb a maximized window (the F5 guard): any min-size call
         // un-maximizes it in tao. The floor waits for the restore instead.
-        let plan = plan_expanded_floor(506.0, 1920.0, 1080.0, true, false, FloorMode::Hug);
+        let plan = plan_expanded_floor(
+            506.0,
+            1920.0,
+            1080.0,
+            true,
+            false,
+            FloorMode::Hug,
+            EXPANDED_MIN_WIDTH,
+        );
         assert_eq!(
             plan,
             ExpandedFloorPlan {
@@ -652,7 +715,15 @@ mod tests {
     fn floor_defers_when_minimized() {
         // An iconic window reports 0×0: "content taller than the window" would
         // set_size it. A content change during a game-start minimise must wait.
-        let plan = plan_expanded_floor(707.0, 0.0, 0.0, false, true, FloorMode::Maintain);
+        let plan = plan_expanded_floor(
+            707.0,
+            0.0,
+            0.0,
+            false,
+            true,
+            FloorMode::Maintain,
+            EXPANDED_MIN_WIDTH,
+        );
         assert_eq!(
             plan,
             ExpandedFloorPlan {
@@ -667,15 +738,31 @@ mod tests {
     fn arm_never_shrinks_a_window_the_user_enlarged() {
         // F5 / restored start / after expand on a 1084×861 window, content 707:
         // the arming set_size keeps 861 (it shrank to 707 before #532).
-        let plan = plan_expanded_floor(707.0, 1084.0, 861.0, false, false, FloorMode::Arm);
+        let plan = plan_expanded_floor(
+            707.0,
+            1084.0,
+            861.0,
+            false,
+            false,
+            FloorMode::Arm,
+            EXPANDED_MIN_WIDTH,
+        );
         assert_eq!(plan.min_size, Some((EXPANDED_MIN_WIDTH, 707.0)));
         assert_eq!(plan.resize_to, Some((1084.0, 861.0)));
     }
 
     #[test]
     fn arm_grows_a_window_shorter_than_its_content() {
-        let plan = plan_expanded_floor(707.0, 900.0, 600.0, false, false, FloorMode::Arm);
-        assert_eq!(plan.resize_to, Some((900.0, 707.0)));
+        let plan = plan_expanded_floor(
+            707.0,
+            950.0,
+            600.0,
+            false,
+            false,
+            FloorMode::Arm,
+            EXPANDED_MIN_WIDTH,
+        );
+        assert_eq!(plan.resize_to, Some((950.0, 707.0)));
     }
 
     #[test]
@@ -707,7 +794,14 @@ mod tests {
     #[test]
     fn a_restored_window_is_never_hugged() {
         let state = WindowSizeState::default();
-        state.set_restored(true);
+        state.set_placement(&geometry::Placement {
+            position: None,
+            size: geometry::DEFAULT_SIZE,
+            min_width: EXPANDED_MIN_WIDTH,
+            maximized: false,
+            restored: true,
+            outcome: geometry::Outcome::Restored,
+        });
         assert!(!state.take_hug_allowance());
     }
 
@@ -722,6 +816,7 @@ mod tests {
             state.mode_snapshot(),
             geometry::ModeSnapshot {
                 compact: true,
+                min_width: EXPANDED_MIN_WIDTH,
                 captured_expanded: Some(geometry::Size {
                     width: 1084.0,
                     height: 861.0,

@@ -42,7 +42,7 @@
     ariaLabelledby="modpacks-modal-title"
     {onClose}
     takesFileDrops
-    panelClass="w-[92vw] h-[92vh] flex flex-col"
+    panelClass="w-[92vw] h-[min(92vh,var(--dialog-max-h))] flex flex-col"
   >
     <header
       class="p-4 border-b border-border-subtle flex flex-col gap-1 shrink-0"

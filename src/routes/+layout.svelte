@@ -18,7 +18,13 @@
     type SelectionRange,
     selectionRangeOf,
   } from '$lib/ui/edit-menu';
+  import { hasOwnFrame, markOwnFrame } from '$lib/window/own-frame';
+  import WindowButtons from '$lib/window/WindowButtons.svelte';
   let { children } = $props();
+
+  // Before the first render, so that no size jumps.
+  markOwnFrame();
+  const ownFrame = hasOwnFrame();
 
   // Gate the decorative icon hover-zoom at the document root so a single
   // class toggle drives every .btn-icon / .btn-icon-sm. Frontend-only,
@@ -174,6 +180,10 @@
       editField?.focus();
     }}
   />
+{/if}
+
+{#if ownFrame}
+  <WindowButtons />
 {/if}
 
 <TooltipLayer />

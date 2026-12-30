@@ -56,7 +56,7 @@
 <Modal
   ariaLabelledby="changelog-title"
   {onClose}
-  panelClass="w-full max-w-2xl lg:max-w-3xl max-h-[90vh] flex flex-col"
+  panelClass="w-full max-w-2xl lg:max-w-3xl max-h-[min(90vh,var(--dialog-max-h))] flex flex-col"
 >
   <div class="p-4 pb-0 shrink-0 flex items-start justify-between">
     <h2 id="changelog-title" class="text-base font-semibold text-primary flex-1">{title}</h2>

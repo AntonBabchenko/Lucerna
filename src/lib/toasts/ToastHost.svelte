@@ -74,7 +74,7 @@
      each newly-added toast is announced on its own rather than re-reading the
      whole stack. -->
 <div
-  class="fixed top-4 right-4 z-[var(--z-toast)] flex flex-col gap-2"
+  class="fixed top-[var(--toast-top)] right-4 z-[var(--z-toast)] flex flex-col gap-2"
   data-testid="toast-host"
   aria-live="polite"
   aria-atomic="false"

@@ -26,6 +26,7 @@
     tourAbove,
   } from './layer-stack.svelte';
   import { trapFocus } from './trap-focus';
+  import { dragArea } from '$lib/window/own-frame';
 
   let {
     onClose,
@@ -165,8 +166,8 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class={bare
-    ? 'fixed inset-0 z-50 bg-black/60'
-    : 'fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4'}
+    ? 'fixed inset-0 z-50 bg-black/60 pt-[var(--window-top)]'
+    : 'fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 pt-[var(--dialog-top)]'}
   onmousedown={onBackdropMouseDown}
   onmouseup={onBackdropMouseUp}
 >
@@ -187,4 +188,9 @@
   >
     {@render children()}
   </div>
+  <!-- The scrim covers the rows that move the window: a dialog, a long progress
+       one above all, must not pin it in place. -->
+  {#if dragArea() !== undefined}
+    <div class="absolute inset-x-0 top-0 h-[var(--window-top)]" data-tauri-drag-region></div>
+  {/if}
 </div>

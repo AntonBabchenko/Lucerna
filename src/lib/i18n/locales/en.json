@@ -5105,5 +5105,11 @@
     "closeLucerna": "Close Lucerna",
     "nativeServersOne": "A server is still running. Closing Lucerna forces it to stop — recent world changes may be lost.",
     "nativeServersMany": "Servers are still running. Closing Lucerna forces them to stop — recent world changes may be lost."
+  },
+  "window": {
+    "minimize": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore down",
+    "close": "Close"
   }
 }

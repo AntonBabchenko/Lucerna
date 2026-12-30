@@ -11,6 +11,7 @@
   } from '$lib/ipc/bindings';
   import { describeStoreError } from '$lib/ipc/format-error';
   import { t } from '$lib/i18n';
+  import { dragArea } from '$lib/window/own-frame';
   import { serverState } from '$lib/servers/server-state.svelte';
   import { serversUi, type ServerTab } from '$lib/servers/servers-ui.svelte';
   import { Icon } from '$lib/ui/icons';
@@ -155,9 +156,21 @@
     prevRunning = isRunning;
     prevRunningId = id;
   });
+
+  // The branches below, in their order: only the last one, a chosen server, has
+  // a header row.
+  const headerShown = $derived(
+    !(serverState.list.length === 0 && (serverState.listLoading || serverState.listError)) &&
+      !serversUi.creating &&
+      Boolean(server),
+  );
 </script>
 
 <div class="flex flex-col overflow-hidden h-full">
+  {#if !headerShown}
+    <!-- No header row to sit in: the window buttons get a strip of their own. -->
+    <div class="window-strip" data-tauri-drag-region={dragArea()}></div>
+  {/if}
   {#if serverState.listLoading && serverState.list.length === 0}
     <!-- First load: a real spinner, not a misleading "no servers yet". -->
     <div class="flex justify-center py-8 text-secondary" data-testid="servers-list-loading">
@@ -220,8 +233,14 @@
   {:else}
     {#key server.id}
       <!-- Header -->
-      <div class="flex items-center gap-3 border-b border-border-subtle px-4 py-2">
-        <span class="flex-1 font-semibold truncate">{server.name}</span>
+      <div
+        class="flex items-center gap-3 border-b border-border-subtle py-2 pl-4
+          pr-[calc(1rem+var(--window-row-end))] min-h-[var(--window-row)]"
+        data-tauri-drag-region={dragArea()}
+      >
+        <span class="flex-1 font-semibold truncate" data-tauri-drag-region={dragArea()}
+          >{server.name}</span
+        >
 
         <!-- Restore a dismissed diagnosis banner -->
         {#if showDiagnosisRestore}

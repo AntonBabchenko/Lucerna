@@ -183,7 +183,7 @@
 <Modal
   ariaLabelledby="create-instance-title"
   onClose={cancel}
-  panelClass="w-[520px] max-w-full p-5 flex flex-col"
+  panelClass="w-[520px] max-w-full max-h-[var(--dialog-max-h)] overflow-y-auto p-5 flex flex-col"
 >
   <h2 id="create-instance-title" class="text-base font-semibold text-primary mb-3">
     {$t('instance.manage.createHeading')}

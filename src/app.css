@@ -107,7 +107,25 @@
   --z-tour: 100;
   --z-tour-popover: 101;
   --z-toast: 200;
+  /* The launcher's own window buttons (WindowButtons.svelte): above whatever is
+     open, so the window can always be closed. */
+  --z-window: 205;
   --z-tooltip: 210;
+
+  /* The own window frame (src/lib/window/own-frame.ts). 0, or the usual gap,
+     unless <html data-own-frame> says the launcher draws the buttons.
+     --window-top is the height they take; a row under them reserves their width
+     (--window-row-end) and is as tall as --window-row. A .window-strip takes that
+     place where no row can, and frees what follows it. */
+  --window-top: 0px;
+  --window-row: 0px;
+  --window-row-end: 0px;
+  --window-mini-end: 0px;
+  --dialog-top: 1rem;
+  --toast-top: 1rem;
+  /* The tallest a dialog may be. Panels sized over 85vh take the smaller of the
+     two (tests/dialog-height-cap.test.ts). */
+  --dialog-max-h: calc(100vh - var(--dialog-top) - 1rem);
 
   /* Motion — replaces inline literals (0.15s / 0.5s / 120ms scattered today). */
   --duration-fast: 120ms; /* icon hover-zoom */
@@ -724,6 +742,75 @@ body[data-tour-active] {
 }
 body[data-tour-active] .tour-overlay {
   pointer-events: auto;
+}
+/* The window itself stays usable under the tour: its buttons and the areas that
+   move it — not the tabs inside such an area. */
+body[data-tour-active] [data-tauri-drag-region] > * {
+  pointer-events: none;
+}
+body[data-tour-active] [data-tauri-drag-region],
+body[data-tour-active] .window-buttons {
+  pointer-events: auto;
+}
+
+/* The launcher's own window frame (src/lib/window/own-frame.ts). */
+:root[data-own-frame] {
+  --window-top: 44px;
+  --window-row: 44px;
+  --window-row-end: 138px;
+  --window-mini-end: 68px;
+  --dialog-top: 52px;
+  --toast-top: 52px;
+}
+.window-strip {
+  flex-shrink: 0;
+  height: var(--window-row);
+}
+.window-strip ~ * {
+  --window-row: 0px;
+  --window-row-end: 0px;
+  --window-mini-end: 0px;
+}
+.window-buttons {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: var(--z-window);
+  display: flex;
+  height: var(--window-top);
+}
+.window-buttons button {
+  display: grid;
+  width: 46px;
+  place-items: center;
+  color: rgb(var(--text-primary));
+}
+.window-buttons button:hover {
+  background-color: rgb(var(--text-primary) / 0.12);
+}
+.window-buttons .close:hover {
+  background-color: rgb(var(--danger));
+  color: rgb(var(--on-danger));
+}
+.window-buttons button:focus-visible {
+  outline-offset: -2px;
+}
+/* Mini mode: inside the sidebar's "Lucerna" row. */
+.window-buttons.mini {
+  top: 0.75rem;
+  right: 14px;
+  height: 1.75rem;
+}
+.window-buttons.mini button {
+  width: 32px;
+}
+/* A screen too narrow for the usual minimum width (window/geometry.rs): the tabs
+   move closer so that the buttons do not cover the last one. */
+@media (max-width: 919px) {
+  :root[data-own-frame] [data-window-row] > [role='tab'] {
+    /* !important: skins.css gives the tabs a padding of their own. */
+    padding-inline: 0.5rem !important;
+  }
 }
 
 /* Tour spotlight (TourOverlay + ContextualTour). Its geometry comes from the

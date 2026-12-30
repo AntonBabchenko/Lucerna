@@ -113,6 +113,7 @@
   import StylePreviewDialog from '$lib/theme/StylePreviewDialog.svelte';
   import { initLocale } from '$lib/i18n/state.svelte';
   import { t, locale } from '$lib/i18n';
+  import { dragArea } from '$lib/window/own-frame';
   import { get } from 'svelte/store';
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { focusInstancePicker, focusInstancePickerIfLost } from '$lib/layout/picker-focus';
@@ -2039,6 +2040,7 @@
       <!-- System-scoped notice: the data root fallback affects servers too
            (they live under the same data root) — render above both mode panels. -->
       {#if dataLocation.fallback && dataLocation.status}
+        <div class="window-strip" data-tauri-drag-region={dragArea()}></div>
         <DataRootFallbackBanner
           reason={dataLocation.fallback}
           configuredPath={dataLocation.status.configured}
@@ -2052,6 +2054,7 @@
       >
         <!-- Client-scoped: a game crash refers to the client instance. -->
         {#if crashReport}
+          <div class="window-strip" data-tauri-drag-region={dragArea()}></div>
           <div
             class="bg-danger-bg border-b border-danger text-danger px-4 py-2 flex items-center justify-between gap-3"
           >

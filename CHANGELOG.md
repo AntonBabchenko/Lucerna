@@ -31,6 +31,12 @@ behaviour is worth knowing, it is stated as a property of the feature under
   Lucerna says which text would be hard to read, and goes back to the previous look
   if you do not confirm such a theme within 15 seconds.
 
+### Changed
+
+- **The Windows title bar is gone.** Minimize, maximize and close now sit in the tab
+  row in the colours of your theme, and the launcher opens a little wider to make
+  room for them. Linux and macOS keep the system title bar.
+
 ### Fixed
 
 - **A modpack moved off its Minecraft version can be put back from the migration

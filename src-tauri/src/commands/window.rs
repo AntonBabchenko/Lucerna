@@ -29,6 +29,14 @@ pub async fn window_set_expanded_floor(
     crate::window::set_expanded_floor(&app, height, hug)
 }
 
+/// The page's own window buttons are on screen (`window::frame`): the system
+/// title bar stays off, or goes if it was turned on in their place.
+#[tauri::command]
+#[specta::specta]
+pub async fn window_buttons_ready(app: tauri::AppHandle) {
+    crate::window::frame::on_page_ready(&app);
+}
+
 /// Store the tray menu's strings in the interface language. The tray is only
 /// built while the window is hidden, and the language can only change while it
 /// is shown, so the next build is always the one that needs them.

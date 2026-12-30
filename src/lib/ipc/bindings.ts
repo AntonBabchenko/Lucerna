@@ -749,6 +749,11 @@ install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", 
 	 */
 	windowSetExpandedFloor: (height: number | null, hug: boolean) => typedError<null, Error>(__TAURI_INVOKE("window_set_expanded_floor", { height, hug })),
 	/**
+	 *  The page's own window buttons are on screen (`window::frame`): the system
+	 *  title bar stays off, or goes if it was turned on in their place.
+	 */
+	windowButtonsReady: () => __TAURI_INVOKE<void>("window_buttons_ready"),
+	/**
 	 *  Store the tray menu's strings in the interface language. The tray is only
 	 *  built while the window is hidden, and the language can only change while it
 	 *  is shown, so the next build is always the one that needs them.

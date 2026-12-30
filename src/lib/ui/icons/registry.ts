@@ -100,6 +100,8 @@ export const ICONS = {
   refresh: RefreshCw, // action variant — same icon as `update`, but spun via CSS on hover
   plus: Plus,
   minus: Minus,
+  windowMaximize: Square,
+  windowRestore: Copy,
   list: List,
   grid: LayoutGrid,
   search: Search, // 🔍 magnifying-glass glyph (settings search field)

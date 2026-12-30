@@ -256,7 +256,7 @@
 <Modal
   ariaLabelledby="mod-detail-title"
   {onClose}
-  panelClass="w-full max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl max-h-[90vh] flex flex-col"
+  panelClass="w-full max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl max-h-[min(90vh,var(--dialog-max-h))] flex flex-col"
 >
   <!-- Fixed header: title, source link, tabs stay put while the body scrolls. -->
   <div class="p-4 pb-0 shrink-0">

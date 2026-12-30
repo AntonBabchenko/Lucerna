@@ -168,7 +168,7 @@
 <Modal
   ariaLabelledby="modpack-detail-title"
   {onClose}
-  panelClass="w-full max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl max-h-[90vh] flex flex-col"
+  panelClass="w-full max-w-2xl lg:max-w-3xl xl:max-w-4xl 2xl:max-w-5xl max-h-[min(90vh,var(--dialog-max-h))] flex flex-col"
 >
   <header class="p-4 border-b flex items-start shrink-0">
     <div class="flex-1 min-w-0">
