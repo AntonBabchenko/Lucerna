@@ -30,7 +30,7 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@fontsource/pixelify-sans": "^5.3.1",
+    "@fontsource/tiny5": "^6.0.1",
     "@lucide/svelte": "^1.17.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2.7.1",

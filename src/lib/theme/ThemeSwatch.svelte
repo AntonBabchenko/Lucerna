@@ -16,7 +16,7 @@
       : 'none',
   );
   const font = $derived(
-    shape.heading_font === 'pixel' ? "'Pixelify Sans', system-ui, sans-serif" : 'inherit',
+    shape.heading_font === 'pixel' ? "'Tiny5', system-ui, sans-serif" : 'inherit',
   );
 </script>
 
@@ -29,7 +29,9 @@
     class="flex flex-col gap-1.5 border p-2"
     style="background:{c('surface')};border-color:{c('border')};border-radius:{radius}"
   >
-    <span class="font-semibold" style="color:{c('text')};font-family:{font}">Lucerna</span>
+    <span class="font-semibold" style="color:{c('text')};font-family:{font};font-synthesis:none"
+      >Lucerna</span
+    >
     <span style="color:{c('textSecondary')}">
       {$t('settings.general.appearance.style.dialog.sample')}
       <span style="color:{c('textMuted')}">

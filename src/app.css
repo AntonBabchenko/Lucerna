@@ -211,7 +211,7 @@
 }
 /* Bundled, not fetched; Latin and Cyrillic. Other scripts use the system font. */
 :root[data-heading-font='pixel'] {
-  --font-heading: 'Pixelify Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-heading: 'Tiny5', ui-sans-serif, system-ui, sans-serif;
 }
 /* Sliders keep the system's colour in Classic, as they always had. */
 :root[data-style]:not([data-style='classic']) input[type='range'] {
@@ -593,6 +593,11 @@ body[data-tour-active] .tour-overlay {
 .font-heading,
 [role='dialog'] :is(h2, h3)[id] {
   font-family: var(--font-heading);
+}
+/* Tiny5 has one weight: without this the browser smears it into a fake bold. The
+   weight itself stays, for a title in a script it falls back to a system font for. */
+:root[data-heading-font='pixel'] :is(.font-heading, [role='dialog'] :is(h2, h3)[id]) {
+  font-synthesis: none;
 }
 /* Compact icon button — pair with .btn-icon. 1.75rem square for dense rows
    (card actions, version rows, dep-tree nodes). */
