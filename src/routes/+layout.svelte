@@ -1,5 +1,7 @@
 <script lang="ts">
   import '../app.css';
+  // What Lucerna's own styles draw besides colours. After app.css: it overrides it.
+  import '$lib/theme/skins.css';
   // The pixel heading font a style may ask for; loaded only when text uses it.
   import '$lib/theme/heading-font.css';
   import { TooltipLayer } from '$lib/ui/tooltip';

@@ -196,6 +196,275 @@
   color-scheme: dark;
 }
 
+/* ── Lucerna's own styles ────────────────────────────────────────────────────
+   Colours only, a light and a dark block each; src/lib/theme/skins.ts repeats
+   them for the picker and the contrast test (tests/theme-tokens.test.ts holds
+   the two together). What they draw besides colour is src/lib/theme/skins.css. */
+:root[data-style='daynight'] {
+  --bg-base: 214 235 247;
+  --bg-surface: 255 255 255;
+  --bg-subtle: 228 242 250;
+  --bg-muted: 197 223 238;
+  --control-track: 191 220 236;
+  --control-thumb: 255 255 255;
+  --text-primary: 20 36 61;
+  --text-secondary: 52 72 106;
+  --text-muted: 76 94 124;
+  --border-subtle: 195 220 234;
+  --border-emphasis: 149 182 203;
+  --border-strong: 95 129 152;
+  --focus-ring: 110 80 0;
+  --accent: 255 193 79;
+  --on-accent: 43 26 0;
+  --accent-text: 110 80 0;
+  --accent-soft: 255 238 203;
+  --success: 35 128 74;
+  --on-success: 255 255 255;
+  --success-text: 23 98 58;
+  --success-bg: 216 242 224;
+  --danger: 189 31 75;
+  --on-danger: 255 255 255;
+  --danger-text: 163 18 63;
+  --danger-bg: 253 224 232;
+  --warning-text: 163 58 8;
+  --warning-bg: 254 224 207;
+  --relation-by: 106 63 192;
+  --text-placeholder: 76 94 124;
+  --prose-link: 110 80 0;
+  --success-muted: 35 128 74;
+}
+:root[data-style='daynight'].dark {
+  --bg-base: 15 23 48;
+  --bg-surface: 24 35 63;
+  --bg-subtle: 37 51 87;
+  --bg-muted: 52 69 111;
+  --control-track: 10 16 34;
+  --control-thumb: 47 64 105;
+  --text-primary: 238 243 255;
+  --text-secondary: 197 208 234;
+  --text-muted: 157 171 205;
+  --border-subtle: 42 56 96;
+  --border-emphasis: 80 98 148;
+  --border-strong: 116 136 191;
+  --focus-ring: 255 201 92;
+  --accent: 255 190 74;
+  --on-accent: 43 26 0;
+  --accent-text: 255 203 112;
+  --accent-soft: 61 48 22;
+  --success: 79 191 120;
+  --on-success: 4 32 15;
+  --success-text: 134 221 164;
+  --success-bg: 18 58 44;
+  --danger: 207 66 87;
+  --on-danger: 255 255 255;
+  --danger-text: 255 156 171;
+  --danger-bg: 80 26 48;
+  --warning-text: 255 171 122;
+  --warning-bg: 76 38 32;
+  --relation-by: 196 167 255;
+  --text-placeholder: 157 171 205;
+  --prose-link: 255 203 112;
+  --success-muted: 79 191 120;
+}
+:root[data-style='forged'] {
+  --bg-base: 233 226 210;
+  --bg-surface: 248 243 231;
+  --bg-subtle: 235 225 203;
+  --bg-muted: 216 203 176;
+  --control-track: 223 212 191;
+  --control-thumb: 251 247 238;
+  --text-primary: 31 36 33;
+  --text-secondary: 65 74 69;
+  --text-muted: 86 92 83;
+  --border-subtle: 213 201 177;
+  --border-emphasis: 179 167 143;
+  --border-strong: 122 119 102;
+  --focus-ring: 107 82 0;
+  --accent: 242 182 50;
+  --on-accent: 42 27 0;
+  --accent-text: 107 82 0;
+  --accent-soft: 251 231 180;
+  --success: 47 125 59;
+  --on-success: 255 255 255;
+  --success-text: 31 95 43;
+  --success-bg: 216 236 210;
+  --danger: 171 31 69;
+  --on-danger: 255 255 255;
+  --danger-text: 151 20 58;
+  --danger-bg: 248 219 224;
+  --warning-text: 152 56 10;
+  --warning-bg: 251 220 198;
+  --relation-by: 106 63 192;
+  --text-placeholder: 86 92 83;
+  --prose-link: 107 82 0;
+  --success-muted: 47 125 59;
+}
+:root[data-style='forged'].dark {
+  --bg-base: 18 24 22;
+  --bg-surface: 29 38 36;
+  --bg-subtle: 43 55 52;
+  --bg-muted: 58 73 69;
+  --control-track: 13 18 17;
+  --control-thumb: 53 68 64;
+  --text-primary: 246 236 216;
+  --text-secondary: 214 202 179;
+  --text-muted: 174 164 143;
+  --border-subtle: 49 64 60;
+  --border-emphasis: 86 104 97;
+  --border-strong: 130 149 141;
+  --focus-ring: 255 215 102;
+  --accent: 246 196 69;
+  --on-accent: 36 26 0;
+  --accent-text: 249 208 107;
+  --accent-soft: 58 48 16;
+  --success: 92 177 84;
+  --on-success: 7 32 10;
+  --success-text: 143 216 136;
+  --success-bg: 26 58 31;
+  --danger: 194 63 51;
+  --on-danger: 255 255 255;
+  --danger-text: 255 154 140;
+  --danger-bg: 79 27 23;
+  --warning-text: 255 166 107;
+  --warning-bg: 77 37 16;
+  --relation-by: 195 166 255;
+  --text-placeholder: 174 164 143;
+  --prose-link: 249 208 107;
+  --success-muted: 92 177 84;
+}
+:root[data-style='bench'] {
+  --bg-base: 223 199 156;
+  --bg-surface: 246 233 204;
+  --bg-subtle: 234 214 174;
+  --bg-muted: 205 178 131;
+  --control-track: 211 186 142;
+  --control-thumb: 253 245 226;
+  --text-primary: 45 26 13;
+  --text-secondary: 82 55 32;
+  --text-muted: 95 69 40;
+  --border-subtle: 210 186 141;
+  --border-emphasis: 169 138 91;
+  --border-strong: 128 98 56;
+  --focus-ring: 10 95 85;
+  --accent: 11 106 95;
+  --on-accent: 255 255 255;
+  --accent-text: 8 90 80;
+  --accent-soft: 210 232 216;
+  --success: 79 122 22;
+  --on-success: 255 255 255;
+  --success-text: 58 92 12;
+  --success-bg: 226 236 192;
+  --danger: 178 52 32;
+  --on-danger: 255 255 255;
+  --danger-text: 147 38 15;
+  --danger-bg: 250 217 200;
+  --warning-text: 133 63 0;
+  --warning-bg: 251 224 168;
+  --relation-by: 101 53 176;
+  --text-placeholder: 95 69 40;
+  --prose-link: 8 90 80;
+  --success-muted: 79 122 22;
+}
+:root[data-style='bench'].dark {
+  --bg-base: 33 21 14;
+  --bg-surface: 48 33 23;
+  --bg-subtle: 68 49 34;
+  --bg-muted: 89 66 49;
+  --control-track: 24 14 8;
+  --control-thumb: 80 58 41;
+  --text-primary: 251 238 218;
+  --text-secondary: 220 199 168;
+  --text-muted: 189 166 135;
+  --border-subtle: 74 54 38;
+  --border-emphasis: 118 90 65;
+  --border-strong: 161 128 96;
+  --focus-ring: 110 224 203;
+  --accent: 69 196 174;
+  --on-accent: 3 35 29;
+  --accent-text: 111 220 199;
+  --accent-soft: 18 64 58;
+  --success: 134 184 58;
+  --on-success: 20 32 0;
+  --success-text: 179 220 110;
+  --success-bg: 47 63 18;
+  --danger: 196 68 46;
+  --on-danger: 255 255 255;
+  --danger-text: 255 161 140;
+  --danger-bg: 86 30 19;
+  --warning-text: 255 194 87;
+  --warning-bg: 82 53 16;
+  --relation-by: 205 173 255;
+  --text-placeholder: 189 166 135;
+  --prose-link: 111 220 199;
+  --success-muted: 134 184 58;
+}
+:root[data-style='cart'] {
+  --bg-base: 236 228 210;
+  --bg-surface: 255 250 238;
+  --bg-subtle: 239 230 251;
+  --bg-muted: 217 207 230;
+  --control-track: 216 207 224;
+  --control-thumb: 255 255 255;
+  --text-primary: 31 24 64;
+  --text-secondary: 69 60 110;
+  --text-muted: 91 81 133;
+  --border-subtle: 216 205 224;
+  --border-emphasis: 140 128 176;
+  --border-strong: 109 96 152;
+  --focus-ring: 176 24 111;
+  --accent: 200 30 128;
+  --on-accent: 255 255 255;
+  --accent-text: 172 20 105;
+  --accent-soft: 251 220 236;
+  --success: 15 127 88;
+  --on-success: 255 255 255;
+  --success-text: 10 99 69;
+  --success-bg: 208 241 226;
+  --danger: 187 42 30;
+  --on-danger: 255 255 255;
+  --danger-text: 159 32 21;
+  --danger-bg: 253 220 212;
+  --warning-text: 125 76 0;
+  --warning-bg: 255 234 176;
+  --relation-by: 47 85 196;
+  --text-placeholder: 91 81 133;
+  --prose-link: 172 20 105;
+  --success-muted: 15 127 88;
+}
+:root[data-style='cart'].dark {
+  --bg-base: 25 20 47;
+  --bg-surface: 39 32 70;
+  --bg-subtle: 55 46 96;
+  --bg-muted: 74 63 125;
+  --control-track: 17 13 34;
+  --control-thumb: 70 59 119;
+  --text-primary: 248 243 255;
+  --text-secondary: 211 201 239;
+  --text-muted: 174 162 211;
+  --border-subtle: 64 54 108;
+  --border-emphasis: 125 112 180;
+  --border-strong: 143 130 200;
+  --focus-ring: 255 154 211;
+  --accent: 255 124 196;
+  --on-accent: 55 3 31;
+  --accent-text: 255 158 212;
+  --accent-soft: 81 28 73;
+  --success: 63 217 154;
+  --on-success: 0 38 26;
+  --success-text: 111 232 184;
+  --success-bg: 15 66 56;
+  --danger: 214 59 49;
+  --on-danger: 255 255 255;
+  --danger-text: 255 161 145;
+  --danger-bg: 86 27 40;
+  --warning-text: 255 216 79;
+  --warning-bg: 76 59 18;
+  --relation-by: 154 184 255;
+  --text-placeholder: 174 162 211;
+  --prose-link: 255 158 212;
+  --success-muted: 63 217 154;
+}
+
 /* ── Style shape ─────────────────────────────────────────────────────────────
    What a style changes besides colours, as attributes on <html> set by
    src/lib/theme/paint.ts (and static/theme-init.js before the first paint).

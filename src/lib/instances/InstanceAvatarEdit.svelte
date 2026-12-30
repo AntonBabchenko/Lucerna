@@ -38,6 +38,7 @@
     class="relative block focus-visible:outline focus-visible:outline-2
       focus-visible:outline-focus-ring focus-visible:outline-offset-2"
     style="border-radius:calc({radius}px * var(--corner-scale))"
+    data-ui="avatar"
     onclick={() => iconDialog.pick(instance.id)}
     use:tooltip={$t('instance.icon.editTooltip')}
     aria-label={$t('instance.icon.editTooltip')}

@@ -88,6 +88,8 @@
           : t.kind === 'info'
             ? 'bg-accent-soft border-accent text-accent'
             : 'bg-surface border-border-emphasis text-primary'}"
+      data-ui="toast"
+      data-tone={t.kind}
       data-testid={`toast-${t.kind}`}
       use:holdWhileEngaged={t.id}
     >

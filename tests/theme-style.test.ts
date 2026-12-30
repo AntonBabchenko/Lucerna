@@ -39,6 +39,7 @@ import {
   styleIssue,
   styleState,
 } from '$lib/theme/style.svelte';
+import { DEFAULT_STYLE } from '$lib/theme/styles';
 
 const root = document.documentElement;
 const accent = () => root.style.getPropertyValue('--accent');
@@ -99,7 +100,7 @@ describe('choosing a style', () => {
     await chooseStyle('custom:good');
     expect(styleState.choice).toBeNull();
     expect(accent()).toBe('');
-    expect(mirror()).toBe('classic');
+    expect(mirror()).toBe(DEFAULT_STYLE);
     expect(saveFailure('style')).toContain('locked');
   });
 
@@ -107,8 +108,8 @@ describe('choosing a style', () => {
     patch.mockResolvedValue(REFUSED);
     await Promise.all([chooseStyle('custom:good'), chooseStyle('aurora')]);
     expect(styleState.choice).toBeNull();
-    expect(root.dataset.style).toBe('classic');
-    expect(mirror()).toBe('classic');
+    expect(root.dataset.style).toBe(DEFAULT_STYLE);
+    expect(mirror()).toBe(DEFAULT_STYLE);
   });
 
   it('a stale failure does not undo a newer pick', async () => {
@@ -168,10 +169,10 @@ describe('a style that cannot be shown', () => {
   it('gone: the default is painted, the choice is kept', async () => {
     await start('custom:gone');
     expect(styleIssue()).toEqual({ kind: 'missing', id: 'gone' });
-    expect(root.dataset.style).toBe('classic');
+    expect(root.dataset.style).toBe(DEFAULT_STYLE);
     expect(styleState.choice).toBe('custom:gone');
     // Or every start would flash the colours of a theme that is not there.
-    expect(mirror()).toBe('classic');
+    expect(mirror()).toBe(DEFAULT_STYLE);
     expect(patch).not.toHaveBeenCalled();
   });
 
@@ -193,13 +194,13 @@ describe('a style that cannot be shown', () => {
     list.mockResolvedValue(REFUSED);
     await start('custom:other');
     expect(accent()).toBe('');
-    expect(root.dataset.style).toBe('classic');
+    expect(root.dataset.style).toBe(DEFAULT_STYLE);
   });
 
   it('a built-in this version does not have', async () => {
     await start('aurora');
     expect(styleIssue()).toEqual({ kind: 'unknown' });
-    expect(root.dataset.style).toBe('classic');
+    expect(root.dataset.style).toBe(DEFAULT_STYLE);
   });
 });
 
@@ -208,7 +209,7 @@ describe('a theme that is hard to read', () => {
   const nothingWritten = () => {
     expect(patch).not.toHaveBeenCalled();
     expect(save).not.toHaveBeenCalled();
-    expect(mirror()).toBe('classic');
+    expect(mirror()).toBe(DEFAULT_STYLE);
   };
 
   it('is shown first and goes back by itself', async () => {
@@ -260,7 +261,7 @@ describe('a theme that is hard to read', () => {
     await done;
     expect(muted()).toBe('');
     expect(styleState.preview).toBeNull();
-    expect(mirror()).toBe('classic');
+    expect(mirror()).toBe(DEFAULT_STYLE);
     expect(saveFailure('style')).toContain('locked');
   });
 
@@ -317,7 +318,7 @@ describe('adding and deleting', () => {
     await deleteTheme('good');
     expect(patch).toHaveBeenLastCalledWith({ style: null });
     expect(remove).toHaveBeenCalledWith('good');
-    expect(root.dataset.style).toBe('classic');
+    expect(root.dataset.style).toBe(DEFAULT_STYLE);
   });
 
   it('a delete that failed says why', async () => {

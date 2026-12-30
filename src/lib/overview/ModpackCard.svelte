@@ -60,6 +60,7 @@
 
 <div
   class="relative overflow-hidden rounded-xl border border-border-subtle bg-surface p-3.5 pl-4 flex flex-col gap-2.5"
+  data-ui="card"
   data-testid="overview-modpack-card"
 >
   <span

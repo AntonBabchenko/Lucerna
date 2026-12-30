@@ -23,6 +23,9 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ### Added
 
+- **A new look, in four styles.** Lucerna now opens in Day and Night, with a pixel
+  landscape that follows light and dark mode. Forged Lantern, Workbench, Cartridge
+  and the previous look, Classic, are in Settings → Appearance → Style.
 - **Themes you can make and share.** Settings → Appearance → Style imports a small
   `.json` file with colours, corners, buttons and a heading font of its own.
   Lucerna says which text would be hard to read, and goes back to the previous look

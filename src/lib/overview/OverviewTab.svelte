@@ -28,6 +28,7 @@
   import { buildAttentionItems, type AttentionKind } from './attention';
   import { attentionCollapse } from './attention-collapse.svelte';
   import { classifyExit } from './exit-status';
+  import Landscape from '$lib/theme/Landscape.svelte';
 
   type ErrorKey = 'listAccounts' | 'remove' | 'instances' | 'versions';
 
@@ -252,6 +253,7 @@
   {/each}
 
   {#if activeInstance}
+    <Landscape place="wide" />
     <InstanceHeader
       instance={activeInstance}
       {running}
@@ -279,7 +281,10 @@
         point the user aims at is live. A <button> cannot nest another, so
         "the whole card is clickable" has to be expressed this way.
       -->
-      <div class="rounded-xl border border-border-subtle bg-surface overflow-hidden flex flex-col">
+      <div
+        class="rounded-xl border border-border-subtle bg-surface overflow-hidden flex flex-col"
+        data-ui="card"
+      >
         <button
           type="button"
           class="card-zone px-3.5 pt-3.5 pb-2 text-[10px] uppercase tracking-wider text-muted"
@@ -341,7 +346,10 @@
         counts, or the empty-state sentence) is what a screen-reader user needs
         to hear.
       -->
-      <div class="rounded-xl border border-border-subtle bg-surface overflow-hidden flex flex-col">
+      <div
+        class="rounded-xl border border-border-subtle bg-surface overflow-hidden flex flex-col"
+        data-ui="card"
+      >
         <button
           type="button"
           class="card-zone px-3.5 pt-3.5 pb-2 text-[10px] uppercase tracking-wider text-muted"
@@ -513,6 +521,7 @@
       <!-- Playtime -->
       <div
         class="rounded-xl border border-border-subtle bg-surface p-3.5 flex flex-col gap-2"
+        data-ui="card"
         data-testid="overview-playtime"
       >
         <div class="text-[10px] uppercase tracking-wider text-muted">
@@ -551,6 +560,7 @@
       <button
         type="button"
         class="card-zone rounded-xl border border-border-subtle bg-surface p-3.5 flex flex-col items-start gap-2"
+        data-ui="card"
         data-testid="overview-integrity"
         onclick={() => onOpenSettings('integrity')}
       >

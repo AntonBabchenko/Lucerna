@@ -100,7 +100,10 @@
   const port = $derived(snapshot?.port ?? 25565);
 </script>
 
-<div class="rounded-xl border border-border-subtle bg-surface p-3.5 flex flex-col gap-2">
+<div
+  class="rounded-xl border border-border-subtle bg-surface p-3.5 flex flex-col gap-2"
+  data-ui="card"
+>
   <h3 class="text-[10px] uppercase tracking-wider text-muted">
     {$t('servers.overview.connectionCard')}
   </h3>

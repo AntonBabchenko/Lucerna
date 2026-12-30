@@ -78,6 +78,7 @@
      buttons are invalid) and only mounts when that segment has a running count. -->
 <div
   class="relative flex rounded-lg bg-black/20 p-[3px]"
+  data-ui="segmented"
   role="group"
   aria-label={$t('sidebar.mode.ariaLabel')}
   data-tour-ctx="servers-mode-switch"
@@ -87,6 +88,7 @@
     'servers'
       ? 'translate-x-full'
       : ''}"
+    data-ui="segment-thumb"
     aria-hidden="true"
   ></div>
   <div class="relative flex flex-1 items-center">

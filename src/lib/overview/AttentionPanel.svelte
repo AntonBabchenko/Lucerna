@@ -51,6 +51,8 @@
 {#if items.length > 0}
   <div
     class="rounded-xl border border-warning-text bg-warning-bg overflow-hidden"
+    data-ui="banner"
+    data-tone="warning"
     data-testid="overview-attention"
   >
     <div

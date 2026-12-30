@@ -179,6 +179,7 @@
     aria-labelledby={ariaLabelledby}
     aria-describedby={ariaDescribedby}
     data-testid={dataTestid}
+    data-ui={bare ? undefined : 'dialog'}
     tabindex="-1"
     class={bare
       ? `h-full w-full outline-none ${panelClass}`

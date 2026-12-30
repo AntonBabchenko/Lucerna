@@ -82,6 +82,8 @@
 <div
   class="rounded-[var(--radius-lg)] border p-3 {tokens.box} {extraClass}"
   {role}
+  data-ui="banner"
+  data-tone={tone}
   data-testid={dataTestid}
   data-tour-ctx={dataTourCtx}
 >

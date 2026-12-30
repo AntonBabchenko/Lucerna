@@ -1,5 +1,5 @@
 // The one-time "Lucerna has a new look": each condition on its own, with the
-// default overridden, because the shipped default is still Classic.
+// default overridden, then once with the default that ships.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangelogVersion } from '$lib/changelog/types';
 import { checkWhatsNew, whatsNewState } from '$lib/changelog/whats-new.svelte';
@@ -38,9 +38,9 @@ describe('announceNewStyle', () => {
     expect(said()).toBe(0);
   });
 
-  it('says nothing with what ships today', () => {
+  it('announces the default that ships', () => {
     announceNewStyle([v('0.30.0'), v('0.29.0')], null);
-    expect(said()).toBe(0);
+    expect(said()).toBe(1);
   });
 });
 
