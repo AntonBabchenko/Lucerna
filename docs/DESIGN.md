@@ -51,7 +51,7 @@ Beyond colour, `src/app.css` defines three scale families used by the same token
 | Motion | `--duration-fast`, `--duration-base`, `--duration-slow`, `--ease-standard` |
 | Radius | `--radius-xs` 2px, `--radius-sm` 4px, `--radius-base` 6px, `--radius-md` 8px, `--radius-panel` 10px, `--radius-lg` 12px. Tailwind's `rounded-sm` / `rounded` / `-md` / `-lg` / `-panel` / `-xl` read them in that order, so a style can square every corner; `rounded-full` is fixed. A radius computed from a size is multiplied by `--corner-scale` |
 | Focus | `--focus-ring` (see §13), as `outline-focus-ring` in classes |
-| Heading font | `--font-heading`, through `.font-heading`: the instance name, the wordmark. A dialog's title gets it by itself: a heading with an `id` inside `role="dialog"` |
+| Heading font | `--font-heading`, through `.font-heading`: the instance name, the wordmark. A dialog's title gets it by itself: a heading with an `id` inside `role="dialog"`. The pixel font is drawn at 24 px, the instance name (`.font-heading-lg`) at 32 px: it is sharp only at multiples of 8. `src/lib/theme/heading-font.css` scales the font itself, so a script it lacks keeps the usual size |
 
 `--z-popover` and `--z-modal` are deliberately the *same* value: a popover opened from inside a modal must not sit under it, and both are above every in-page surface. Tours, toasts and tooltips escalate from there.
 

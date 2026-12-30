@@ -596,8 +596,21 @@ body[data-tour-active] .tour-overlay {
 }
 /* Tiny5 has one weight: without this the browser smears it into a fake bold. The
    weight itself stays, for a title in a script it falls back to a system font for. */
-:root[data-heading-font='pixel'] :is(.font-heading, [role='dialog'] :is(h2, h3)[id]) {
+:root[data-heading-font='pixel'] :where(.font-heading, [role='dialog'] :is(h2, h3)[id]) {
   font-synthesis: none;
+  /* Drawn at 24 px: the font scales itself by 1.5 (heading-font.css). */
+  font-size: 1rem;
+  line-height: 1.75rem;
+}
+/* Drawn at 32 px. */
+:root[data-heading-font='pixel'] .font-heading-lg {
+  font-size: calc(2rem / 1.5);
+  line-height: 2.25rem;
+}
+/* The accents of Й and Ё rise above the line: cut a long title at its end only. */
+:root[data-heading-font='pixel'] :is(.font-heading, [role='dialog'] :is(h2, h3)[id]).truncate {
+  overflow-x: clip;
+  overflow-y: visible;
 }
 /* Compact icon button — pair with .btn-icon. 1.75rem square for dense rows
    (card actions, version rows, dep-tree nodes). */

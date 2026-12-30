@@ -2,7 +2,7 @@
 // written in. A letter it lacks falls back to another font inside the same word,
 // and nothing else reports it: Pixelify Sans shipped without the Cyrillic О and П.
 import { readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { brotliDecompressSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 
@@ -64,13 +64,11 @@ function codePoints(file: string): Set<number> {
   return out;
 }
 
-/** The faces of the stylesheet the layout imports: what the browser may pick from. */
+const SHEET = readFileSync(join(ROOT, 'src/lib/theme/heading-font.css'), 'utf8');
+
+/** The faces the browser may pick from. */
 function faces() {
-  const layout = readFileSync(join(ROOT, 'src/routes/+layout.svelte'), 'utf8');
-  const css = /import '(@fontsource\/[^']+\.css)'/.exec(layout)?.[1];
-  if (css === undefined) throw new Error('the layout imports no heading font');
-  const path = join(ROOT, 'node_modules', css);
-  return [...readFileSync(path, 'utf8').matchAll(/@font-face\s*{([^}]*)}/g)].map(([, body]) => {
+  return [...SHEET.matchAll(/@font-face\s*{([^}]*)}/g)].map(([, body]) => {
     const file = /url\(([^)]+\.woff2)\)/.exec(body)?.[1] ?? '';
     const ranges = (/unicode-range:([^;]+);/.exec(body)?.[1] ?? 'U+0-10FFFF').split(',').map((r) =>
       r
@@ -79,7 +77,7 @@ function faces() {
         .split('-')
         .map((h) => Number.parseInt(h, 16)),
     );
-    const has = codePoints(join(dirname(path), file));
+    const has = codePoints(join(ROOT, 'node_modules', file));
     return {
       family: /font-family:\s*'([^']+)'/.exec(body)?.[1],
       shows: (c: number) => has.has(c) && ranges.some(([from, to = from]) => c >= from && c <= to),
@@ -106,7 +104,19 @@ describe('the pixel heading font', () => {
     expect(missing('漢')).toContain('漢');
   });
 
-  it('is the font the styles name', () => {
+  it("is the package's own stylesheet, only scaled", () => {
+    const own = readFileSync(join(ROOT, 'node_modules/@fontsource/tiny5/400.css'), 'utf8');
+    const rules = (css: string) => css.slice(css.indexOf('@font-face')).replace(/\s+/g, ' ').trim();
+    expect(SHEET.match(/size-adjust: 150%;/g)).toHaveLength(all.length);
+    expect(
+      rules(SHEET.replaceAll('size-adjust: 150%;', '').replaceAll('(@fontsource/tiny5/', '(./')),
+    ).toBe(rules(own));
+  });
+
+  it('is loaded, and is the font the styles name', () => {
+    expect(readFileSync(join(ROOT, 'src/routes/+layout.svelte'), 'utf8')).toContain(
+      "import '$lib/theme/heading-font.css'",
+    );
     const family = `'${all[0]?.family}'`;
     expect(readFileSync(join(ROOT, 'src/app.css'), 'utf8')).toContain(`--font-heading: ${family}`);
     expect(readFileSync(join(ROOT, 'src/lib/theme/ThemeSwatch.svelte'), 'utf8')).toContain(family);

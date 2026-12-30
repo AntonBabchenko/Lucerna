@@ -87,7 +87,7 @@
 
   <div class="min-w-0">
     <div
-      class="font-heading text-xl font-bold text-primary truncate"
+      class="font-heading font-heading-lg text-xl font-bold text-primary truncate"
       use:tooltip={{ text: instance.name, whenOverflowing: true }}
     >
       {instance.name}

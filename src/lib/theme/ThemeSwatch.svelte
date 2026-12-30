@@ -15,8 +15,11 @@
       ? 'inset 1px 1px 0 rgb(255 255 255 / 0.25), inset -1px -2px 0 rgb(0 0 0 / 0.28)'
       : 'none',
   );
-  const font = $derived(
-    shape.heading_font === 'pixel' ? "'Tiny5', system-ui, sans-serif" : 'inherit',
+  // Drawn at 16 px, where Tiny5 is sharp: the font scales itself by 1.5.
+  const heading = $derived(
+    shape.heading_font === 'pixel'
+      ? "font-family:'Tiny5', system-ui, sans-serif;font-size:calc(1rem / 1.5);font-synthesis:none"
+      : '',
   );
 </script>
 
@@ -29,9 +32,7 @@
     class="flex flex-col gap-1.5 border p-2"
     style="background:{c('surface')};border-color:{c('border')};border-radius:{radius}"
   >
-    <span class="font-semibold" style="color:{c('text')};font-family:{font};font-synthesis:none"
-      >Lucerna</span
-    >
+    <span class="font-semibold" style="color:{c('text')};{heading}">Lucerna</span>
     <span style="color:{c('textSecondary')}">
       {$t('settings.general.appearance.style.dialog.sample')}
       <span style="color:{c('textMuted')}">

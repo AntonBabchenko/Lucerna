@@ -89,7 +89,7 @@ label on main buttons is white unless you say otherwise. The same goes for
 |---|---|---|
 | `corners` | `rounded`, `square` | Every corner except pills, dots and the Microsoft sign-in button |
 | `buttons` | `flat`, `raised` | A bevel on solid and outlined buttons |
-| `headingFont` | `system`, `pixel` | Dialog titles, the profile name and the Lucerna name. The pixel font has Latin and Cyrillic letters |
+| `headingFont` | `system`, `pixel` | Dialog titles, the profile name and the Lucerna name. The pixel font has Latin and Cyrillic letters and makes these headings larger, where it is sharp |
 
 A value that is not in this table is an error, not a guess.
 
