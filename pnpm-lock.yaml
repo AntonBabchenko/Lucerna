@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@fontsource/pixelify-sans':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@lucide/svelte':
         specifier: ^1.17.0
         version: 1.17.0(svelte@5.55.5)
@@ -492,6 +495,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/pixelify-sans@5.3.1':
+    resolution: {integrity: sha512-K0LXKpITSpGAGUhmIDyfyKG0ooPwqeunFn871emxD98YwWGIPWBMmfPwjObnbShxSQeq56BNvYP/ZGgUXPWtKA==}
 
   '@formatjs/ecma402-abstract@2.3.6':
     resolution: {integrity: sha512-HJnTFeRM2kVFVr5gr5kH1XP6K0JcJtE7Lzvtr3FS/so5f1kpsqqqxy5JF+FRaO6H2qmcMfAUIox7AJteieRtVw==}
@@ -1943,6 +1949,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.25.12':
     optional: true
+
+  '@fontsource/pixelify-sans@5.3.1': {}
 
   '@formatjs/ecma402-abstract@2.3.6':
     dependencies:

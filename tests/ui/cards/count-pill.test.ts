@@ -33,7 +33,7 @@ describe('CountPill', () => {
       expect(cls).toContain('text-[10px]');
       expect(cls).toContain('font-semibold');
       expect(cls).toContain('leading-none');
-      expect(cls).toContain('text-white');
+      expect(cls).toContain('text-on-success');
     }
   });
 

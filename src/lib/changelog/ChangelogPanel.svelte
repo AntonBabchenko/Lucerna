@@ -156,7 +156,7 @@
       <svelte:element this={versionTag} class="font-medium">
         <button
           type="button"
-          class="inline-flex items-center gap-1 rounded text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          class="inline-flex items-center gap-1 rounded text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
           aria-expanded={open}
           aria-controls={open ? bodyId : undefined}
           onclick={() => toggle(ver.version)}

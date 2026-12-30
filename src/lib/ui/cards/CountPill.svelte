@@ -18,7 +18,7 @@
   export type CountPillSize = 'sm' | 'md';
 
   const BASE =
-    'inline-flex items-center justify-center rounded-full bg-success px-1 text-[10px] font-semibold leading-none text-white';
+    'inline-flex items-center justify-center rounded-full bg-success px-1 text-[10px] font-semibold leading-none text-on-success';
   const SIZE: Record<CountPillSize, string> = {
     sm: 'h-[15px] min-w-[15px]',
     md: 'h-[18px] min-w-[18px]',

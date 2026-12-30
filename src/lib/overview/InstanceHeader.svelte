@@ -87,7 +87,7 @@
 
   <div class="min-w-0">
     <div
-      class="text-xl font-bold text-primary truncate"
+      class="font-heading text-xl font-bold text-primary truncate"
       use:tooltip={{ text: instance.name, whenOverflowing: true }}
     >
       {instance.name}
@@ -113,7 +113,7 @@
         type="button"
         class="flex items-center rounded-full border border-warning-text bg-warning-bg px-3 py-2
           text-warning-text transition-colors hover:bg-warning-text/10
-          focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+          focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
         data-testid="overview-attention-restore"
         aria-label={$t('page.overview.attentionShow')}
         use:tooltip={$t('page.overview.attentionShow')}

@@ -36,8 +36,8 @@
   <button
     type="button"
     class="relative block focus-visible:outline focus-visible:outline-2
-      focus-visible:outline-accent focus-visible:outline-offset-2"
-    style="border-radius:{radius}px"
+      focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+    style="border-radius:calc({radius}px * var(--corner-scale))"
     onclick={() => iconDialog.pick(instance.id)}
     use:tooltip={$t('instance.icon.editTooltip')}
     aria-label={$t('instance.icon.editTooltip')}
@@ -50,7 +50,7 @@
     <span
       class="absolute inset-0 flex items-center justify-center bg-black/45 opacity-0
         transition-opacity group-hover:opacity-100 group-has-[:focus-visible]:opacity-100"
-      style="border-radius:{radius}px"
+      style="border-radius:calc({radius}px * var(--corner-scale))"
       aria-hidden="true"
     >
       <Icon name="edit" size={Math.round(size * 0.35)} class="text-white" />

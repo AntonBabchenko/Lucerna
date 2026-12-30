@@ -30,6 +30,8 @@ When you add a token: store the bare triple, register it in `tailwind.config.cjs
 | `--border-strong` | `115 115 115` (neutral-500) | `115 115 115` (neutral-500) | An edge a control stands on alone: the drop box's dashed outline, which has no fill at rest (`border-border-strong`, §14). Measured as non-text contrast (≥ 3:1, WCAG 1.4.11) — light 4.54:1 page / 4.74:1 surface, dark 3.78:1 / 3.19:1; `--border-emphasis` is 1.42:1 on the light page, and retuning it would repaint every input. Held by `tests/intent/design-tokens.test.ts`. |
 | `--relation-by` | `124 58 237` (violet-600) | `167 139 250` (violet-400) | What requires a mod, in its dependency panel only: the "Required by" stripe and its `arrowUp` glyph (`border-relation-by`, `text-relation-by`). A hue of its own, so it reads as neither a problem strip nor the accent of "Requires"; clears 3:1 on the page and the surface in both themes (`tests/intent/design-tokens.test.ts`). |
 | `--accent` | `37 99 235` (blue-600) | `59 130 246` | Primary brand/interactive blue **fill**: `.btn-primary`, focus rings, `border-accent` / `outline-accent`. Accent *text* resolves to `--accent-text` below. |
+| `--on-accent`, `--on-success`, `--on-danger` | `255 255 255` | `255 255 255` | The label on the solid fill of the same name (`text-on-accent`, …). Never `text-white` on a fill: a style's accent may be light. White over photos and avatars stays white. |
+| `--prose-link` | = `--accent` | = `--accent` | Links in `.prose-body`. An imported style sets it to its accent text. |
 | `--accent-soft` | `239 246 255` (blue-50) | `30 58 138` (blue-900) | Tinted accent wash (`bg-accent-soft`) for soft selected/active states. |
 | `--accent-text` | `37 99 235` (blue-600) | `147 197 253` (blue-300) | Accent **text** (`text-accent`: `.btn-link`, inline accent words, the info toast title). Split from `--accent` like `--danger-text`: the dark fill tier is 2.8:1 on `--accent-soft` and ~4.1:1 on `--bg-surface`; blue-300 is ~5.7:1 / ~8.4:1. Fills, borders and outlines keep `--accent`. Held by `tests/toast-contrast.test.ts`. |
 | `--success` | `22 163 74` (green-600) | `34 197 94` | Play / enabled green **fill**: `.btn-success`, `.btn-icon-success`, the sidebar running pulse (with `--success-muted`). Success *text* resolves to `--success-text` below. |
@@ -47,8 +49,9 @@ Beyond colour, `src/app.css` defines three scale families used by the same token
 |---|---|
 | Stacking | `--z-popover: 50`, `--z-modal: 50`, `--z-tour: 100`, `--z-tour-popover: 101`, `--z-toast: 200`, `--z-tooltip: 210` |
 | Motion | `--duration-fast`, `--duration-base`, `--duration-slow`, `--ease-standard` |
-| Radius | `--radius-sm`, `--radius-md`, `--radius-lg` |
-| Focus | `--focus-ring` (see §13) |
+| Radius | `--radius-xs` 2px, `--radius-sm` 4px, `--radius-base` 6px, `--radius-md` 8px, `--radius-panel` 10px, `--radius-lg` 12px. Tailwind's `rounded-sm` / `rounded` / `-md` / `-lg` / `-panel` / `-xl` read them in that order, so a style can square every corner; `rounded-full` is fixed. A radius computed from a size is multiplied by `--corner-scale` |
+| Focus | `--focus-ring` (see §13), as `outline-focus-ring` in classes |
+| Heading font | `--font-heading`, through `.font-heading`: the instance name, the wordmark. A dialog's title gets it by itself: a heading with an `id` inside `role="dialog"` |
 
 `--z-popover` and `--z-modal` are deliberately the *same* value: a popover opened from inside a modal must not sit under it, and both are above every in-page surface. Tours, toasts and tooltips escalate from there.
 
@@ -59,6 +62,8 @@ The `colors` vs `textColor` split matters: surface/border/accent/state tokens dr
 ## 2. Theming
 
 - **Light / dark is class-scoped.** `:root` is light, `.dark` overrides. The dark palette is lifted one tier off pure black (base = neutral-900, surface = neutral-800) — mirrors shadcn/ui 2025 and GitHub Dimmed — because neutral-950 tires the eyes against light text.
+- **Style is a second, independent choice.** Light / dark is the *mode* (`general.theme`, `src/lib/theme/state.svelte.ts`); the *style* (`general.style`, `style.svelte.ts`) is Classic, another built-in, or an imported file ([`THEMES.md`](THEMES.md)). Both paint through `src/lib/theme/paint.ts` and nothing else dresses `<html>`; `static/theme-init.js` repeats it before the first paint. A built-in is two CSS blocks, `:root[data-style='x']` and `:root[data-style='x'].dark`, that declare the same tokens; an imported style is the same tokens set inline. Shape is three attributes: `data-corners`, `data-buttons`, `data-heading-font`.
+- **A colour a theme may set is a row in `src/lib/theme/tokens.ts`**, the one place that maps a public name to a token. Public names never change; a new token that should follow a theme gets a name there, in `themes/format.rs` and in `THEMES.md` (`tests/theme-tokens.test.ts` holds the three together). `src/lib/theme/contrast.ts` lists which pairs must stay readable; every built-in passes it, and Classic has only the exemptions named under Known gaps.
 - **`color-scheme` is set per theme** (`light` in `:root`, `dark` in `.dark`). This is required, not cosmetic: without it WebKitGTK draws native controls (the language `<select>`, scrollbars, checkboxes) with the system light widget regardless of CSS — a white box on the dark theme.
 - **Native chrome is themed in `@layer base`** so component classes still win:
   - `html, body` get `bg-base` + `text-primary` + `user-select: none` (native-app feel).
@@ -70,7 +75,7 @@ The `colors` vs `textColor` split matters: surface/border/accent/state tokens dr
 
 ## 3. Typography
 
-Lucerna uses Tailwind's **default** type scale and system-`sans` font stack — `tailwind.config.cjs` extends only `colors`/`textColor`/`borderColor`, no `fontFamily` or `fontSize` override. The only font-family exception is the Microsoft sign-in button, which hardcodes `Segoe UI` for brand compliance; never copy it elsewhere.
+Lucerna uses Tailwind's **default** type scale and system-`sans` font stack — `tailwind.config.cjs` extends only `colors`/`textColor`/`borderColor`, no `fontFamily` or `fontSize` override (`borderRadius` reads the `--radius-*` scale). The only font-family exception is the Microsoft sign-in button, which hardcodes `Segoe UI` for brand compliance; never copy it elsewhere.
 
 **Practical scale (native-app chrome):**
 
@@ -263,7 +268,7 @@ Cards share a 3-primitive core plus a single status map.
   - `info` → from-pack / accent-soft chips
   - `neutral` → quiet metadata (downloads, cross-platform) — `text-secondary`
   - `muted` → disabled — `text-muted`
-- **`CountPill`** is the rounded-full **numeric** badge — the sidebar's modpack-update count and the running-instance / running-server counts in the app chrome. It carries only a size (`sm` = 15px for the compact ModeSwitcher rail, `md` = 18px for an inline label row), because a count is always the `--success` tone; a pill carrying a **word** is a status and belongs in `StatusBadge`. Like `ToggleChip` it also exports `countPillClass(size)`, so the two running-count popovers — whose pill *is* their `<button>` trigger, and so cannot nest the `<span>` the component renders — get the identical look without losing the button semantics. Its `text-white` label on `bg-success` is inherited verbatim from the three hand-rolled copies it replaced and does not clear AA (see Known gaps); the extraction deliberately changed no pixels.
+- **`CountPill`** is the rounded-full **numeric** badge — the sidebar's modpack-update count and the running-instance / running-server counts in the app chrome. It carries only a size (`sm` = 15px for the compact ModeSwitcher rail, `md` = 18px for an inline label row), because a count is always the `--success` tone; a pill carrying a **word** is a status and belongs in `StatusBadge`. Like `ToggleChip` it also exports `countPillClass(size)`, so the two running-count popovers — whose pill *is* their `<button>` trigger, and so cannot nest the `<span>` the component renders — get the identical look without losing the button semantics. Its `text-on-success` label on `bg-success` is inherited verbatim from the three hand-rolled copies it replaced and does not clear AA (see Known gaps); the extraction deliberately changed no pixels.
 
 **Status is centralized.** A surface derives a semantic `CardStatusKind` from its own state and asks `cardStatusStyle(kind)` (`src/lib/ui/cards/card-status.ts`) for `{accent, badge, dim}`. Route every card's status through this map rather than picking accent/badge inline — that is the drift-prevention layer. Colour encodes attention, not decoration: `enabled` resolves to **no accent** + a `success` badge, so a screen of installed mods is not a wall of green. The strip is amber for `update` / `incompatible` / `distribution-disabled` / `modified`, red for `missing-deps`, accent for `from-pack`, green for `pack-update`, and a muted grey for `disabled`, which also dims the row; `none`, `enabled` and `cross-platform` paint none. `accentStripClass(accent)` gives the row's left strip; `accentDotClass(accent)` gives the grid-tile corner dot.
 

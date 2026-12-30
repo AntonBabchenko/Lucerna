@@ -74,7 +74,7 @@
   // explained on hover and keyboard focus. A press does nothing of its own (the row's click skips
   // buttons), hence the help cursor rather than the row's pointer.
   const MARK =
-    'inline-flex cursor-help items-center gap-1 rounded underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent';
+    'inline-flex cursor-help items-center gap-1 rounded underline decoration-dotted underline-offset-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring';
   const keyOf = (n: DepTreeNode) => `${n.source}:${n.project_id}`;
   const pathOf = (parent: string, n: DepTreeNode) => (parent ? `${parent}/${keyOf(n)}` : keyOf(n));
   const hasKids = (n: DepTreeNode) => n.children.length > 0 && !n.cycle;
@@ -328,7 +328,7 @@
           <button
             type="button"
             id="{id}-name"
-            class="min-w-0 truncate rounded text-left text-secondary transition-colors group-hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+            class="min-w-0 truncate rounded text-left text-secondary transition-colors group-hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
             data-tree-name
             tabindex={tab}
             use:tooltip={{ text: n.name, whenOverflowing: true, describe: false }}

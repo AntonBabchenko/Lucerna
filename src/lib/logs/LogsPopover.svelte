@@ -818,7 +818,7 @@
 
   /**
    * Render a line's text with search match highlighting.
-   * Active match: bg-accent text-white; others: <mark> (yellow).
+   * Active match: bg-accent text-on-accent; others: <mark> (yellow).
    * Returns HTML string.
    */
   function highlightLine(
@@ -832,7 +832,7 @@
       result += escapeHtml(text.slice(pos, loc.charStart));
       const matchText = escapeHtml(text.slice(loc.charStart, loc.charEnd));
       if (globalIdx === currentMatchIndex) {
-        result += `<mark class="bg-accent text-white" data-match-active="true">${matchText}</mark>`;
+        result += `<mark class="bg-accent text-on-accent" data-match-active="true">${matchText}</mark>`;
       } else {
         result += `<mark>${matchText}</mark>`;
       }

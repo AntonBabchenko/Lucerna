@@ -15,7 +15,7 @@
   type="button"
   class="inline-flex items-center rounded-full border border-warning-text bg-warning-bg px-2.5 py-1.5
     text-warning-text transition-colors hover:bg-warning-text/10
-    focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2"
+    focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
   aria-label={$t('common.restoreWarning')}
   use:tooltip={$t('common.restoreWarning')}
   onclick={onRestore}

@@ -435,7 +435,7 @@ fn dir_has_data_shape(dir: &Path) -> bool {
 
 /// Top-level names a Lucerna data root can legitimately contain. Used to
 /// decide whether an exe-adjacent `LucernaData` dir is OURS to delete.
-const LUCERNA_ROOT_ENTRIES: [&str; 19] = [
+const LUCERNA_ROOT_ENTRIES: [&str; 20] = [
     "app.json",
     "window-state.json",
     "account.json",
@@ -455,6 +455,7 @@ const LUCERNA_ROOT_ENTRIES: [&str; 19] = [
     "capes",
     "forge",
     "webview",
+    "themes",
 ];
 
 /// The exe-adjacent dir qualifies for deletion when it is empty or contains

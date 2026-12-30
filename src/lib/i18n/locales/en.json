@@ -3319,7 +3319,8 @@
       "recordsDamaged": "Starting this instance's records afresh joins it again, as when turning it on; its file is kept."
     },
     "manualDownloadsFolderUnreadable": "Couldn't read the folder {path}",
-    "manualDownloadsFolderUnknown": "Couldn't find your downloads folder"
+    "manualDownloadsFolderUnknown": "Couldn't find your downloads folder",
+    "themeNotFound": "Theme “{id}” was not found."
   },
   "settings": {
     "title": "Settings",
@@ -3346,7 +3347,8 @@
           "language": "Language",
           "rainbowIcons": "Rainbow icon animation",
           "iconZoom": "Icon hover zoom",
-          "sidebarButtons": "Sidebar buttons"
+          "sidebarButtons": "Sidebar buttons",
+          "style": "Style"
         },
         "game": {
           "tray": "When a game starts",
@@ -3392,7 +3394,8 @@
           "language": "language locale english russian interface русский язык",
           "rainbowIcons": "rainbow icon animation color colour effects motion",
           "iconZoom": "icon zoom hover magnify effects motion scale",
-          "sidebarButtons": "sidebar buttons hide navigation restore show hidden unhide"
+          "sidebarButtons": "sidebar buttons hide navigation restore show hidden unhide",
+          "style": "style theme custom import classic skin look colours colors json"
         },
         "game": {
           "tray": "tray minimize minimise hide playing background launcher window close",
@@ -3464,7 +3467,90 @@
         "effectsTitle": "Effects",
         "systemResolved": "{system} — currently {value}",
         "currentlyLight": "Currently light.",
-        "currentlyDark": "Currently dark."
+        "currentlyDark": "Currently dark.",
+        "style": {
+          "title": "Style",
+          "classic": "Classic",
+          "author": "by {author}",
+          "colors": "Colours",
+          "import": "Import theme…",
+          "guide": "How to make a theme",
+          "fileFilter": "Lucerna theme",
+          "pickFailed": "Couldn't open the file picker: {error}",
+          "delete": "Delete theme {name}",
+          "deleteTitle": "Delete “{name}”?",
+          "deleteBody": "The theme file will be moved to the recycle bin.",
+          "deleteBodyInUse": "Lucerna will switch to its default style.",
+          "deleteConfirm": "Delete",
+          "unknown": "The chosen style isn't in this version of Lucerna, so the default one is shown.",
+          "missing": "Theme “{name}” was not found, so the default style is shown.",
+          "unreadable": "Theme “{name}” could not be used. {reason}",
+          "listFailed": "Couldn't read your themes: {error}",
+          "dialog": {
+            "title": "Add theme",
+            "light": "Light",
+            "dark": "Dark",
+            "sample": "Text",
+            "sampleMuted": "Details",
+            "oneMode": "The theme sets no colours for this mode, so it uses those of Classic.",
+            "unknown": "Not recognised, ignored: {names}",
+            "readable": "The text is easy to read in both modes.",
+            "hardToRead": "Some colours are hard to read:",
+            "finding": "{text} {fill}: contrast {ratio}, should be at least {min}",
+            "sameName": "You already have a theme called “{name}”.",
+            "replace": "Replace it",
+            "keepBoth": "Keep both",
+            "addAndUse": "Add and use",
+            "addOnly": "Add without using",
+            "replaceInUse": "Replace"
+          },
+          "preview": {
+            "title": "Keep this theme?",
+            "body": "Some of its colours are hard to read. Lucerna will go back to the previous look in {seconds, plural, one {# second} other {# seconds}}.",
+            "modeLight": "This is how it looks in light mode.",
+            "modeDark": "This is how it looks in dark mode.",
+            "keep": "Keep",
+            "back": "Go back"
+          },
+          "text": {
+            "text": "Main text",
+            "textSecondary": "Secondary text",
+            "textMuted": "Muted text",
+            "accentText": "Accent text",
+            "successText": "Success text",
+            "warningText": "Warning text",
+            "dangerText": "Error text",
+            "onAccent": "The label",
+            "onSuccess": "The label",
+            "onDanger": "The label",
+            "borderStrong": "The outline of a control",
+            "relation": "A dependency mark"
+          },
+          "fill": {
+            "page": "on the page",
+            "surface": "on a panel",
+            "surfaceHover": "on a hovered row",
+            "accentSoft": "on its soft box",
+            "successSoft": "on its soft box",
+            "warningSoft": "on its soft box",
+            "dangerSoft": "on its soft box",
+            "accent": "on a main button",
+            "success": "on a Play button",
+            "danger": "on a delete button",
+            "controlThumb": "on a chosen switch"
+          },
+          "problem": {
+            "tooLarge": "The file is too large to be a theme.",
+            "notATheme": "This file isn't a Lucerna theme.",
+            "newerFormat": "This theme was made for a newer version of Lucerna.",
+            "badName": "The theme needs a name of 1 to 60 ordinary characters.",
+            "badAuthor": "The author must be at most 60 ordinary characters.",
+            "badColor": "“{name}” has the value “{value}”. A colour is written as #rrggbb.",
+            "badShape": "“{name}” has the value “{value}”, which Lucerna does not know.",
+            "empty": "The theme sets no colours and no shape.",
+            "unreadable": "Couldn't read the theme file"
+          }
+        }
       },
       "playing": {
         "title": "Playing",
@@ -4012,6 +4098,11 @@
     },
     "servers": {
       "deletePasswordLeft": "The server was deleted, but its SFTP password couldn't be deleted from the system keyring. You can delete it in your system's credential manager."
+    },
+    "newStyle": {
+      "title": "Lucerna has a new look",
+      "detail": "You can also add your own themes. The Classic look is still in Settings.",
+      "action": "Open Appearance"
     }
   },
   "shortcut": {

@@ -1,5 +1,7 @@
 <script lang="ts">
   import '../app.css';
+  // The pixel heading font a style may ask for; loaded only when text uses it.
+  import '@fontsource/pixelify-sans/600.css';
   import { TooltipLayer } from '$lib/ui/tooltip';
   import { iconZoomFx } from '$lib/fx/icon-zoom-fx.svelte';
   import { t } from '$lib/i18n';

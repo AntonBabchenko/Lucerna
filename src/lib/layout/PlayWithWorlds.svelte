@@ -225,7 +225,7 @@
           type="button"
           role="menuitem"
           tabindex="-1"
-          class="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left text-secondary hover:bg-subtle focus-visible:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:-outline-offset-2"
+          class="w-full flex items-center gap-2 px-3 py-1.5 text-sm text-left text-secondary hover:bg-subtle focus-visible:bg-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
           onclick={() => selectWorld(w.folder_name)}
           onkeydown={(e) => onItemKeydown(e, i, w.folder_name)}
         >

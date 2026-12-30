@@ -18,49 +18,9 @@ pub(crate) fn read_if_present(at: At, path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-/// Replace `target` with `bytes` in one step: a temp file of its own beside
-/// it, flushed to disk, then a rename — a power cut leaves the old file or
-/// the new one, never an empty one. The temp name is unique, so two writers
-/// never share one. A temp left by a failed write or rename is removed; if
-/// that removal fails too it is logged (the next write uses a new name).
+/// Replace `target` with `bytes` in one step (`atomic_file::replace`).
 pub(crate) fn write_atomic(at: At, target: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = target
-        .parent()
-        .ok_or_else(|| failure::io(at, target, io::Error::other("no parent folder")))?;
-    std::fs::create_dir_all(parent).map_err(|e| failure::io(at, parent, e))?;
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = parent.join(format!(".{name}.{}.tmp", crate::instances::ids::new_id()));
-    if let Err(e) = write_flushed(&tmp, bytes) {
-        discard(&tmp);
-        return Err(failure::io(at, &tmp, e));
-    }
-    if let Err(e) = std::fs::rename(&tmp, target) {
-        discard(&tmp);
-        return Err(failure::io(at, target, e));
-    }
-    Ok(())
-}
-
-fn write_flushed(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    use std::io::Write;
-    let mut f = std::fs::File::create(path)?;
-    f.write_all(bytes)?;
-    f.sync_all()
-}
-
-/// Remove a temp file a failed write left; a failure is logged.
-fn discard(tmp: &Path) {
-    match std::fs::remove_file(tmp) {
-        Ok(()) => {}
-        Err(r) if r.kind() == io::ErrorKind::NotFound => {}
-        Err(r) => crate::diag!(
-            "settings sync: could not remove the temp file {} ({r})",
-            tmp.display()
-        ),
-    }
+    crate::atomic_file::replace(target, bytes).map_err(|(path, e)| failure::io(at, &path, e))
 }
 
 /// Remove `path`; a file that is already gone is fine, any other failure is

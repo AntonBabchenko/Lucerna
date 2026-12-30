@@ -1,4 +1,5 @@
 pub mod accounts;
+mod atomic_file;
 pub mod cancel_registry;
 pub mod cli;
 pub mod close;
@@ -39,6 +40,7 @@ pub mod tasks;
 /// (see the module docs for the glibc `setenv`/`getenv` heap-corruption flake
 /// they avoid). Public so the `tests/` integration binaries can call `scope`.
 pub mod test_seam;
+pub mod themes;
 pub mod tray;
 pub mod uninstall_cleanup;
 pub mod update;
@@ -91,6 +93,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::skin_library_save,
             commands::skin_library_update,
             commands::skin_library_delete,
+            commands::themes_list,
+            commands::theme_read,
+            commands::theme_save,
+            commands::theme_delete,
             commands::list_versions,
             commands::install_version,
             commands::install_instance,

@@ -81,7 +81,7 @@
       <div class="relative w-[96px]">
         <button
           type="button"
-          class="w-full flex flex-col items-center gap-1 rounded-[10px] border border-border-subtle hover:border-border-emphasis p-1.5"
+          class="w-full flex flex-col items-center gap-1 rounded-panel border border-border-subtle hover:border-border-emphasis p-1.5"
           onclick={() => (mode === 'pick' ? onPick?.(item) : onApply?.(item))}
           disabled={busy}
           aria-label={mode === 'pick'

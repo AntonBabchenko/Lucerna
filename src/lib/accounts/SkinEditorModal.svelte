@@ -975,7 +975,7 @@
     <div class="flex flex-col flex-1 min-w-0 p-3 gap-2">
       <div
         use:observeViewport
-        class="rounded-[10px] flex items-center justify-center overflow-hidden flex-1"
+        class="rounded-panel flex items-center justify-center overflow-hidden flex-1"
         style="background:{VIEWPORT_CSS[bg]}"
       >
         <canvas

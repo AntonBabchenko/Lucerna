@@ -1,0 +1,41 @@
+{
+  "lucernaTheme": 1,
+  "name": "Deep forest",
+  "author": "Lucerna",
+  "dark": {
+    "colors": {
+      "page": "#10201b",
+      "surface": "#1a2f28",
+      "surfaceHover": "#274239",
+      "controlTrack": "#0b1713",
+      "controlThumb": "#274239",
+      "border": "#274239",
+      "borderEmphasis": "#5f7d72",
+      "borderStrong": "#7f9a90",
+      "accent": "#f2c14e",
+      "onAccent": "#231a00",
+      "accentText": "#ffd98a",
+      "accentSoft": "#4a3a10"
+    }
+  },
+  "light": {
+    "colors": {
+      "page": "#f1f6f3",
+      "surface": "#ffffff",
+      "surfaceHover": "#e6efea",
+      "controlTrack": "#d9e6df",
+      "controlThumb": "#ffffff",
+      "border": "#d9e6df",
+      "borderEmphasis": "#b3c9be",
+      "accent": "#1f6b4f",
+      "onAccent": "#ffffff",
+      "accentText": "#1f6b4f",
+      "accentSoft": "#ddefe6"
+    }
+  },
+  "shape": {
+    "corners": "square",
+    "buttons": "raised",
+    "headingFont": "pixel"
+  }
+}

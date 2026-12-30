@@ -245,6 +245,15 @@ pub enum Error {
     #[error("Skin library: {details}")]
     SkinLibrary { details: String },
 
+    /// A file is not a theme Lucerna can use; `problem` says why.
+    #[error("Not a usable theme: {problem:?}")]
+    ThemeInvalid {
+        problem: crate::themes::format::ThemeProblem,
+    },
+
+    #[error("Theme {id} not found")]
+    ThemeNotFound { id: String },
+
     #[error("Microsoft has not yet approved this launcher's app registration")]
     AuthPendingApproval,
 

@@ -115,7 +115,7 @@ export function highlightConsoleLine(
     const seg = escapeHtml(text.slice(m.start, m.end));
     out +=
       gi === activeGlobalIndex
-        ? `<mark class="bg-accent text-white" data-match-active="true">${seg}</mark>`
+        ? `<mark class="bg-accent text-on-accent" data-match-active="true">${seg}</mark>`
         : `<mark>${seg}</mark>`;
     pos = m.end;
   }
