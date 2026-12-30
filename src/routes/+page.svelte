@@ -2048,7 +2048,6 @@
       <div
         class="overflow-hidden flex flex-col flex-1"
         class:hidden={serversUi.mode !== 'client'}
-        data-shown={serversUi.mode === 'client'}
         data-testid="panel-client"
       >
         <!-- Client-scoped: a game crash refers to the client instance. -->

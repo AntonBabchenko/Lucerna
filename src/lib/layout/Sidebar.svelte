@@ -38,7 +38,6 @@
   import SidebarSection from '$lib/layout/SidebarSection.svelte';
   import HideableSidebarButton from '$lib/layout/HideableSidebarButton.svelte';
   import { summarizeIntegrity } from '$lib/instances/integrity-summary';
-  import Landscape from '$lib/theme/Landscape.svelte';
 
   let {
     accounts,
@@ -402,9 +401,6 @@
       <span>{dataRootFallbackReason}</span>
     </div>
   {/if}
-  <!-- Before the content wrapper, not after: the window floor is measured to the
-       aside's LAST child. The skin that shows it orders it to the bottom. -->
-  {#if !compact}<Landscape place="corner" />{/if}
   <!--
     Content wrapper: its box height equals the sidebar's CONTENT height (the
     <aside> is `h-full`, so its own box tracks the window, not the content).

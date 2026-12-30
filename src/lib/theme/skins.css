@@ -181,59 +181,78 @@
   }
   /* Over the tab's own padding; the header card then overlaps the last 40px
      (the 16px row gap plus this margin). */
-  & .landscape-wide {
+  & .landscape {
     display: block;
     flex: none;
     height: 150px;
     margin: 0 -24px -56px;
     container-type: inline-size;
   }
-  & .landscape-wide:first-child {
+  & .landscape:first-child {
     margin-top: -24px;
   }
-  & .landscape-wide > div {
+  & .landscape > div {
     height: 100%;
     background-position: 53.5% 100%;
     background-size: 1920px 150px;
   }
   @container (min-width: 1921px) {
-    & .landscape-wide > div {
+    & .landscape > div {
       background-size: 2560px 200px;
     }
   }
-  /* What is left under the sidebar's buttons. Its own size is nothing, so it can
-     never push them or move the window's height floor (compact.svelte.ts). */
+
+  /* A lighthouse behind the whole sidebar, at any height: the foot stands on the
+     bottom edge, the top hangs from the top one, plain sky repeats between them.
+     96 pixels wide, so 240px stay covered at every --px. */
   & [data-sidebar] {
-    display: flex;
-    flex-direction: column;
+    --px: 3px;
+    border-right: 2px solid rgb(var(--border-emphasis));
+    background:
+      url('./skins/lighthouse-top-day.png') 50% 0 / calc(96 * var(--px)) auto no-repeat,
+      url('./skins/lighthouse-foot-day.png') 50% 100% / calc(96 * var(--px)) auto no-repeat,
+      url('./skins/lighthouse-sky-day.png') 50% calc(60 * var(--px)) / calc(96 * var(--px)) auto;
+    image-rendering: pixelated;
   }
-  & [data-sidebar] > * {
-    flex: none;
+  &.dark [data-sidebar] {
+    background-image:
+      url('./skins/lighthouse-top-night.png'), url('./skins/lighthouse-foot-night.png'),
+      url('./skins/lighthouse-sky-night.png');
   }
-  & [data-sidebar] > .landscape-corner {
-    order: 1;
-    display: block;
-    position: relative;
-    flex: 1 1 0;
-    min-height: 0;
-    margin: 0 -12px -12px;
-    container-type: size;
-  }
-  & .landscape-corner > div {
-    display: none;
-    position: absolute;
-    inset: auto 0 0;
-    height: 93px;
-    background-position: -911px -24px;
-    background-size: 1920px 150px;
-  }
-  @container (min-height: 105px) {
-    & .landscape-corner > div {
-      display: block;
+  /* A whole number of screen pixels at Windows' usual scales. */
+  @media (resolution: 1.25dppx) {
+    & [data-sidebar] {
+      --px: 3.2px;
     }
   }
-  &:has([data-shown='true'] .landscape-wide) .landscape-corner > div {
-    display: none;
+  @media (resolution: 1.5dppx) {
+    & [data-sidebar] {
+      --px: calc(8px / 3);
+    }
+  }
+  @media (resolution: 1.75dppx) {
+    & [data-sidebar] {
+      --px: calc(20px / 7);
+    }
+  }
+  /* No text straight on the picture. */
+  & [data-ui='sidebar-section'],
+  & [data-sidebar-content] > .border-t {
+    border-top-color: transparent;
+  }
+  & [data-ui='brand'],
+  & [data-ui='section-label'],
+  & [data-sidebar] :is(p, .btn-ghost-danger) {
+    background-color: rgb(var(--bg-base));
+  }
+  & [data-ui='brand'] {
+    padding: 4px 6px;
+  }
+  & [data-ui='section-label'],
+  & [data-sidebar] p {
+    align-self: flex-start;
+    margin-bottom: 2px;
+    padding: 1px 7px;
   }
 }
 
@@ -391,7 +410,7 @@
   }
   & [data-ui='brand'],
   & [data-ui='section-label'],
-  & [data-sidebar] p {
+  & [data-sidebar] :is(p, .btn-ghost-danger) {
     background-color: rgb(var(--bg-base));
     box-shadow: 0 0 0 1px var(--rim);
   }

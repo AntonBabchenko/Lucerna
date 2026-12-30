@@ -253,7 +253,7 @@
   {/each}
 
   {#if activeInstance}
-    <Landscape place="wide" />
+    <Landscape />
     <InstanceHeader
       instance={activeInstance}
       {running}
