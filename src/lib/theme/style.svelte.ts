@@ -2,7 +2,9 @@
 // and the preview that lets a hard-to-read theme be backed out of.
 //
 //   styleState.choice — null (never chosen: Lucerna's default), a built-in id,
-//                       or `custom:<id>`; what app.json holds.
+//                       or `custom:<id>`; what app.json holds. undefined
+//                       until the settings have been read: nothing is painted
+//                       or recorded on a guess.
 //
 // Mode (light / dark) is state.svelte.ts; both paint through paint.ts.
 import { commands, type Theme, type ThemeEntry, type ThemeProblem } from '$lib/ipc/bindings';
@@ -42,10 +44,13 @@ export type StylePreview = {
 export const PREVIEW_SECONDS = 15;
 
 export const styleState = $state<{
-  choice: StyleChoice;
+  choice: StyleChoice | undefined;
   list: List;
   preview: StylePreview | null;
-}>({ choice: null, list: { kind: 'pending' }, preview: null });
+}>({ choice: undefined, list: { kind: 'pending' }, preview: null });
+
+/** The last choice app.json is known to hold: where a refused save goes back to. */
+let saved: StyleChoice | undefined;
 
 function paintOf(value: string, theme: Theme): StylePaint {
   return {
@@ -64,8 +69,9 @@ function defaultPaint(): StylePaint {
 }
 
 /** What to paint for the current choice, and what is wrong with it if anything.
- *  Null while the themes are still being read: the first paint stays. */
+ *  Null while the choice or the themes are still being read: the first paint stays. */
 function resolveChoice(): { paint: StylePaint; issue: StyleIssue | null } | null {
+  if (styleState.choice === undefined) return null;
   const value = styleState.choice ?? DEFAULT_STYLE;
   const id = customId(value);
   if (id === null) {
@@ -96,17 +102,20 @@ export function styleIssue(): StyleIssue | null {
   return resolveChoice()?.issue ?? null;
 }
 
-/** The value the picker marks: the saved choice, or the default it stands for. */
-export function chosenValue(): string {
-  return styleState.choice ?? DEFAULT_STYLE;
+/** The value the picker marks: the saved choice, or the default it stands for.
+ *  Null while it is unknown, which marks nothing. */
+export function chosenValue(): string | null {
+  return styleState.choice === undefined ? null : (styleState.choice ?? DEFAULT_STYLE);
 }
 
-function paintChoice(saved: boolean): void {
+function paintChoice(record: boolean): void {
   const r = resolveChoice();
   if (r === null) return;
   paintStyle(r.paint);
-  // Only a look that is really the saved choice is worth starting with next time.
-  if (saved && r.issue === null) writeMirror(r.paint);
+  // The next start begins with this look. One that only could not be READ this time
+  // keeps its record; a theme that is gone must not flash its colours at every start.
+  const unread = r.issue?.kind === 'unreadable' || r.issue?.kind === 'list_failed';
+  if (record && !unread) writeMirror(r.paint);
 }
 
 export async function loadThemes(): Promise<void> {
@@ -124,22 +133,26 @@ export async function loadThemes(): Promise<void> {
 
 /** Called with the persisted choice once the settings are read; safe to repeat. */
 export async function initStyle(choice: StyleChoice): Promise<void> {
+  saved = choice;
   styleState.choice = choice;
   paintChoice(true);
   // Only an imported style needs the files now; the panel reads them on open.
   if (choice !== null && customId(choice) !== null) await loadThemes();
 }
 
-/** Save a choice, showing it at once and taking it back if it is refused. Same
- *  contract as setThemePref: a newer pick is never rolled back by an older one. */
+/** Save a choice, showing it at once. Refused, it goes back to what is saved — not
+ *  to the pick before it, which may have been refused too. A newer pick is never
+ *  rolled back by an older one. */
 async function saveChoice(next: StyleChoice): Promise<boolean> {
-  const prev = styleState.choice;
   styleState.choice = next;
   paintChoice(false);
   const r = await patchGeneral({ style: next });
+  if (r.ok) saved = next;
   if (styleState.choice !== next) return r.ok;
-  if (!r.ok) styleState.choice = prev;
-  paintChoice(true);
+  if (!r.ok) styleState.choice = saved;
+  // Still unknown what is saved: back to what the first paint showed.
+  if (styleState.choice === undefined) paintStyle(readMirror() ?? defaultPaint());
+  else paintChoice(true);
   return r.ok;
 }
 
@@ -265,10 +278,13 @@ export async function addTheme(
 ): Promise<AddOutcome> {
   let outcome: AddOutcome = { kind: 'added' };
   const use = opts.use || replacesTheOneInUse(opts.replace);
+  // A saved choice may name a file that is gone. A new theme must not become that
+  // choice by getting its id: it would be on screen unasked, and unpreviewed.
+  const avoid = opts.replace === null ? customId(styleState.choice ?? '') : null;
   const commit = async () => {
     let id: string;
     try {
-      const r = await commands.themeSave(theme, opts.replace);
+      const r = await commands.themeSave(theme, opts.replace, avoid);
       if (r.status === 'error') {
         outcome = { kind: 'failed', error: formatError(r.error) };
         return;
@@ -307,7 +323,8 @@ export async function deleteTheme(id: string): Promise<string | null> {
 export function __resetStyleForTest(): void {
   stopTicker();
   settle = null;
-  styleState.choice = null;
+  saved = undefined;
+  styleState.choice = undefined;
   styleState.list = { kind: 'pending' };
   styleState.preview = null;
 }

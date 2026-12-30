@@ -86,8 +86,12 @@ export const commands = {
 	themesList: () => typedError<ThemeEntry[], Error>(__TAURI_INVOKE("themes_list")),
 	/**  Read the file the user picked. Writes nothing. */
 	themeRead: (path: string) => typedError<ThemeRead, Error>(__TAURI_INVOKE("theme_read", { path })),
-	/**  Keep a theme, in place of the one `replace` names if given. Returns its id. */
-	themeSave: (theme: Theme, replace: string | null) => typedError<string, Error>(__TAURI_INVOKE("theme_save", { theme, replace })),
+	/**
+	 *  Keep a theme, in place of the one `replace` names if given. Returns its id.
+	 *  A new one never gets the id `avoid`: the saved choice may still name a theme
+	 *  whose file is gone.
+	 */
+	themeSave: (theme: Theme, replace: string | null, avoid: string | null) => typedError<string, Error>(__TAURI_INVOKE("theme_save", { theme, replace, avoid })),
 	/**  Move a theme's file to the recycle bin. */
 	themeDelete: (id: string) => typedError<null, Error>(__TAURI_INVOKE("theme_delete", { id })),
 	/**

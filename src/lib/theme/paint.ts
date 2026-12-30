@@ -26,7 +26,8 @@ export type StylePaint = {
 
 const MIRROR_KEY = 'style';
 
-let mode: Mode = 'light';
+// Null likewise until a mode is known: apply() then takes the one on the page.
+let mode: Mode | null = null;
 // Null until something here paints: the first-paint script has dressed the page
 // already, and undressing it before the settings are read would flash.
 let style: StylePaint | null = null;
@@ -35,6 +36,7 @@ let preview: { style: StylePaint; mode: Mode } | null = null;
 function apply(): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  mode ??= root.classList.contains('dark') ? 'dark' : 'light';
   const shownMode = preview?.mode ?? mode;
   root.classList.toggle('dark', shownMode === 'dark');
   const shown = preview?.style ?? style;
@@ -91,7 +93,7 @@ export function readMirror(): StylePaint | null {
 }
 
 export function __resetPaintForTest(): void {
-  mode = 'light';
+  mode = null;
   style = null;
   preview = null;
   const root = document.documentElement;

@@ -11,6 +11,13 @@
   import { classicTokens } from './tokens';
 
   const preview = $derived(styleState.preview);
+
+  // The second click of a double-click lands on the next mode's button, in the same
+  // place: it is not an answer about a mode nobody has seen.
+  function keep(e?: MouseEvent) {
+    if ((e?.detail ?? 0) > 1) return;
+    keepPreview();
+  }
   // The question itself wears Classic: it is asked because the theme may be unreadable.
   const readable = $derived(
     preview
@@ -65,7 +72,7 @@
           <BusyButton
             class="btn-primary btn-sm"
             busy={preview.busy}
-            onclick={keepPreview}
+            onclick={keep}
             data-testid="style-preview-keep"
           >
             {$t('settings.general.appearance.style.preview.keep')}

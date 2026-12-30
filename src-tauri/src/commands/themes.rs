@@ -35,16 +35,19 @@ pub async fn theme_read(path: String) -> Result<ThemeRead, Error> {
 }
 
 /// Keep a theme, in place of the one `replace` names if given. Returns its id.
+/// A new one never gets the id `avoid`: the saved choice may still name a theme
+/// whose file is gone.
 #[tauri::command]
 #[specta::specta]
 pub async fn theme_save(
     app: tauri::AppHandle,
     theme: Theme,
     replace: Option<String>,
+    avoid: Option<String>,
 ) -> Result<String, Error> {
     crate::data_root::reject_if_root_unusable(&app)?;
     let dir = themes_dir(&app)?;
-    blocking(move || store::save(&dir, &theme, replace.as_deref())).await
+    blocking(move || store::save(&dir, &theme, replace.as_deref(), avoid.as_deref())).await
 }
 
 /// Move a theme's file to the recycle bin.

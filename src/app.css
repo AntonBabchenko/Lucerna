@@ -219,13 +219,13 @@
 }
 /* A bevel inside the button's own box: nothing moves, and the focus ring is an
    outline, so the two never compete. */
-:root[data-buttons='raised'] :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary) {
+:root[data-buttons='raised'] :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft) {
   box-shadow:
     inset 2px 2px 0 rgb(255 255 255 / 0.25),
     inset -2px -3px 0 rgb(0 0 0 / 0.28);
 }
 :root[data-buttons='raised']
-  :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary):active:not(:disabled) {
+  :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft):active:not(:disabled) {
   box-shadow:
     inset 2px 3px 0 rgb(0 0 0 / 0.28),
     inset -2px -2px 0 rgb(255 255 255 / 0.18);

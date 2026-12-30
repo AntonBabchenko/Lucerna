@@ -39,6 +39,12 @@
     /** The imported file behind the row; null for a built-in. */
     entry: ThemeEntry | null;
   };
+  // "Keep both" leaves two themes with one name: the file tells them apart.
+  function nameOf(entry: ThemeEntry, all: readonly ThemeEntry[]): string {
+    if (entry.theme === null) return entry.id;
+    const { name } = entry.theme;
+    return all.some((e) => e !== entry && e.theme?.name === name) ? `${name} (${entry.id})` : name;
+  }
   const rows = $derived<Row[]>([
     ...BUILT_INS.map((b) => ({
       value: b.id,
@@ -47,9 +53,9 @@
       colors: b.palette(resolvedTheme()),
       entry: null,
     })),
-    ...(styleState.list.kind === 'ok' ? styleState.list.entries : []).map((entry) => ({
+    ...(styleState.list.kind === 'ok' ? styleState.list.entries : []).map((entry, _i, all) => ({
       value: customValue(entry.id),
-      name: entry.theme?.name ?? entry.id,
+      name: nameOf(entry, all),
       author: entry.theme?.author ?? null,
       colors: entry.theme ? palette(entry.theme, resolvedTheme()) : null,
       entry,
@@ -126,6 +132,11 @@
   let removeBusy = $state(false);
   let removeError = $state<string | null>(null);
   let actions = $state<HTMLDivElement | undefined>();
+  /** A dialog closed and what it would give the focus back to is gone or was disabled. */
+  async function refocus() {
+    await tick();
+    if (document.activeElement === document.body) actions?.querySelector('button')?.focus();
+  }
   async function confirmRemove() {
     if (removing === null || removeBusy) return;
     removeBusy = true;
@@ -133,9 +144,7 @@
     removeBusy = false;
     if (removeError !== null) return;
     removing = null;
-    await tick();
-    // The row and its button are gone; the focus must not fall to the page.
-    if (document.activeElement === document.body) actions?.querySelector('button')?.focus();
+    await refocus();
   }
 </script>
 
@@ -228,7 +237,13 @@
 </div>
 
 {#if picked}
-  <ThemeImportDialog read={picked} onClose={() => (picked = null)} />
+  <ThemeImportDialog
+    read={picked}
+    onClose={() => {
+      picked = null;
+      void refocus();
+    }}
+  />
 {/if}
 
 {#if removing}

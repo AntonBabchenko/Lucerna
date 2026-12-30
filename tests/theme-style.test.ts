@@ -13,7 +13,7 @@ vi.mock('$lib/ipc/bindings', () => ({
     appSettingsGet: vi.fn(async () => ({ status: 'ok', data: { general: {} } })),
     appSettingsPatchGeneral: (p: unknown) => patch(p),
     themesList: () => list(),
-    themeSave: (t: unknown, r: unknown) => save(t, r),
+    themeSave: (t: unknown, r: unknown, avoid: unknown) => save(t, r, avoid),
     themeDelete: (id: string) => remove(id),
   },
 }));
@@ -103,6 +103,14 @@ describe('choosing a style', () => {
     expect(saveFailure('style')).toContain('locked');
   });
 
+  it('two picks refused in a row go back to what is saved, not to the first pick', async () => {
+    patch.mockResolvedValue(REFUSED);
+    await Promise.all([chooseStyle('custom:good'), chooseStyle('aurora')]);
+    expect(styleState.choice).toBeNull();
+    expect(root.dataset.style).toBe('classic');
+    expect(mirror()).toBe('classic');
+  });
+
   it('a stale failure does not undo a newer pick', async () => {
     patch.mockResolvedValueOnce(REFUSED);
     await Promise.all([chooseStyle('custom:good'), chooseStyle('classic')]);
@@ -110,8 +118,44 @@ describe('choosing a style', () => {
   });
 });
 
+describe('while the settings are unread', () => {
+  const RECORD = JSON.stringify({
+    value: 'custom:good',
+    shape,
+    tokens: { light: {}, dark: { '--accent': '9 9 9' } },
+  });
+  beforeEach(() => {
+    __resetPaintForTest();
+    __resetStyleForTest();
+    // What theme-init.js left on the page.
+    localStorage.setItem('style', RECORD);
+    root.classList.add('dark');
+    root.dataset.style = 'custom:good';
+    root.style.setProperty('--accent', '9 9 9');
+  });
+
+  it('opening the panel leaves the page and the record alone', async () => {
+    await loadThemes();
+    expect(root.classList.contains('dark')).toBe(true);
+    expect(root.dataset.style).toBe('custom:good');
+    expect(accent()).toBe('9 9 9');
+    expect(localStorage.getItem('style')).toBe(RECORD);
+  });
+
+  it('a refused pick goes back to the first-paint look', async () => {
+    await loadThemes();
+    patch.mockResolvedValue(REFUSED);
+    await chooseStyle('classic');
+    expect(root.classList.contains('dark')).toBe(true);
+    expect(accent()).toBe('9 9 9');
+    expect(localStorage.getItem('style')).toBe(RECORD);
+    expect(styleState.choice).toBeUndefined();
+  });
+});
+
 describe('a style that cannot be shown', () => {
   const start = async (choice: string) => {
+    __resetPaintForTest();
     __resetStyleForTest();
     await initStyle(choice);
   };
@@ -126,6 +170,8 @@ describe('a style that cannot be shown', () => {
     expect(styleIssue()).toEqual({ kind: 'missing', id: 'gone' });
     expect(root.dataset.style).toBe('classic');
     expect(styleState.choice).toBe('custom:gone');
+    // Or every start would flash the colours of a theme that is not there.
+    expect(mirror()).toBe('classic');
     expect(patch).not.toHaveBeenCalled();
   });
 
@@ -246,6 +292,12 @@ describe('adding and deleting', () => {
     expect(await addTheme(GOOD, { use: true, replace: null })).toEqual({ kind: 'added' });
     expect(patch).toHaveBeenCalledWith({ style: 'custom:new' });
     expect(accent()).toBe('31 107 79');
+  });
+
+  it('a new file never takes the id a missing choice still names', async () => {
+    await initStyle('custom:forest');
+    await addTheme(BAD, { use: false, replace: null });
+    expect(save).toHaveBeenCalledWith(BAD, null, 'forest');
   });
 
   it('a file that was not written changes nothing', async () => {

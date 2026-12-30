@@ -91,6 +91,50 @@ describe('the list', () => {
     expect(radio('classic').checked).toBe(false);
   });
 
+  it('marks nothing while the saved choice is unknown', async () => {
+    render(StylePicker);
+    await screen.findByTestId('style-custom:forest');
+    expect(radio('classic').checked).toBe(false);
+  });
+
+  it('tells two themes with one name apart', async () => {
+    files(['forest', theme('Forest')], ['forest-2', theme('Forest')]);
+    await open();
+    expect(await screen.findByText('Forest (forest-2)')).toBeTruthy();
+  });
+
+  it('goes back on Escape, and still counts down with Settings closed', async () => {
+    files(['hard', theme('Hard', HARD)]);
+    await initStyle(null);
+    const panel = render(StylePicker);
+    render(StylePreviewDialog);
+    await fireEvent.click(await screen.findByTestId('style-custom:hard'));
+    await screen.findByTestId('style-preview');
+    await fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('style-preview')).toBeNull());
+    await fireEvent.click(screen.getByTestId('style-custom:hard'));
+    await screen.findByTestId('style-preview');
+    panel.unmount();
+    const left = styleState.preview?.secondsLeft ?? 0;
+    await waitFor(() => expect(styleState.preview?.secondsLeft).toBeLessThan(left), {
+      timeout: 2500,
+    });
+    revertPreview();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('the second click of a double-click does not keep a mode nobody has seen', async () => {
+    files(['hard', theme('Hard', { ...HARD, dark: { textMuted: '#444444' } })]);
+    await open();
+    await fireEvent.click(await screen.findByTestId('style-custom:hard'));
+    await fireEvent.click(await screen.findByTestId('style-preview-keep'), { detail: 1 });
+    await waitFor(() => expect(styleState.preview?.step).toBe(1));
+    await fireEvent.click(screen.getByTestId('style-preview-keep'), { detail: 2 });
+    expect(patch).not.toHaveBeenCalled();
+    expect(styleState.preview?.step).toBe(1);
+    revertPreview();
+  });
+
   it('puts the mark back when the user goes back from a preview', async () => {
     files(['hard', theme('Hard', HARD)]);
     await open();
@@ -161,6 +205,9 @@ describe('import', () => {
     expect(save).not.toHaveBeenCalled();
     await waitFor(() =>
       expect(screen.getByTestId<HTMLButtonElement>('theme-import-add-only').disabled).toBe(false),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('theme-import').contains(document.activeElement)).toBe(true),
     );
     await fireEvent.click(screen.getByTestId('theme-import-add-only'));
     await waitFor(() => expect(screen.queryByTestId('theme-import')).toBeNull());

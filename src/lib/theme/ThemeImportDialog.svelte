@@ -3,6 +3,7 @@
   // mode, what in it Lucerna does not know, what is hard to read, and — for a
   // name that is taken — whether it takes that theme's place. It stays open when
   // the user goes back from the preview, so the theme can be added without use.
+  import { tick } from 'svelte';
   import { t } from '$lib/i18n';
   import type { TranslationKey } from '$lib/i18n/keys.generated';
   import type { ThemeRead } from '$lib/ipc/bindings';
@@ -92,7 +93,12 @@
     } finally {
       running = null;
     }
+    // The pressed button was disabled while it ran, so the focus had nowhere to come
+    // back to. Gone with the dialog when the theme was added.
+    await tick();
+    if (document.activeElement === document.body) footer?.querySelector('button')?.focus();
   }
+  let footer = $state<HTMLDivElement | undefined>();
 </script>
 
 <Modal
@@ -194,7 +200,7 @@
 
   <StatusMessage message={error} tone="danger" dataTestid="theme-import-error" />
 
-  <div class="flex flex-wrap justify-end gap-2">
+  <div class="flex flex-wrap justify-end gap-2" bind:this={footer}>
     <button
       type="button"
       class="btn-secondary btn-sm"

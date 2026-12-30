@@ -87,7 +87,7 @@ label on main buttons is white unless you say otherwise. The same goes for
 
 | Key | Values | What it changes |
 |---|---|---|
-| `corners` | `rounded`, `square` | Every corner except pills and dots |
+| `corners` | `rounded`, `square` | Every corner except pills, dots and the Microsoft sign-in button |
 | `buttons` | `flat`, `raised` | A bevel on solid and outlined buttons |
 | `headingFont` | `system`, `pixel` | Dialog titles, the profile name and the Lucerna name. The pixel font has Latin and Cyrillic letters |
 
@@ -100,5 +100,6 @@ hard to read. Text should reach 4.5, outlines and marks 3. These are the WCAG AA
 levels.
 
 You can use such a theme anyway. Lucerna then shows it and asks "Keep this theme?".
-With no answer in 15 seconds the previous look comes back, so a theme with
-invisible text cannot lock you out.
+With no answer in 15 seconds the previous look comes back, so turning on a theme
+with invisible text cannot lock you out. This happens when a theme is turned on in
+Settings. Editing Lucerna's own copy of a file by hand skips it.

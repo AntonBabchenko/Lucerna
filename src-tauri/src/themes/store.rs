@@ -2,7 +2,7 @@
 //! file name without its extension, so a file dropped in by hand is a theme
 //! like any other.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
@@ -25,15 +25,16 @@ fn io_err(path: &Path, e: io::Error) -> Error {
     Error::io(path.display().to_string(), e)
 }
 
-/// Ids of every `*.json` file, sorted. No folder yet means no themes; a folder
+/// Every `*.json` file by its id. The path is the one on disk: a file put in by
+/// hand may be called `X.JSON`, which is not `X.json` everywhere. No folder yet means no themes; a folder
 /// that cannot be read is an error, never "no themes".
-fn ids(dir: &Path) -> Result<Vec<String>> {
+fn files(dir: &Path) -> Result<BTreeMap<String, PathBuf>> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
         Err(e) => return Err(io_err(dir, e)),
     };
-    let mut out = Vec::new();
+    let mut out: BTreeMap<String, PathBuf> = BTreeMap::new();
     for entry in entries {
         let path = entry.map_err(|e| io_err(dir, e))?.path();
         let is_json = path
@@ -44,18 +45,23 @@ fn ids(dir: &Path) -> Result<Vec<String>> {
         }
         // A name that is not Unicode cannot be an id the UI sends back.
         match path.file_stem().and_then(|s| s.to_str()) {
-            Some(stem) => out.push(stem.to_string()),
+            // `X.json` beside `X.JSON`: one id, one file, always the same one.
+            Some(stem) => {
+                let kept = out.entry(stem.to_string()).or_insert_with(|| path.clone());
+                if path > *kept {
+                    *kept = path;
+                }
+            }
             None => crate::diag!("themes: skipped a file whose name is not Unicode: {path:?}"),
         }
     }
-    out.sort_by_key(|id| id.to_lowercase());
     Ok(out)
 }
 
 pub fn list(dir: &Path) -> Result<Vec<ThemeEntry>> {
-    Ok(ids(dir)?
+    let mut out: Vec<ThemeEntry> = files(dir)?
         .into_iter()
-        .map(|id| match read(&path_of(dir, &id)) {
+        .map(|(id, path)| match read(&path) {
             Ok(r) => ThemeEntry {
                 id,
                 theme: Some(r.theme),
@@ -67,7 +73,9 @@ pub fn list(dir: &Path) -> Result<Vec<ThemeEntry>> {
                 problem: Some(problem),
             },
         })
-        .collect())
+        .collect();
+    out.sort_by_key(|e| e.id.to_lowercase());
+    Ok(out)
 }
 
 /// Read a theme file wherever it is: one of ours, or the one the user picked.
@@ -84,40 +92,44 @@ pub fn read(path: &Path) -> std::result::Result<ThemeRead, ThemeProblem> {
     format::parse(&bytes)
 }
 
-fn path_of(dir: &Path, id: &str) -> PathBuf {
-    dir.join(format!("{id}.json"))
-}
-
 /// The file of a listed theme. Matching against the listing is what keeps an
 /// id from the UI inside the folder: `../app` is never listed.
 fn listed(dir: &Path, id: &str) -> Result<PathBuf> {
-    if ids(dir)?.iter().any(|known| known == id) {
-        Ok(path_of(dir, id))
-    } else {
-        Err(Error::ThemeNotFound { id: id.to_string() })
-    }
+    files(dir)?
+        .remove(id)
+        .ok_or_else(|| Error::ThemeNotFound { id: id.to_string() })
 }
 
 /// Add a theme, or put it in place of the one `replace` names. Returns its id.
-pub fn save(dir: &Path, theme: &Theme, replace: Option<&str>) -> Result<String> {
+/// A new theme never gets the id `avoid`.
+pub fn save(
+    dir: &Path,
+    theme: &Theme,
+    replace: Option<&str>,
+    avoid: Option<&str>,
+) -> Result<String> {
     let bytes = format::canonical(theme).map_err(|problem| Error::ThemeInvalid { problem })?;
-    let id = match replace {
-        Some(id) => {
-            listed(dir, id)?;
-            id.to_string()
-        }
+    let (id, path) = match replace {
+        Some(id) => (id.to_string(), listed(dir, id)?),
         None => {
-            let taken: HashSet<String> = ids(dir)?.iter().map(|id| id.to_lowercase()).collect();
+            let taken: HashSet<String> = files(dir)?
+                .keys()
+                .map(String::as_str)
+                .chain(avoid)
+                .map(str::to_lowercase)
+                .collect();
             let base = crate::naming::derive_base(&theme.name, None, "theme");
-            crate::naming::free_name(&base, &taken).ok_or_else(|| {
+            let id = crate::naming::free_name(&base, &taken).ok_or_else(|| {
                 Error::io(
                     dir.display().to_string(),
                     "no free file name for this theme",
                 )
-            })?
+            })?;
+            let path = dir.join(format!("{id}.json"));
+            (id, path)
         }
     };
-    crate::atomic_file::replace(&path_of(dir, &id), &bytes).map_err(|(p, e)| io_err(&p, e))?;
+    crate::atomic_file::replace(&path, &bytes).map_err(|(p, e)| io_err(&p, e))?;
     Ok(id)
 }
 
@@ -153,7 +165,7 @@ mod tests {
     fn a_saved_theme_is_listed_and_a_damaged_file_says_why() {
         let td = tempfile::tempdir().unwrap();
         let dir = td.path().join("themes");
-        let id = save(&dir, &theme("Deep forest"), None).unwrap();
+        let id = save(&dir, &theme("Deep forest"), None, None).unwrap();
         assert_eq!(id, "Deep-forest");
         std::fs::write(dir.join("Broken one.json"), b"{").unwrap();
         std::fs::write(dir.join("notes.txt"), b"x").unwrap();
@@ -167,21 +179,52 @@ mod tests {
     #[test]
     fn a_name_in_another_script_still_gives_a_readable_file() {
         let td = tempfile::tempdir().unwrap();
-        let id = save(td.path(), &theme("Лесной фонарь"), None).unwrap();
+        let id = save(td.path(), &theme("Лесной фонарь"), None, None).unwrap();
         assert!(id.is_ascii() && id != "theme", "{id}");
     }
 
     #[test]
     fn the_same_name_twice_keeps_both_and_replace_keeps_the_id() {
         let td = tempfile::tempdir().unwrap();
-        assert_eq!(save(td.path(), &theme("Forest"), None).unwrap(), "Forest");
-        assert_eq!(save(td.path(), &theme("forest"), None).unwrap(), "forest-2");
+        assert_eq!(
+            save(td.path(), &theme("Forest"), None, None).unwrap(),
+            "Forest"
+        );
+        assert_eq!(
+            save(td.path(), &theme("forest"), None, None).unwrap(),
+            "forest-2"
+        );
         let mut newer = theme("Forest");
         newer.author = Some("me".into());
-        assert_eq!(save(td.path(), &newer, Some("Forest")).unwrap(), "Forest");
+        assert_eq!(
+            save(td.path(), &newer, Some("Forest"), None).unwrap(),
+            "Forest"
+        );
         let all = list(td.path()).unwrap();
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].theme, Some(newer));
+    }
+
+    #[test]
+    fn a_new_theme_does_not_get_the_id_a_missing_choice_names() {
+        let td = tempfile::tempdir().unwrap();
+        let id = save(td.path(), &theme("Forest"), None, Some("forest")).unwrap();
+        assert_eq!(id, "Forest-2");
+    }
+
+    #[test]
+    fn a_file_with_an_upper_case_extension_is_a_theme_like_any_other() {
+        let td = tempfile::tempdir().unwrap();
+        std::fs::write(td.path().join("Mine.JSON"), b"{").unwrap();
+        assert_eq!(list(td.path()).unwrap()[0].id, "Mine");
+        assert_eq!(
+            locate(td.path(), "Mine").unwrap(),
+            td.path().join("Mine.JSON")
+        );
+        save(td.path(), &theme("New"), Some("Mine"), None).unwrap();
+        let all = list(td.path()).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].theme, Some(theme("New")));
     }
 
     #[test]
@@ -189,10 +232,10 @@ mod tests {
         let td = tempfile::tempdir().unwrap();
         let dir = td.path().join("themes");
         std::fs::write(td.path().join("app.json"), b"{}").unwrap();
-        save(&dir, &theme("A theme"), None).unwrap();
+        save(&dir, &theme("A theme"), None, None).unwrap();
         for id in ["../app", "nope", "", "."] {
             assert!(locate(&dir, id).is_err(), "{id}");
-            assert!(save(&dir, &theme("x"), Some(id)).is_err(), "{id}");
+            assert!(save(&dir, &theme("x"), Some(id), None).is_err(), "{id}");
         }
         assert_eq!(std::fs::read(td.path().join("app.json")).unwrap(), b"{}");
         // A file dropped in by hand has an id no slug would produce.
@@ -206,7 +249,7 @@ mod tests {
         let mut bad = theme("Bad");
         bad.dark = Some([("accent".to_string(), "url(x)".to_string())].into());
         assert!(matches!(
-            save(td.path(), &bad, None),
+            save(td.path(), &bad, None, None),
             Err(Error::ThemeInvalid { .. })
         ));
         assert!(list(td.path()).unwrap().is_empty());

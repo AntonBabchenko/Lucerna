@@ -470,6 +470,14 @@ mod tests {
     }
 
     #[test]
+    fn the_example_in_the_guide_is_a_theme() {
+        let r = parse(include_bytes!("../../../docs/themes/example.json")).unwrap();
+        assert!(r.unknown.is_empty(), "{:?}", r.unknown);
+        assert!(r.theme.light.is_some() && r.theme.dark.is_some());
+        assert_ne!(r.theme.shape, Shape::default());
+    }
+
+    #[test]
     fn the_canonical_file_reads_back_as_the_same_theme() {
         let theme = with(&format!(
             r#""author":"a",{ACCENT},"shape":{{"buttons":"raised"}}"#
