@@ -124,6 +124,8 @@
       importError = describeStoreError(e);
     } finally {
       picking = false;
+      // No dialog took over: cancelled, or not a theme.
+      if (picked === null) await refocus();
     }
   }
 

@@ -135,6 +135,24 @@ describe('the list', () => {
     revertPreview();
   });
 
+  it.each([
+    ['cancelled', null],
+    ['answered with a file that is no theme', 'C:/t.json'],
+  ])('gives the focus back when the file dialog is %s', async (_how, path) => {
+    // The button is disabled while the dialog is open, and a browser drops the
+    // focus of a disabled button; happy-dom does not, so do it here.
+    pick.mockImplementation(async () => {
+      (document.activeElement as HTMLElement).blur();
+      return path;
+    });
+    readFile.mockResolvedValue(REFUSED);
+    await open();
+    const button = screen.getByTestId('style-import');
+    button.focus();
+    await fireEvent.click(button);
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
   it('puts the mark back when the user goes back from a preview', async () => {
     files(['hard', theme('Hard', HARD)]);
     await open();
