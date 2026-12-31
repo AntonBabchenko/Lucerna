@@ -21,6 +21,8 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-31
+
 ### Added
 
 - **A new look, in four styles.** Lucerna now opens in Day and Night, with a pixel
@@ -36,6 +38,9 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **The Windows title bar is gone.** Minimize, maximize and close now sit in the tab
   row in the colours of your theme, and the launcher opens a little wider to make
   room for them. Linux and macOS keep the system title bar.
+- **Simplified Chinese is almost complete.** Only a few of the newest texts are
+  still in English. If your system is in Simplified Chinese and the language is set
+  to System, Lucerna now opens in Chinese.
 
 ### Fixed
 
@@ -2388,7 +2393,8 @@ A broad quality, accessibility, and security hardening pass across the launcher.
   isolated `.minecraft` directories, with the launcher downloading the correct
   Java runtime per Minecraft version.
 
-[Unreleased]: https://github.com/AntonBabchenko/Lucerna/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/AntonBabchenko/Lucerna/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.26.0...v0.27.0
