@@ -227,14 +227,16 @@ describe('Sidebar — footer section buttons (not covered by cluster D)', () => 
 // ── MainTabs — positive coverage (beyond cluster D's negative assertions) ──
 
 describe('MainTabs — tab bar container', () => {
-  it('tablist div has border-b border-border-subtle px-3 flex gap-1 bg-surface', () => {
+  it('tablist div has border-b border-border-subtle pl-3 flex gap-1 bg-surface', () => {
     const { container } = render(MainTabs, { props: {} });
     const tablist = container.querySelector('[role="tablist"]');
     expect(tablist).not.toBeNull();
     const cls = tablist?.className ?? '';
     expect(cls).toContain('border-b');
     expect(cls).toContain('border-border-subtle');
-    expect(cls).toContain('px-3');
+    // The right side also reserves the width of the launcher's window buttons.
+    expect(cls).toContain('pl-3');
+    expect(cls).toContain('pr-[calc(0.75rem+var(--window-row-end))]');
     expect(cls).toContain('flex');
     expect(cls).toContain('bg-surface');
   });

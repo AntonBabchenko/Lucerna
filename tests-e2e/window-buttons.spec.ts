@@ -7,13 +7,23 @@ import { installMockIpc, makeInstance } from './helpers/mock-ipc';
 
 // skins.css gives these rows sizes of its own.
 const STYLES = ['daynight', 'forged', 'bench', 'cart', 'classic'];
+// The own frame is Windows only, and CI measures on Linux, whose font is about 6 %
+// wider than Segoe UI.
+const FONT_SLACK = process.platform === 'win32' ? 0 : 8;
 const LOWEST = { width: 920, height: 506 };
 
-async function open(page: Page, ownFrame = true): Promise<void> {
+async function open(page: Page, ownFrame = true, language = 'en'): Promise<void> {
   await installMockIpc(page, {
     instances: [makeInstance({ id: 'inst-1', name: 'Default' })],
     active_instance_id: 'inst-1',
   });
+  // After the mock, which keeps what is patched into its settings.
+  await page.addInitScript((lang) => {
+    const { __TAURI_INTERNALS__: tauri } = window as unknown as {
+      __TAURI_INTERNALS__: { invoke(cmd: string, args: unknown): Promise<unknown> };
+    };
+    void tauri.invoke('app_settings_patch_general', { patch: { language: lang } });
+  }, language);
   if (ownFrame) {
     // What the backend's init script does on Windows (window/frame.rs).
     await page.addInitScript(() => {
@@ -55,13 +65,14 @@ async function closeIsOnTop(page: Page): Promise<boolean> {
 for (const locale of ['en', 'ru', 'zh-Hans']) {
   for (const width of [LOWEST.width, 820]) {
     test(`the tabs end before the window buttons: ${locale}, ${width}px`, async ({ page }) => {
-      await page.addInitScript((l) => localStorage.setItem('locale', l), locale);
-      await open(page);
+      await open(page, true, locale);
+      // Without this a language that was not applied would pass as English.
+      await expect(page.locator('html')).toHaveAttribute('lang', locale);
       await page.setViewportSize({ width, height: LOWEST.height });
       for (const style of STYLES) {
         await wear(page, style);
         const last = await box(page.locator('[data-window-row] > [role=tab]').last());
-        expect(last.right, style).toBeLessThanOrEqual((await box(buttons(page))).x);
+        expect(last.right, style).toBeLessThanOrEqual((await box(buttons(page))).x + FONT_SLACK);
       }
     });
   }

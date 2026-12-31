@@ -805,11 +805,15 @@ body[data-tour-active] .window-buttons {
   width: 32px;
 }
 /* A screen too narrow for the usual minimum width (window/geometry.rs): the tabs
-   move closer so that the buttons do not cover the last one. */
+   get smaller and move closer so that the buttons do not cover the last one. */
 @media (max-width: 919px) {
+  /* !important: skins.css has a gap of its own for this row. */
+  :root[data-own-frame] [data-window-row] {
+    gap: 2px !important;
+  }
   :root[data-own-frame] [data-window-row] > [role='tab'] {
-    /* !important: skins.css gives the tabs a padding of their own. */
-    padding-inline: 0.5rem !important;
+    padding-inline: 0.375rem;
+    font-size: 0.875rem;
   }
 }
 
