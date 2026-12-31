@@ -6,6 +6,7 @@
   import ScreenshotsTab from '$lib/screenshots/ScreenshotsTab.svelte';
   import { modBrowserNav, clientActiveTab } from '$lib/settings/state.svelte';
   import { t } from '$lib/i18n';
+  import { dragArea } from '$lib/window/own-frame';
   import {
     clearInstanceSettingsNav,
     instanceSettingsNav,
@@ -127,8 +128,10 @@
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     role="tablist"
-    class="border-b border-border-subtle px-3 flex gap-1 bg-surface"
+    class="border-b border-border-subtle pl-3 pr-[calc(0.75rem+var(--window-row-end))] flex gap-1 bg-surface"
     data-ui="main-tabs"
+    data-window-row
+    data-tauri-drag-region={dragArea()}
     onkeydown={onTablistKeydown}
   >
     <button

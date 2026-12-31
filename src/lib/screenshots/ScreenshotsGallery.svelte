@@ -44,7 +44,7 @@
 <Modal
   ariaLabelledby="screenshots-gallery-title"
   {onClose}
-  panelClass="w-[92vw] max-w-6xl h-[92vh] flex flex-col"
+  panelClass="w-[92vw] max-w-6xl h-[min(92vh,var(--dialog-max-h))] flex flex-col"
 >
   <header class="flex shrink-0 items-center gap-3 border-b border-border-subtle p-4">
     <Icon name="gallery" size={18} />

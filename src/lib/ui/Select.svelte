@@ -355,8 +355,10 @@
       open = false;
       activeIndex = -1;
     }
-    document.addEventListener('mousedown', onMouseDown);
-    return () => document.removeEventListener('mousedown', onMouseDown);
+    // Captured: on an area that moves the window (own-frame.ts) Tauri stops the
+    // press before the document's other listeners.
+    document.addEventListener('mousedown', onMouseDown, true);
+    return () => document.removeEventListener('mousedown', onMouseDown, true);
   });
 
   // The list is as wide as its longest option, which the trigger does not know: placed by the

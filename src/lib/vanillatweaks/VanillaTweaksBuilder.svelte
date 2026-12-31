@@ -77,7 +77,11 @@
   {:else if categories.length === 0}
     <p class="py-6 text-center text-sm text-muted">{$t('addons.datapacks.vt.empty')}</p>
   {:else}
-    <div class="flex max-h-[60vh] flex-col gap-5 overflow-y-auto pr-1">
+    <!-- 10rem: the title and the footer, which must stay in the window. -->
+    <div
+      class="flex max-h-[min(60vh,calc(var(--dialog-max-h)-10rem))] flex-col gap-5 overflow-y-auto
+        pr-1"
+    >
       {#each categories as cat (cat.category)}
         <section class="flex flex-col gap-2">
           <h3 class="text-sm font-semibold uppercase tracking-wide text-muted">

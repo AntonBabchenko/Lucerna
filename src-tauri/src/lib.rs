@@ -195,6 +195,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::get_playtime,
             commands::window_set_compact,
             commands::window_set_expanded_floor,
+            commands::window_buttons_ready,
             commands::tray_set_labels,
             commands::close_set_labels,
             commands::app_close_ask_shown,
@@ -633,6 +634,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(builder.invoke_handler())
         .manage(window::WindowSizeState::default())
+        .manage(window::frame::FrameState::default())
         .manage({
             let slot = cli::PendingIntent::default();
             if let Some(intent) = startup_intent {
@@ -771,16 +773,27 @@ pub fn run() {
                 let startup = crate::window::persist::startup_placement(app.handle());
                 let placement = startup.placement;
                 app.state::<crate::window::WindowSizeState>()
-                    .set_restored(placement.restored);
+                    .set_placement(&placement);
                 crate::window::persist::init(app.handle(), &startup);
                 let min = placement.builder_min_size();
-                #[allow(unused_mut)]
                 let mut main_window =
                     tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                         .title("Lucerna")
                         .inner_size(placement.size.width, placement.size.height)
                         .min_inner_size(min.width, min.height)
                         .visible(false);
+                // The page draws the window buttons itself (`window::frame`).
+                if crate::window::frame::OWN_FRAME {
+                    crate::window::frame::await_buttons(app.handle());
+                    main_window = main_window
+                        .decorations(false)
+                        .initialization_script(crate::window::frame::INIT_SCRIPT)
+                        .on_page_load(|window, payload| {
+                            if payload.event() == tauri::webview::PageLoadEvent::Started {
+                                crate::window::frame::await_buttons(window.app_handle());
+                            }
+                        });
+                }
                 #[cfg(all(windows, not(debug_assertions)))]
                 {
                     main_window = main_window.data_directory(

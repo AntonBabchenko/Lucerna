@@ -894,8 +894,8 @@
   onClose={requestClose}
   closeOnBackdrop={false}
   panelClass={fullscreen
-    ? 'w-[calc(100vw-2rem)] h-[calc(100vh-2rem)] max-w-none p-0 flex flex-col'
-    : 'w-[880px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-2rem)] p-0 flex flex-col'}
+    ? 'w-[calc(100vw-2rem)] h-[var(--dialog-max-h)] max-w-none p-0 flex flex-col'
+    : 'w-[880px] max-w-[calc(100vw-2rem)] max-h-[var(--dialog-max-h)] p-0 flex flex-col'}
 >
   <div class="flex items-center px-5 py-3 border-b border-border-subtle shrink-0">
     <div>
@@ -1087,7 +1087,7 @@
   <Modal
     ariaLabelledby="skin-lib-picker-title"
     onClose={() => (pickerOpen = false)}
-    panelClass="w-[560px] max-w-full max-h-[calc(100vh-2rem)] p-0 flex flex-col"
+    panelClass="w-[560px] max-w-full max-h-[var(--dialog-max-h)] p-0 flex flex-col"
   >
     <div class="flex items-center px-5 py-3.5 border-b border-border-subtle shrink-0">
       <h3 id="skin-lib-picker-title" class="font-medium text-primary text-base">

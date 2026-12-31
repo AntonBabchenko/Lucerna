@@ -305,7 +305,7 @@
   ariaDescribedby="manual-downloads-lead"
   {onClose}
   takesFileDrops
-  panelClass="w-[min(720px,94vw)] max-h-[90vh] flex flex-col p-4 gap-3"
+  panelClass="w-[min(720px,94vw)] max-h-[min(90vh,var(--dialog-max-h))] flex flex-col p-4 gap-3"
   dataTestid="manual-downloads-dialog"
 >
   <DialogTitle id="manual-downloads-title" size="lg">

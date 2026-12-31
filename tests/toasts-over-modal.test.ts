@@ -33,7 +33,7 @@ describe('toasts while a modal is open', () => {
     pushInfo('Heads up');
     const host = render(ToastHost).getByTestId('toast-host');
     const atTopRight = () => {
-      expect(host.className).toContain('top-4');
+      expect(host.className).toContain('top-[var(--toast-top)]');
       expect(host.className).toContain('right-4');
       expect(host.className).not.toContain('bottom-4');
       expect(host.className).not.toContain('left-1/2');

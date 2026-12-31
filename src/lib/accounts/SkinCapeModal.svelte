@@ -380,7 +380,7 @@
 <Modal
   ariaLabelledby="cosmetics-title"
   {onClose}
-  panelClass="w-[560px] max-w-full max-h-[calc(100vh-2rem)] p-0 flex flex-col"
+  panelClass="w-[560px] max-w-full max-h-[var(--dialog-max-h)] p-0 flex flex-col"
 >
   <div class="flex items-center px-5 py-3.5 border-b border-border-subtle shrink-0">
     <div>

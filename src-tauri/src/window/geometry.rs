@@ -10,7 +10,8 @@
 //! the same unit, and `per_logical` converts the logical thresholds below into it.
 
 use super::{
-    DEFAULT_EXPANDED_HEIGHT, DEFAULT_EXPANDED_WIDTH, EXPANDED_MIN_WIDTH, FALLBACK_MIN_HEIGHT,
+    frame, DEFAULT_EXPANDED_HEIGHT, DEFAULT_EXPANDED_WIDTH, EXPANDED_MIN_WIDTH,
+    FALLBACK_MIN_HEIGHT, NARROWEST_EXPANDED_WIDTH,
 };
 use serde::{Deserialize, Serialize};
 
@@ -23,9 +24,10 @@ const MIN_VISIBLE: f64 = 160.0;
 /// borders and rounding (logical px).
 const EDGE_SLACK: f64 = 8.0;
 /// Frame and title bar around the inner size, kept free when capping a saved
-/// size to a work area (logical px).
+/// size to a work area (logical px). The launcher's own window buttons are
+/// inside the inner size: only the resize border is left around it.
 const CHROME_W: f64 = 16.0;
-const CHROME_H: f64 = 40.0;
+const CHROME_H: f64 = if frame::OWN_FRAME { 9.0 } else { 40.0 };
 /// Larger than any real window; a bigger value means a damaged file.
 const MAX_DIMENSION: f64 = 100_000.0;
 
@@ -93,6 +95,8 @@ pub enum Outcome {
 pub struct Placement {
     pub position: Option<Point>,
     pub size: Size,
+    /// The expanded window's minimum width on the screen it opens on.
+    pub min_width: f64,
     pub maximized: bool,
     /// A saved size was applied: the startup hug must not shrink it.
     pub restored: bool,
@@ -114,6 +118,8 @@ pub struct Observed {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ModeSnapshot {
     pub compact: bool,
+    /// The expanded window's minimum width this session (`Placement::min_width`).
+    pub min_width: f64,
     /// The expanded size remembered when compact was entered.
     pub captured_expanded: Option<Size>,
 }
@@ -136,12 +142,14 @@ pub fn validated(raw: SavedWindow) -> Option<SavedWindow> {
 /// the monitor the window opens on — never below the expanded minimum width,
 /// and never below the placeholder minimum height unless it already was.
 pub fn plan_restore(saved: Option<SavedWindow>, monitors: &[MonitorArea]) -> Placement {
-    let Some(saved) = saved else {
-        return fresh(Outcome::Fresh);
-    };
     let usable: Vec<&MonitorArea> = monitors.iter().filter(|m| m.is_usable()).collect();
-    let Some(first) = usable.first().copied() else {
-        return fresh(Outcome::NoMonitors);
+    let first = usable.first().copied();
+    let primary = usable.iter().copied().find(|m| m.primary).or(first);
+    let Some(saved) = saved else {
+        return fresh(Outcome::Fresh, primary);
+    };
+    let Some(primary) = primary else {
+        return fresh(Outcome::NoMonitors, None);
     };
     let reachable = saved
         .position
@@ -149,7 +157,6 @@ pub fn plan_restore(saved: Option<SavedWindow>, monitors: &[MonitorArea]) -> Pla
     let (position, target, outcome) = match (reachable, saved.position) {
         (Some((p, m)), _) => (Some(p), m, Outcome::Restored),
         (None, had_position) => {
-            let primary = usable.iter().copied().find(|m| m.primary).unwrap_or(first);
             let outcome = if had_position.is_some() {
                 Outcome::OffScreen
             } else {
@@ -161,6 +168,7 @@ pub fn plan_restore(saved: Option<SavedWindow>, monitors: &[MonitorArea]) -> Pla
     Placement {
         position,
         size: fit_to(saved.size, target),
+        min_width: min_width_on(target),
         maximized: saved.maximized,
         restored: true,
         outcome,
@@ -201,7 +209,7 @@ pub fn next_saved(
     } else {
         // A strip-width window outside compact mode is a transition (the
         // strip mid-expand): its size is not the expanded one.
-        let in_transition = observed.logical_size.width < EXPANDED_MIN_WIDTH - 1.0
+        let in_transition = observed.logical_size.width < mode.min_width - 1.0
             || observed.logical_size.height <= 0.0;
         SavedWindow {
             position: observed.position.or(prev_position),
@@ -274,15 +282,18 @@ fn reachable_on<'m>(
         .map(|(m, _)| m)
 }
 
+/// The expanded window's minimum width on `m`: the usual one, less on a screen
+/// too narrow for it, where the window's own cross would end up off the screen.
+fn min_width_on(m: &MonitorArea) -> f64 {
+    (m.work.width / m.per_logical - CHROME_W).clamp(NARROWEST_EXPANDED_WIDTH, EXPANDED_MIN_WIDTH)
+}
+
 /// `saved` cut down to `m`'s work area, in logical px.
 fn fit_to(saved: Size, m: &MonitorArea) -> Size {
     let work_width = m.work.width / m.per_logical;
     let work_height = m.work.height / m.per_logical;
     Size {
-        width: saved
-            .width
-            .min(work_width - CHROME_W)
-            .max(EXPANDED_MIN_WIDTH),
+        width: saved.width.min(work_width - CHROME_W).max(min_width_on(m)),
         height: saved
             .height
             .min(work_height - CHROME_H)
@@ -296,16 +307,22 @@ impl Placement {
     /// not clamp a restored height that was already below it (a hugged 506).
     pub fn builder_min_size(&self) -> Size {
         Size {
-            width: EXPANDED_MIN_WIDTH,
+            width: self.min_width,
             height: self.size.height.min(FALLBACK_MIN_HEIGHT),
         }
     }
 }
 
-fn fresh(outcome: Outcome) -> Placement {
+/// The first-start placement, on `primary` when it is known.
+fn fresh(outcome: Outcome, primary: Option<&MonitorArea>) -> Placement {
+    let min_width = primary.map_or(EXPANDED_MIN_WIDTH, min_width_on);
     Placement {
         position: None,
-        size: DEFAULT_SIZE,
+        size: Size {
+            width: min_width,
+            ..DEFAULT_SIZE
+        },
+        min_width,
         maximized: false,
         restored: false,
         outcome,
@@ -456,13 +473,13 @@ mod tests {
             &[primary(), small],
         );
         assert_eq!(p.outcome, Outcome::Restored);
-        assert_eq!(p.size, size(1366.0 - 16.0, 728.0 - 40.0));
+        assert_eq!(p.size, size(1366.0 - CHROME_W, 728.0 - CHROME_H));
     }
 
     #[test]
     fn a_window_larger_than_the_screen_is_cut_down_to_its_work_area() {
         let p = plan_restore(Some(saved(0.0, 0.0, 3000.0, 2000.0)), &[primary()]);
-        assert_eq!(p.size, size(1904.0, 992.0));
+        assert_eq!(p.size, size(1920.0 - CHROME_W, 1032.0 - CHROME_H));
     }
 
     #[test]
@@ -476,13 +493,40 @@ mod tests {
             primary: true,
         };
         let p = plan_restore(Some(saved(0.0, 0.0, 1000.0, 500.0)), &[narrow]);
-        assert_eq!(p.size.width, EXPANDED_MIN_WIDTH);
+        assert_eq!(p.size.width, NARROWEST_EXPANDED_WIDTH);
+    }
+
+    #[test]
+    fn a_window_saved_at_the_old_minimum_opens_at_the_current_one() {
+        let p = plan_restore(Some(saved(0.0, 0.0, 820.0, 600.0)), &[primary()]);
+        assert_eq!(p.size, size(EXPANDED_MIN_WIDTH, 600.0));
+        assert_eq!(p.min_width, EXPANDED_MIN_WIDTH);
+    }
+
+    #[test]
+    fn the_window_fits_a_screen_narrower_than_the_usual_minimum() {
+        // 1920×1080 at 225 %: 853 logical px, less than the usual minimum with
+        // the launcher's own buttons, whose cross would be off the screen.
+        let zoomed = MonitorArea {
+            bounds: rect(0.0, 0.0, 1920.0, 1080.0),
+            work: rect(0.0, 0.0, 1920.0, 972.0),
+            per_logical: 2.25,
+            primary: true,
+        };
+        for p in [
+            plan_restore(None, &[zoomed]),
+            plan_restore(Some(saved(0.0, 0.0, 1000.0, 400.0)), &[zoomed]),
+        ] {
+            assert!(p.size.width <= 1920.0 / 2.25, "{p:?}");
+            assert_eq!(p.min_width, p.builder_min_size().width);
+            assert!(p.min_width <= p.size.width, "{p:?}");
+        }
     }
 
     #[test]
     fn a_hugged_height_below_the_placeholder_minimum_is_kept() {
-        let p = plan_restore(Some(saved(0.0, 0.0, 820.0, 506.0)), &[primary()]);
-        assert_eq!(p.size, size(820.0, 506.0));
+        let p = plan_restore(Some(saved(0.0, 0.0, 950.0, 506.0)), &[primary()]);
+        assert_eq!(p.size, size(950.0, 506.0));
     }
 
     #[test]
@@ -514,7 +558,7 @@ mod tests {
         assert_eq!(p.outcome, Outcome::Restored);
         // The cap converts the work area to logical px: 2880 / 1.5 = 1920.
         let p = plan_restore(Some(saved(0.0, 0.0, 3000.0, 2000.0)), &[hidpi]);
-        assert_eq!(p.size, size(1904.0, 992.0));
+        assert_eq!(p.size, size(1920.0 - CHROME_W, 1032.0 - CHROME_H));
     }
 
     #[test]
@@ -526,11 +570,11 @@ mod tests {
             primary: false,
         };
         let p = plan_restore(
-            Some(saved(9000.0, 0.0, 1800.0, 1000.0)),
+            Some(saved(9000.0, 0.0, 1800.0, 1100.0)),
             &[small_first, primary()],
         );
         assert_eq!(p.outcome, Outcome::OffScreen);
-        assert_eq!(p.size, size(1800.0, 992.0));
+        assert_eq!(p.size, size(1800.0, 1032.0 - CHROME_H));
     }
 
     #[test]
@@ -552,11 +596,11 @@ mod tests {
             primary: false,
         };
         let p = plan_restore(
-            Some(saved(9000.0, 0.0, 1800.0, 1000.0)),
+            Some(saved(9000.0, 0.0, 1800.0, 1100.0)),
             &[small, unflagged],
         );
         assert_eq!(p.outcome, Outcome::OffScreen);
-        assert_eq!(p.size, size(1350.0, 688.0));
+        assert_eq!(p.size, size(1366.0 - CHROME_W, 728.0 - CHROME_H));
     }
 
     #[test]
@@ -620,6 +664,7 @@ mod tests {
 
     const EXPANDED: ModeSnapshot = ModeSnapshot {
         compact: false,
+        min_width: EXPANDED_MIN_WIDTH,
         captured_expanded: None,
     };
 
@@ -675,6 +720,7 @@ mod tests {
         let prev = Some(saved(10.0, 20.0, 1084.0, 861.0));
         let mode = ModeSnapshot {
             compact: true,
+            min_width: EXPANDED_MIN_WIDTH,
             captured_expanded: Some(size(1084.0, 861.0)),
         };
         let next = next_saved(prev, &observed(300.0, 40.0, 240.0, 707.0), &mode);
@@ -686,6 +732,7 @@ mod tests {
         let prev = Some(saved(10.0, 20.0, 1200.0, 800.0));
         let mode = ModeSnapshot {
             compact: true,
+            min_width: EXPANDED_MIN_WIDTH,
             captured_expanded: None,
         };
         let next = next_saved(prev, &observed(300.0, 40.0, 240.0, 707.0), &mode);
