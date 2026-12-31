@@ -21,6 +21,12 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ## [Unreleased]
 
+### Added
+
+- **Move the window by any empty place (Windows).** Hold the background, a gap
+  between cards or a plain label and pull, in a dialog too. A maximised window
+  still moves only by its top row.
+
 ## [0.30.0] — 2026-12-31
 
 ### Added

@@ -132,6 +132,7 @@
 <div
   role="presentation"
   class="fixed inset-0 z-40"
+  data-window-still
   onclick={onClose}
   oncontextmenu={(e) => {
     e.preventDefault();
