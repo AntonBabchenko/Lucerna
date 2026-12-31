@@ -22,6 +22,14 @@ export default defineConfig(async () => ({
   //
   // 1. prevent Vite from obscuring rust errors
   clearScreen: false,
+
+  build: {
+    // Vite inlines assets under 4 KiB as `data:` URLs. The production CSP has no
+    // font-src, so `default-src 'self'` refuses a `data:` font — and the Cyrillic
+    // file of the heading font is 2 KiB: Russian titles alone would lose it, in
+    // release builds only. `undefined` keeps the default for everything else.
+    assetsInlineLimit: (/** @type {string} */ file) => (/\.woff2?$/.test(file) ? false : undefined),
+  },
   // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,

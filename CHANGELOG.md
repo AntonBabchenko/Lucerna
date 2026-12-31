@@ -21,6 +21,13 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ## [Unreleased]
 
+### Added
+
+- **Themes you can make and share.** Settings → Appearance → Style imports a small
+  `.json` file with colours, corners, buttons and a heading font of its own.
+  Lucerna says which text would be hard to read, and goes back to the previous look
+  if you do not confirm such a theme within 15 seconds.
+
 ### Fixed
 
 - **A modpack moved off its Minecraft version can be put back from the migration

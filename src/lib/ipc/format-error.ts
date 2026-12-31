@@ -19,6 +19,7 @@ import type {
 } from '$lib/ipc/bindings';
 import { networkFailureMessage } from '$lib/ipc/network-failure';
 import { describeProviderFailure } from '$lib/l10n/provider-failure';
+import { describeThemeProblem } from '$lib/theme/problem';
 
 // Detail-bearing errors are truncated to this many code points in the UI; the
 // full text lives in the launcher log. Slicing is by code point (spread), not
@@ -240,6 +241,9 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   transfer_refused: 'clean',
   transfer_failed: 'clean',
   transfer_rollback_incomplete: 'clean',
+  // Says which rule the file broke; only an I/O detail is raw, and it is truncated.
+  theme_invalid: 'clean',
+  theme_not_found: 'clean',
   settings_sync_failed: 'clean',
   settings_sync_file: 'clean',
   settings_sync_game_running: 'clean',
@@ -966,6 +970,10 @@ export function formatError(e: IpcError): string {
         ),
       });
     // Which file and a reason class; the raw OS or parser text is in the log.
+    case 'theme_invalid':
+      return describeThemeProblem(e.problem);
+    case 'theme_not_found':
+      return translate('errors.themeNotFound', { id: e.id });
     case 'settings_sync_failed':
       return translate('errors.settingsSyncFailed', {
         what: translate(failureWhat({ kind: e.sync_kind })),

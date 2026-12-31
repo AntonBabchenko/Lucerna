@@ -194,6 +194,12 @@ pub fn skin_library_dir(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
     Ok(app_dir(app)?.join("skin_library"))
 }
 
+/// Imported themes, one `<id>.json` each. User data: travels with the
+/// relocatable data root.
+pub fn themes_dir(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
+    Ok(app_dir(app)?.join("themes"))
+}
+
 /// Scratch directory for downloaded update installers + bundles.
 /// Lives under the app dir; cleared/overwritten per update attempt.
 pub fn update_dir(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {

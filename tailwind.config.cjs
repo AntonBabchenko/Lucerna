@@ -29,6 +29,8 @@ module.exports = {
         'danger-bg': 'rgb(var(--danger-bg) / <alpha-value>)',
         'warning-bg': 'rgb(var(--warning-bg) / <alpha-value>)',
         'warning-text': 'rgb(var(--warning-text) / <alpha-value>)',
+        // The keyboard focus outline; equals the accent in Classic, but a style may split it.
+        'focus-ring': 'rgb(var(--focus-ring) / <alpha-value>)',
       },
       // Note: textColor overrides Tailwind's colors map for text-*
       // utilities, so `text-muted` here resolves to --text-muted
@@ -53,6 +55,20 @@ module.exports = {
         // and text-success move. tests/toast-contrast.test.ts holds the pairing.
         accent: 'rgb(var(--accent-text) / <alpha-value>)',
         success: 'rgb(var(--success-text) / <alpha-value>)',
+        // Labels on the solid fills. Never text-white there: a style's accent may be light.
+        'on-accent': 'rgb(var(--on-accent) / <alpha-value>)',
+        'on-success': 'rgb(var(--on-success) / <alpha-value>)',
+        'on-danger': 'rgb(var(--on-danger) / <alpha-value>)',
+      },
+      // Tailwind's own sizes, read from the --radius-* scale so a style can square them.
+      // `full` is left alone on purpose.
+      borderRadius: {
+        sm: 'var(--radius-xs)',
+        DEFAULT: 'var(--radius-sm)',
+        md: 'var(--radius-base)',
+        lg: 'var(--radius-md)',
+        panel: 'var(--radius-panel)',
+        xl: 'var(--radius-lg)',
       },
       // Default border color follows the theme token so bare `border`
       // / `border-b` / `border-t` utilities pick up the dark-palette

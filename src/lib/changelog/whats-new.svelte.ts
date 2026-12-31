@@ -31,6 +31,9 @@ export interface WhatsNewDeps {
   markSeen?: (version: string) => Promise<void>;
   /** Recovery session, a data move in flight, or could not tell — each means "not now". */
   mustWait?: () => Promise<boolean>;
+  /** Told which versions the user has not seen, before they are marked seen — for a
+   *  one-time notice tied to one of them (theme/style-notice.ts). */
+  onUnseen?: (since: ChangelogVersion[]) => void;
 }
 
 /** Best-effort persist — a failure just means the prompt may show again next
@@ -72,6 +75,7 @@ export async function checkWhatsNew(seen: string | null, deps: WhatsNewDeps = {}
   }
 
   const since = changelogSince(entries, current, seen);
+  if (since.length > 0) deps.onUnseen?.(since);
   if (!hasRenderableEntry(since)) {
     // Nothing to show. Still advance the baseline (unless already current) so a
     // later real gap is scoped from here, not from a stale value.

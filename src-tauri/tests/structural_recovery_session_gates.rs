@@ -79,6 +79,12 @@ const GATED: &[(&str, &str, &str)] = &[
         "same store as save / update",
     ),
     (
+        "commands/themes.rs",
+        "theme_save",
+        "user content lost with the session dir",
+    ),
+    ("commands/themes.rs", "theme_delete", "same store as save"),
+    (
         "commands/versions.rs",
         "install_version",
         "a large download into a directory deleted at exit; twin of install_instance",

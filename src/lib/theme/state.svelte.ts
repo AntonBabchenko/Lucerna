@@ -5,7 +5,10 @@
 //   resolvedTheme()     — 'light' | 'dark', what the UI is actually
 //                         displaying right now.
 //
-// FOUC prevention is handled by an inline script in app.html that
+// The style (Classic, imported themes) is the other half of the look and lives
+// in style.svelte.ts; both paint through paint.ts.
+//
+// FOUC prevention is handled by static/theme-init.js, which
 // runs before this module loads — so the html class is already set
 // correctly at first paint. This module's job is the reactive
 // updates from then on (settings panel changes, OS preference flips
@@ -13,6 +16,7 @@
 
 import type { ThemePreference } from '$lib/ipc/bindings';
 import { patchGeneral } from '$lib/settings/app-settings.svelte';
+import { paintMode } from './paint';
 
 const STORAGE_KEY = 'theme';
 
@@ -29,11 +33,6 @@ function resolve(pref: ThemePreference, systemDark: boolean | null): 'light' | '
   // something, so it keeps the answer it always gave (light) — a guess, which
   // is why no label may present it as a fact.
   return systemDark === true ? 'dark' : 'light';
-}
-
-function applyClass(resolved: 'light' | 'dark') {
-  if (typeof document === 'undefined') return;
-  document.documentElement.classList.toggle('dark', resolved === 'dark');
 }
 
 export const themeState = $state<{
@@ -75,13 +74,13 @@ export function initTheme(initial: ThemePreference): () => void {
   } catch (_) {
     /* private mode etc. — degrade silently */
   }
-  applyClass(resolve(initial, themeState.systemDark));
+  paintMode(resolve(initial, themeState.systemDark));
 
   if (typeof window === 'undefined') return () => {};
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   const onChange = (e: MediaQueryListEvent) => {
     themeState.systemDark = e.matches;
-    applyClass(resolve(themeState.pref, themeState.systemDark));
+    paintMode(resolve(themeState.pref, themeState.systemDark));
   };
   mq.addEventListener('change', onChange);
   return () => mq.removeEventListener('change', onChange);
@@ -99,7 +98,7 @@ function applyPref(pref: ThemePreference): void {
   } catch (_) {
     /* ignore */
   }
-  applyClass(resolve(pref, themeState.systemDark));
+  paintMode(resolve(pref, themeState.systemDark));
 }
 
 /**

@@ -160,6 +160,12 @@ one-click self-update: the installer is downloaded, verified against its
 Linux AppImage in-app, with an honest deb/rpm fallback). No auto-updates
 run without you asking.
 
+**Themes** — change how the launcher looks with a theme: one small `.json` file
+with colours and shape, and no code in it. Import one under Settings →
+Appearance → Style, or make your own with the guide:
+[`docs/THEMES.md`](docs/THEMES.md)
+([по-русски](docs/THEMES.ru.md)).
+
 **System integration** — a choice of what the launcher does when a game
 starts (stay open, minimise, or hide to the tray) with auto-restore on game
 exit, a compact mini-window mode,

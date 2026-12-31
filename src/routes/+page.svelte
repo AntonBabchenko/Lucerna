@@ -108,6 +108,9 @@
   import { initOnboarding, showAccountHint } from '$lib/onboarding/state.svelte';
   import { explanationState } from '$lib/onboarding/explanation-level.svelte';
   import { initTheme } from '$lib/theme/state.svelte';
+  import { initStyle } from '$lib/theme/style.svelte';
+  import { announceNewStyle } from '$lib/theme/style-notice';
+  import StylePreviewDialog from '$lib/theme/StylePreviewDialog.svelte';
   import { initLocale } from '$lib/i18n/state.svelte';
   import { t, locale } from '$lib/i18n';
   import { get } from 'svelte/store';
@@ -1087,6 +1090,7 @@
   function applyStartupSettings(data: AppFile): void {
     themeUnlisten?.();
     themeUnlisten = initTheme(data.general?.theme ?? 'system');
+    void initStyle(data.general?.style ?? null);
     initLocale(data.general?.language ?? 'system');
     explanationState.level = data.general?.explanation_level ?? 'basic';
     void initCompact(data.general?.compact_mode ?? false);
@@ -1096,7 +1100,9 @@
     // one the user saw, offer the changelog. Independent of the update-check
     // setting — it's fully offline (embedded changelog, no network).
     // Fire-and-forget; never gate core init on it.
-    void checkWhatsNew(data.changelog_seen_version ?? null);
+    void checkWhatsNew(data.changelog_seen_version ?? null, {
+      onUnseen: (since) => announceNewStyle(since, data.general?.style ?? null),
+    });
     // What the startup recovery undid (an update a crash interrupted). Once per
     // launch; the retry path calling this again is a no-op.
     void announceUpdateRecovery();
@@ -2494,6 +2500,8 @@
 </main>
 <ToastHost />
 <WhatsNewModal />
+<!-- After SettingsModal, which hosts the picker and the import dialog it opens over. -->
+<StylePreviewDialog />
 <MicrosoftSigningInModal
   open={msSigningIn}
   onCancel={() => {

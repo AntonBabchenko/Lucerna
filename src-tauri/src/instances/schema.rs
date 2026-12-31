@@ -396,6 +396,13 @@ pub struct GeneralSettings {
     /// Default system — user can override via Settings → General.
     #[serde(default)]
     pub theme: ThemePreference,
+    /// The look, beside light / dark: a built-in id (`"classic"`) or
+    /// `"custom:<id>"` for an imported theme. `None` = never chosen, so
+    /// Lucerna's current default applies and a later change of default
+    /// reaches this user. Opaque here, like `language`: the frontend knows
+    /// the ids, and one from a newer build must not break the file.
+    #[serde(default)]
+    pub style: Option<String>,
     /// When true (default), the launcher checks GitHub Releases on
     /// startup and shows a sticky toast if a newer version exists. The
     /// install is always an explicit click — this only gates the check
@@ -518,6 +525,10 @@ pub struct GeneralSettingsPatch {
     pub game_start_window: Option<GameStartWindow>,
     #[serde(default)]
     pub theme: Option<ThemePreference>,
+    /// `Some(None)` (an explicit `null`) goes back to Lucerna's default look.
+    #[serde(default, deserialize_with = "present_or_null")]
+    #[specta(type = Option<String>)]
+    pub style: Option<Option<String>>,
     #[serde(default)]
     pub check_updates_on_startup: Option<bool>,
     #[serde(default)]
@@ -618,6 +629,7 @@ impl GeneralSettings {
             hide_to_tray_during_game,
             game_start_window,
             theme: p.theme.unwrap_or(self.theme),
+            style: p.style.unwrap_or(self.style),
             check_updates_on_startup: p
                 .check_updates_on_startup
                 .unwrap_or(self.check_updates_on_startup),
@@ -661,6 +673,7 @@ impl Default for GeneralSettings {
             hide_to_tray_during_game: false,
             game_start_window: Some(GameStartWindow::Keep),
             theme: ThemePreference::default(),
+            style: None,
             check_updates_on_startup: true,
             language: default_language(),
             explanation_level: ExplanationLevel::default(),
@@ -872,6 +885,25 @@ mod start_window_tests {
             (out.game_start_window, out.hide_to_tray_during_game),
             (Some(HideToTray), true)
         );
+    }
+
+    #[test]
+    fn a_style_patch_tells_leave_it_from_back_to_the_default() {
+        let chosen = GeneralSettings {
+            style: Some("classic".into()),
+            ..Default::default()
+        };
+        let patch = |json: &str| serde_json::from_str::<GeneralSettingsPatch>(json).unwrap();
+        let style = |json: &str| chosen.clone().patched(patch(json)).style;
+        assert_eq!(style("{}").as_deref(), Some("classic"));
+        assert_eq!(style(r#"{"style":null}"#), None);
+        assert_eq!(
+            style(r#"{"style":"custom:x"}"#).as_deref(),
+            Some("custom:x")
+        );
+        // A file written before the field exists reads as "never chosen".
+        let old: GeneralSettings = serde_json::from_str("{}").unwrap();
+        assert_eq!(old.style, None);
     }
 
     #[test]

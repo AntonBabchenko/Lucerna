@@ -17,7 +17,7 @@
   };
   const INACTIVE = 'bg-transparent text-secondary border-border-subtle hover:text-primary';
   const CHIP_BASE =
-    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent focus-visible:outline-offset-2';
+    'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2';
 
   export function toggleChipClass(active: boolean, tone: ToggleChipTone): string {
     return `${CHIP_BASE} ${active ? ACTIVE_TONE[tone] : INACTIVE}`;

@@ -1,7 +1,7 @@
 <script lang="ts">
-  // Settings → Appearance. Theme, interface language, the two icon effects,
+  // Settings → Appearance. Theme, style, interface language, the two icon effects,
   // sidebar buttons. All persist via their own stores (setThemePref /
-  // setLocalePref / rainbowFx.set / iconZoomFx.set) — never through
+  // chooseStyle / setLocalePref / rainbowFx.set / iconZoomFx.set) — never through
   // appSettingsSetGeneral. Every block opens with the shared h3 recipe
   // (DESIGN §3); the theme picker is a SegmentedControl named by the block
   // heading's text and described by the hint under it.
@@ -14,6 +14,7 @@
   import Select from '$lib/ui/Select.svelte';
   import SegmentedControl from '$lib/ui/SegmentedControl.svelte';
   import { resolvedThemeOrNull, setThemePref, themeState } from '$lib/theme/state.svelte';
+  import StylePicker from '$lib/theme/StylePicker.svelte';
   import { rainbowFx } from '$lib/fx/rainbow-fx.svelte';
   import { iconZoomFx } from '$lib/fx/icon-zoom-fx.svelte';
   import { SIDEBAR_BUTTONS } from '$lib/layout/sidebar-buttons';
@@ -110,6 +111,10 @@
         </p>
       {/if}
     </div>
+  </SettingsField>
+
+  <SettingsField anchor="appearance.style">
+    <StylePicker />
   </SettingsField>
 
   <SettingsField anchor="appearance.language">

@@ -412,7 +412,7 @@
           {#each capes as cape (cape.id)}
             <button
               type="button"
-              class="flex w-[76px] flex-col items-center gap-1 rounded-[10px] border p-1.5 {cape.is_active
+              class="flex w-[76px] flex-col items-center gap-1 rounded-panel border p-1.5 {cape.is_active
                 ? 'border-transparent outline outline-2 outline-accent'
                 : 'border-border-subtle hover:border-border-emphasis'}"
               onclick={() => pickCape(cape.id)}
@@ -430,7 +430,7 @@
           {/each}
           <button
             type="button"
-            class="flex w-[76px] flex-col items-center gap-1 rounded-[10px] border p-1.5 {noCapeActive
+            class="flex w-[76px] flex-col items-center gap-1 rounded-panel border p-1.5 {noCapeActive
               ? 'border-transparent outline outline-2 outline-accent'
               : 'border-border-subtle hover:border-border-emphasis'}"
             onclick={() => pickCape(null)}
@@ -455,7 +455,7 @@
           <div class="text-xs text-muted">{$t('cosmetics.skinHint')}</div>
         </div>
         <div class="flex gap-4 items-start">
-          <div class="bg-subtle rounded-[10px] p-2 flex flex-col items-center gap-1.5 shrink-0">
+          <div class="bg-subtle rounded-panel p-2 flex flex-col items-center gap-1.5 shrink-0">
             <canvas
               use:mountViewer
               class="w-[180px] h-[240px] cursor-grab active:cursor-grabbing"
@@ -505,7 +505,7 @@
               </div>
             </div>
             {#if confirmingReset}
-              <div class="flex flex-col gap-2 rounded-[10px] border border-border-subtle p-3">
+              <div class="flex flex-col gap-2 rounded-panel border border-border-subtle p-3">
                 <p class="text-xs text-secondary">{$t('cosmetics.resetConfirm')}</p>
                 <div class="flex gap-2">
                   <button

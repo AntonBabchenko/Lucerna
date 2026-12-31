@@ -76,6 +76,8 @@ mod cosmetics;
 pub use cosmetics::*;
 mod skin_library;
 pub use skin_library::*;
+mod themes;
+pub use themes::*;
 mod desktop;
 pub use desktop::*;
 mod datapacks;

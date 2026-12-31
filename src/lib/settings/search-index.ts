@@ -12,6 +12,7 @@ import type { SettingsTab } from './state.svelte';
 /** Stable id for one searchable control. `<tab>.<control>`. */
 export type SettingsAnchor =
   | 'appearance.theme'
+  | 'appearance.style'
   | 'appearance.language'
   | 'appearance.rainbowIcons'
   | 'appearance.iconZoom'
@@ -97,6 +98,17 @@ export const SETTINGS_SEARCH: Record<SettingsAnchor, SettingsSearchEntry> = {
       'settings.general.appearance.themeSystem',
       'settings.general.appearance.themeLight',
       'settings.general.appearance.themeDark',
+    ],
+  },
+  'appearance.style': {
+    anchor: 'appearance.style',
+    tab: 'appearance',
+    labelKey: 'settings.search.labels.appearance.style',
+    keywordsKey: 'settings.search.keywords.appearance.style',
+    visibleKeys: [
+      'settings.general.appearance.style.title',
+      'settings.general.appearance.style.import',
+      'settings.general.appearance.style.guide',
     ],
   },
   'appearance.language': {

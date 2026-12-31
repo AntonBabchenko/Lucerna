@@ -179,7 +179,7 @@
                 </span>
                 <button
                   type="button"
-                  class="min-w-0 truncate rounded text-left text-secondary transition-colors group-hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+                  class="min-w-0 truncate rounded text-left text-secondary transition-colors group-hover:text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus-ring"
                   use:tooltip={{ text: e.name, whenOverflowing: true, describe: false }}
                   onclick={() => onOpenDetail(e.source, e.projectId)}>{e.name}</button
                 >

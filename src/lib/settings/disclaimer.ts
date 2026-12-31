@@ -17,3 +17,8 @@ export const BUG_REPORT_URL = `${REPO_URL}/issues/new?template=bug_report.md`;
 export const SECURITY_POLICY_URL = `${REPO_URL}/security/policy`;
 export const PRIVACY_POLICY_URL = `${REPO_URL}/blob/main/PRIVACY.md`;
 export const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
+
+/** The guide to making a theme, in the interface's language where there is one. */
+export function themesGuideUrl(locale: string | null | undefined): string {
+  return `${REPO_URL}/blob/main/docs/${locale === 'ru' ? 'THEMES.ru.md' : 'THEMES.md'}`;
+}

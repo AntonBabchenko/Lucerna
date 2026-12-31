@@ -25,8 +25,8 @@ export type Theme = 'light' | 'dark';
  */
 export async function setTheme(page: Page, theme: Theme): Promise<void> {
   await page.evaluate((t) => {
-    // Mirror what src/lib/theme/state.svelte.ts does in applyClass() and
-    // what the FOUC-prevention inline script in src/app.html does:
+    // Mirror what src/lib/theme/paint.ts does for the mode and
+    // what the first-paint script static/theme-init.js does:
     document.documentElement.classList.toggle('dark', t === 'dark');
     try {
       localStorage.setItem('theme', t);

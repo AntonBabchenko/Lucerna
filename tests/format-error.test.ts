@@ -617,6 +617,8 @@ describe('formatError', () => {
         instance_name: 'Old pack',
         role: 'source',
       },
+      theme_invalid: { kind: 'theme_invalid', problem: { reason: 'not_a_theme' } },
+      theme_not_found: { kind: 'theme_not_found', id: 'forest' },
       transfer_invalid_selection: { kind: 'transfer_invalid_selection', name: 'mods' },
       settings_sync_failed: {
         kind: 'settings_sync_failed',

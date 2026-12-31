@@ -180,6 +180,12 @@ fn candidates(base: &str) -> impl Iterator<Item = String> + '_ {
     std::iter::once(base.to_string()).chain((2..=MAX_SUFFIX).map(move |n| format!("{base}-{n}")))
 }
 
+/// The first of `base`, `base-2`, … that is not in `taken` (lowercase names)
+/// and not a Windows reserved name. `None` when every suffix is used.
+pub fn free_name(base: &str, taken: &HashSet<String>) -> Option<String> {
+    candidates(base).find(|c| !is_reserved(c) && !taken.contains(&c.to_lowercase()))
+}
+
 /// Lowercased set of the directory names already present under `parent`.
 /// A missing/unreadable `parent` yields an empty set (the atomic create still
 /// guards against races).

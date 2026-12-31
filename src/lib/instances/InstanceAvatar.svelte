@@ -60,7 +60,9 @@
     src={iconUrl}
     alt={$t('instance.avatarAlt')}
     class="flex-none object-cover"
-    style="width:{size}px;height:{size}px;border-radius:{Math.round(size * 0.22)}px"
+    style="width:{size}px;height:{size}px;border-radius:calc({Math.round(
+      size * 0.22,
+    )}px * var(--corner-scale))"
     onerror={() => (iconUrl = null)}
   />
 {:else}
@@ -68,7 +70,7 @@
     class="flex-none flex items-center justify-center font-extrabold {TONE_BG[avatar.tone]}"
     style="width:{size}px;height:{size}px;font-size:{Math.round(
       size * 0.42,
-    )}px;border-radius:{Math.round(size * 0.22)}px"
+    )}px;border-radius:calc({Math.round(size * 0.22)}px * var(--corner-scale))"
     aria-hidden="true"
   >
     {avatar.letter}

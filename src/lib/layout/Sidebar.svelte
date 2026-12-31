@@ -410,7 +410,7 @@
   -->
   <div data-sidebar-content class="flex flex-col gap-3">
     <div class="flex items-center justify-between">
-      <span class="font-bold text-lg text-primary">Lucerna</span>
+      <span class="font-heading font-bold text-lg text-primary">Lucerna</span>
       <button
         type="button"
         class="btn-icon btn-icon-sm"

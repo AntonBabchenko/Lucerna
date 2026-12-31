@@ -82,6 +82,18 @@ export const commands = {
 	skinLibraryUpdate: (id: string, name: string, variant: SkinVariant, capeId: string | null) => typedError<null, Error>(__TAURI_INVOKE("skin_library_update", { id, name, variant, capeId })),
 	/**  Delete an entry and its PNG file. */
 	skinLibraryDelete: (id: string) => typedError<null, Error>(__TAURI_INVOKE("skin_library_delete", { id })),
+	/**  Every imported theme, damaged files included. */
+	themesList: () => typedError<ThemeEntry[], Error>(__TAURI_INVOKE("themes_list")),
+	/**  Read the file the user picked. Writes nothing. */
+	themeRead: (path: string) => typedError<ThemeRead, Error>(__TAURI_INVOKE("theme_read", { path })),
+	/**
+	 *  Keep a theme, in place of the one `replace` names if given. Returns its id.
+	 *  A new one never gets the id `avoid`: the saved choice may still name a theme
+	 *  whose file is gone.
+	 */
+	themeSave: (theme: Theme, replace: string | null, avoid: string | null) => typedError<string, Error>(__TAURI_INVOKE("theme_save", { theme, replace, avoid })),
+	/**  Move a theme's file to the recycle bin. */
+	themeDelete: (id: string) => typedError<null, Error>(__TAURI_INVOKE("theme_delete", { id })),
 	/**
 	 *  Fetch the Mojang version manifest. Cached for 5 minutes — repeated
 	 *  calls within that window are zero-network.
@@ -3182,6 +3194,8 @@ export type BundleSummary = {
 	namespaces: string[],
 };
 
+export type Buttons = "flat" | "raised";
+
 /**  One cape a user owns, prepared for the picker grid. */
 export type CapeInfo = {
 	id: string,
@@ -3474,6 +3488,8 @@ export type ContentLocation =
  *  the OS error.
  */
 { kind: "unreadable"; reason: string };
+
+export type Corners = "rounded" | "square";
 
 /**  Cosmetics snapshot the modal loads on open. */
 export type Cosmetics = {
@@ -4088,7 +4104,9 @@ export type Error =
  *  token is stored. Only signing in again renews it — unlike `AuthFailed`,
  *  which also covers Microsoft being down.
  */
-{ kind: "microsoft_sign_in_expired" } | { kind: "no_minecraft_profile" } | { kind: "cosmetic_image_invalid"; details: string } | { kind: "skin_library"; details: string } | { kind: "auth_pending_approval" } | { kind: "unknown_version"; id: string } | { kind: "loader_unavailable"; loader: string; mc_version: string } | { kind: "loader_builds_not_offered"; loader: string; mc_version: string } | { kind: "loader_versions_unreadable"; loader: string; mc_version: string } | { kind: "unsupported_platform"; os: string; arch: string } | { kind: "io"; path: string; details: string } | { kind: "last_instance" } | { kind: "no_version_selected" } | { kind: "instance_not_found"; id: string } | { kind: "import_no_provenance"; id: string } | { kind: "import_source_missing"; path: string } | { kind: "forge_promotions_unavailable"; flavor: string } | { kind: "forge_maven_metadata_parse_failed"; details: string } | { kind: "forge_no_build_for"; mc: string; fv: string } | { kind: "forge_installer_corrupted"; mc: string; fv: string; details: string } | 
+{ kind: "microsoft_sign_in_expired" } | { kind: "no_minecraft_profile" } | { kind: "cosmetic_image_invalid"; details: string } | { kind: "skin_library"; details: string } | 
+/**  A file is not a theme Lucerna can use; `problem` says why. */
+{ kind: "theme_invalid"; problem: ThemeProblem } | { kind: "theme_not_found"; id: string } | { kind: "auth_pending_approval" } | { kind: "unknown_version"; id: string } | { kind: "loader_unavailable"; loader: string; mc_version: string } | { kind: "loader_builds_not_offered"; loader: string; mc_version: string } | { kind: "loader_versions_unreadable"; loader: string; mc_version: string } | { kind: "unsupported_platform"; os: string; arch: string } | { kind: "io"; path: string; details: string } | { kind: "last_instance" } | { kind: "no_version_selected" } | { kind: "instance_not_found"; id: string } | { kind: "import_no_provenance"; id: string } | { kind: "import_source_missing"; path: string } | { kind: "forge_promotions_unavailable"; flavor: string } | { kind: "forge_maven_metadata_parse_failed"; details: string } | { kind: "forge_no_build_for"; mc: string; fv: string } | { kind: "forge_installer_corrupted"; mc: string; fv: string; details: string } | 
 /**
  *  The site publishes no SHA-1 sidecar for this installer, so it cannot be
  *  verified and is refused (no trust on first use). Not
@@ -4885,6 +4903,8 @@ export type GeneralSettingsPatch_Deserialize = {
 	hide_to_tray_during_game?: boolean | null,
 	game_start_window?: GameStartWindow | null,
 	theme?: ThemePreference | null,
+	/**  `Some(None)` (an explicit `null`) goes back to Lucerna's default look. */
+	style?: string | null,
 	check_updates_on_startup?: boolean | null,
 	language?: string | null,
 	explanation_level?: ExplanationLevel | null,
@@ -4917,6 +4937,8 @@ export type GeneralSettingsPatch_Serialize = {
 	hide_to_tray_during_game: boolean | null,
 	game_start_window: GameStartWindow | null,
 	theme: ThemePreference | null,
+	/**  `Some(None)` (an explicit `null`) goes back to Lucerna's default look. */
+	style: string | null,
 	check_updates_on_startup: boolean | null,
 	language: string | null,
 	explanation_level: ExplanationLevel | null,
@@ -4957,6 +4979,14 @@ export type GeneralSettings_Deserialize = {
 	 *  Default system — user can override via Settings → General.
 	 */
 	theme?: ThemePreference,
+	/**
+	 *  The look, beside light / dark: a built-in id (`"classic"`) or
+	 *  `"custom:<id>"` for an imported theme. `None` = never chosen, so
+	 *  Lucerna's current default applies and a later change of default
+	 *  reaches this user. Opaque here, like `language`: the frontend knows
+	 *  the ids, and one from a newer build must not break the file.
+	 */
+	style?: string | null,
 	/**
 	 *  When true (default), the launcher checks GitHub Releases on
 	 *  startup and shows a sticky toast if a newer version exists. The
@@ -5101,6 +5131,14 @@ export type GeneralSettings_Serialize = {
 	 *  Default system — user can override via Settings → General.
 	 */
 	theme: ThemePreference,
+	/**
+	 *  The look, beside light / dark: a built-in id (`"classic"`) or
+	 *  `"custom:<id>"` for an imported theme. `None` = never chosen, so
+	 *  Lucerna's current default applies and a later change of default
+	 *  reaches this user. Opaque here, like `language`: the frontend knows
+	 *  the ids, and one from a newer build must not break the file.
+	 */
+	style: string | null,
 	/**
 	 *  When true (default), the launcher checks GitHub Releases on
 	 *  startup and shows a sticky toast if a newer version exists. The
@@ -5281,6 +5319,8 @@ export type GpuStatus = {
 export type Greeting = {
 	message: string,
 };
+
+export type HeadingFont = "system" | "pixel";
 
 export type HeldProject = {
 	source: ModSource,
@@ -9147,6 +9187,13 @@ export type SettingsSyncExitFailed = {
 	failure: SyncFailure,
 };
 
+/**  Every default is what Classic looks like. */
+export type Shape = {
+	corners: Corners,
+	buttons: Buttons,
+	heading_font: HeadingFont,
+};
+
 /**
  *  What a shortcut launches. World/Server ride on the existing Quick Play
  *  support, so they need MC 1.20+ — the UI gates on
@@ -9538,7 +9585,41 @@ export type TaskReport = {
 	details: TaskDetail[],
 };
 
+export type Theme = {
+	name: string,
+	author: string | null,
+	/**  `None`: the file says nothing about this mode, so it uses Classic's colours. */
+	light: { [key in string]: string } | null,
+	dark: { [key in string]: string } | null,
+	shape: Shape,
+};
+
+/**
+ *  One file in the folder: a theme, or why it is not one. A damaged file is
+ *  listed rather than dropped, so the user can see it and remove it.
+ */
+export type ThemeEntry = {
+	id: string,
+	theme: Theme | null,
+	problem: ThemeProblem | null,
+};
+
 export type ThemePreference = "system" | "light" | "dark";
+
+/**  Why a file is not a usable theme. */
+export type ThemeProblem = { reason: "too_large" } | { reason: "not_a_theme" } | 
+/**  Written for a later Lucerna. */
+{ reason: "newer_format" } | { reason: "bad_name" } | { reason: "bad_author" } | 
+/**  `name` is the key as the file spells it, mode included: `dark.accent`. */
+{ reason: "bad_color"; name: string; value: string } | { reason: "bad_shape"; name: string; value: string } | 
+/**  Neither colours nor a shape. */
+{ reason: "empty" } | { reason: "unreadable"; details: string };
+
+/**  What a picked file holds, with the names Lucerna does not know. */
+export type ThemeRead = {
+	theme: Theme,
+	unknown: string[],
+};
 
 export type TransferItemId = "schematics" | "xaero" | "journeymap" | "flashback" | "replaymod" | "distant_horizons" | "voxy" | "bobby";
 
