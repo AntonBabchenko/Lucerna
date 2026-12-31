@@ -21,6 +21,8 @@
 
 ## [Unreleased]
 
+## [0.30.0] — 2026-12-31
+
 ### Добавлено
 
 - **Новый вид, четыре стиля.** Lucerna теперь открывается в стиле «День и ночь» с
@@ -38,6 +40,9 @@
   «Закрыть» теперь стоят в строке вкладок и берут цвета вашей темы, а лаунчер
   открывается немного шире, чтобы они поместились. В Linux и macOS остаётся
   системный заголовок.
+- **Упрощённый китайский переведён почти полностью.** По-английски остались лишь
+  немногие из самых новых текстов. Если система на упрощённом китайском, а язык
+  стоит «Системный», Lucerna теперь откроется на китайском.
 
 ### Исправлено
 
@@ -2555,7 +2560,8 @@
   папки `.minecraft` для каждого профиля, при этом лаунчер сам скачивает
   подходящую среду выполнения Java под версию Minecraft.
 
-[Unreleased]: https://github.com/AntonBabchenko/Lucerna/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/AntonBabchenko/Lucerna/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.29.0...v0.30.0
 [0.29.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.28.0...v0.29.0
 [0.28.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.27.0...v0.28.0
 [0.27.0]: https://github.com/AntonBabchenko/Lucerna/compare/v0.26.0...v0.27.0
