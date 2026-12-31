@@ -400,6 +400,7 @@
   {id}
   {disabled}
   data-testid={dataTestid}
+  data-ui="select"
   role="combobox"
   aria-haspopup="listbox"
   aria-expanded={open}
@@ -432,6 +433,7 @@
   <div
     bind:this={popoverEl}
     role="presentation"
+    data-ui="popover"
     class="fixed z-[var(--z-popover)] flex flex-col bg-surface border border-border-subtle rounded shadow-md text-sm"
     style={popoverStyle}
     onmousedown={(e) => {

@@ -27,9 +27,17 @@
   } = $props();
 </script>
 
-<div class="flex flex-col gap-1 pt-3 border-t border-border-subtle" data-tour={dataTour}>
+<div
+  class="flex flex-col gap-1 pt-3 border-t border-border-subtle"
+  data-ui="sidebar-section"
+  data-tour={dataTour}
+>
   {#if heading !== undefined}
-    <div class="text-xs uppercase tracking-wide text-muted" data-testid={headingTestid}>
+    <div
+      class="text-xs uppercase tracking-wide text-muted"
+      data-ui="section-label"
+      data-testid={headingTestid}
+    >
       {heading}
     </div>
   {/if}

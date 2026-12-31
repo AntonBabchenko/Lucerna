@@ -41,7 +41,7 @@
 <!-- With `below`, the row wraps: the second line takes a line of its own (`basis-full`) and sits
      a small gap under the first. -->
 <div
-  data-card-shell
+  data-card-shell={variant}
   data-testid={testid}
   class={`${VARIANT[variant]} ${below ? 'flex-wrap gap-y-1' : ''} ${dim ? 'opacity-60' : ''} ${highlighted ? 'bg-highlight' : ''}`}
 >

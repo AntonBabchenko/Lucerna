@@ -128,6 +128,7 @@
   <div
     role="tablist"
     class="border-b border-border-subtle px-3 flex gap-1 bg-surface"
+    data-ui="main-tabs"
     onkeydown={onTablistKeydown}
   >
     <button

@@ -77,7 +77,11 @@
   };
 </script>
 
-<div class="flex items-center gap-4" data-testid="overview-instance-header">
+<div
+  class="flex items-center gap-4"
+  data-ui="instance-header"
+  data-testid="overview-instance-header"
+>
   <InstanceAvatarEdit
     {instance}
     size={52}
@@ -93,14 +97,23 @@
       {instance.name}
     </div>
     <div class="flex gap-1.5 mt-2 flex-wrap text-xs">
-      <span class="rounded-full border border-border-subtle bg-base px-2.5 py-0.5 text-secondary">
+      <span
+        class="rounded-full border border-border-subtle bg-base px-2.5 py-0.5 text-secondary"
+        data-ui="chip"
+      >
         Minecraft {instance.mc_version || $t('page.overview.notSet')}
       </span>
-      <span class="rounded-full border border-border-subtle bg-base px-2.5 py-0.5 text-secondary">
+      <span
+        class="rounded-full border border-border-subtle bg-base px-2.5 py-0.5 text-secondary"
+        data-ui="chip"
+      >
         {displayLoader(instance.loader)}{#if instance.loader_version}
           {' '}{instance.loader_version}{/if}
       </span>
-      <span class="rounded-full border border-border-subtle bg-base px-2.5 py-0.5 text-secondary">
+      <span
+        class="rounded-full border border-border-subtle bg-base px-2.5 py-0.5 text-secondary"
+        data-ui="chip"
+      >
         {instance.max_heap_mb}
         {$t('format.unit.megabyte')}
       </span>
@@ -126,6 +139,7 @@
       class="flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold {PILL_TONE[
         status.tone
       ]}"
+      data-ui="status-pill"
       data-testid="overview-status-pill"
       data-status={status.kind}
       use:tooltip={pillTooltip}

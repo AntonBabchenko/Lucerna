@@ -13,8 +13,8 @@
   // Lucerna's default look, for a start with no record: DEFAULT_STYLE and its
   // shape in src/lib/theme/styles.ts (same test).
   var DEFAULT = {
-    value: 'classic',
-    shape: { corners: 'rounded', buttons: 'flat', heading_font: 'system' },
+    value: 'daynight',
+    shape: { corners: 'square', buttons: 'raised', heading_font: 'pixel' },
     tokens: null,
   };
   var root = document.documentElement;

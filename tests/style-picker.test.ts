@@ -33,6 +33,7 @@ import StylePicker from '$lib/theme/StylePicker.svelte';
 import StylePreviewDialog from '$lib/theme/StylePreviewDialog.svelte';
 import { themeState } from '$lib/theme/state.svelte';
 import { __resetStyleForTest, initStyle, revertPreview, styleState } from '$lib/theme/style.svelte';
+import { DEFAULT_STYLE } from '$lib/theme/styles';
 
 const theme = (name: string, over: Partial<Theme> = {}): Theme => ({
   name,
@@ -87,18 +88,18 @@ beforeEach(async () => {
 describe('the list', () => {
   it('marks the default until something is chosen, and a pick is saved', async () => {
     await open();
-    expect(radio('classic').checked).toBe(true);
+    expect(radio(DEFAULT_STYLE).checked).toBe(true);
     const row = await screen.findByTestId('style-custom:forest');
     await fireEvent.click(row);
     await waitFor(() => expect(patch).toHaveBeenCalledWith({ style: 'custom:forest' }));
     expect(radio('custom:forest').checked).toBe(true);
-    expect(radio('classic').checked).toBe(false);
+    expect(radio(DEFAULT_STYLE).checked).toBe(false);
   });
 
   it('marks nothing while the saved choice is unknown', async () => {
     render(StylePicker);
     await screen.findByTestId('style-custom:forest');
-    expect(radio('classic').checked).toBe(false);
+    expect(radio(DEFAULT_STYLE).checked).toBe(false);
   });
 
   it('tells two themes with one name apart', async () => {
@@ -163,7 +164,7 @@ describe('the list', () => {
     await fireEvent.click(await screen.findByTestId('style-custom:hard'));
     await screen.findByTestId('style-preview');
     revertPreview();
-    await waitFor(() => expect(radio('classic').checked).toBe(true));
+    await waitFor(() => expect(radio(DEFAULT_STYLE).checked).toBe(true));
     expect(radio('custom:hard').checked).toBe(false);
     expect(patch).not.toHaveBeenCalled();
   });

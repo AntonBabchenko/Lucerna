@@ -3471,6 +3471,10 @@
         "style": {
           "title": "Style",
           "classic": "Classic",
+          "daynight": "Day and Night",
+          "forged": "Forged Lantern",
+          "bench": "Workbench",
+          "cart": "Cartridge",
           "author": "by {author}",
           "colors": "Colours",
           "import": "Import theme…",

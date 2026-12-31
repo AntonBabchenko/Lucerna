@@ -409,7 +409,7 @@
     window's min-height floor.
   -->
   <div data-sidebar-content class="flex flex-col gap-3">
-    <div class="flex items-center justify-between">
+    <div class="flex items-center justify-between" data-ui="brand">
       <span class="font-heading font-bold text-lg text-primary">Lucerna</span>
       <button
         type="button"
@@ -547,7 +547,10 @@
       </SidebarSection>
 
       <SidebarSection>
-        <div class="text-xs uppercase tracking-wide text-muted flex items-center gap-1">
+        <div
+          class="text-xs uppercase tracking-wide text-muted flex items-center gap-1"
+          data-ui="section-label"
+        >
           <span>{$t('sidebar.instance')}</span>
           <InstanceConceptTooltip />
         </div>
@@ -836,6 +839,7 @@
                     <button
                       type="button"
                       class="btn-success btn-lg px-3"
+                      data-ui="play-side"
                       aria-label={$t('sidebar.servers')}
                       use:tooltip={$t('sidebar.servers')}
                       onclick={onOpenQuickJoin}

@@ -19,6 +19,7 @@
   {#if server}
     <div
       class="rounded-xl border border-border-subtle bg-surface p-3.5 flex flex-col gap-2"
+      data-ui="card"
       data-testid="server-overview-server-card"
     >
       <h3 class="text-[10px] uppercase tracking-wider text-muted">
@@ -50,6 +51,7 @@
 
     <div
       class="rounded-xl border border-border-subtle bg-surface p-3.5 flex flex-col gap-2"
+      data-ui="card"
       style="grid-column: 1 / -1;"
       data-testid="server-overview-console-card"
     >

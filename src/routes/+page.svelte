@@ -2035,7 +2035,7 @@
        progress) survives mode switches — scroll offsets generally don't
        (display:none discards layout). Compact still unmounts the whole column. -->
   {#if !compactState.value}
-    <div class="col-start-2 row-start-1 overflow-hidden flex flex-col">
+    <div class="col-start-2 row-start-1 overflow-hidden flex flex-col" data-ui="content">
       <!-- System-scoped notice: the data root fallback affects servers too
            (they live under the same data root) — render above both mode panels. -->
       {#if dataLocation.fallback && dataLocation.status}

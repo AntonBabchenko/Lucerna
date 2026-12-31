@@ -136,8 +136,8 @@
   {/if}
 {/snippet}
 
-<div class="flex flex-col gap-1 pt-3 border-t border-border-subtle">
-  <div class="text-xs uppercase tracking-wide text-muted">
+<div class="flex flex-col gap-1 pt-3 border-t border-border-subtle" data-ui="sidebar-section">
+  <div class="text-xs uppercase tracking-wide text-muted" data-ui="section-label">
     <span>{$t('sidebar.server')}</span>
   </div>
 

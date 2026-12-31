@@ -82,6 +82,7 @@
   aria-label={ariaLabel}
   aria-describedby={describedby}
   data-testid={dataTestid}
+  data-ui={variant === 'boxed' ? 'segmented' : undefined}
   onkeydown={onKeydown}
   class={variant === 'boxed'
     ? // w-fit: in a flex column an inline-flex root is stretched to the column's

@@ -1,0 +1,684 @@
+/* What Lucerna's own styles draw besides colour. Colours are in app.css, the
+   three shape attributes too; an imported theme gets neither of these rules.
+
+   Elements are found by role or by a data-* hook, not by Tailwind class; the
+   exception is the app's own .btn-* / .filter-control and a field that draws its
+   own box (`input.border`): a field inside a composite box must not get a second
+   one. [data-buttons] is only there to outrank the plain bevel in app.css.
+
+   Lists and dialogs clip what is outside an element's box, and sidebar buttons
+   stand 4px apart: an edge that goes outside is a few pixels at most. */
+
+.landscape {
+  display: none;
+}
+
+/* The lantern beside the name, in every style but Classic and imported ones. */
+:root:is(
+  [data-style='daynight'],
+  [data-style='forged'],
+  [data-style='bench'],
+  [data-style='cart']
+) {
+  & [data-ui='brand']::before {
+    content: '';
+    width: 24px;
+    height: 24px;
+    margin-right: 8px;
+    background: url('./skins/lantern.png') center / contain no-repeat;
+    image-rendering: pixelated;
+  }
+  & [data-ui='brand'] > .font-heading {
+    margin-right: auto;
+  }
+  & [data-sidebar] .btn-secondary {
+    justify-content: flex-start;
+    padding-inline: 10px;
+  }
+  & [data-ui='segmented'] {
+    background-color: rgb(var(--control-track));
+  }
+  & [data-ui='segment-thumb'] {
+    background-color: rgb(var(--control-thumb));
+    box-shadow: none;
+  }
+  /* .btn-lg's `text-base` is also Tailwind's colour for --bg-base, so the big
+     buttons would write in the page colour. */
+  & .btn-primary {
+    color: rgb(var(--on-accent));
+  }
+  & .btn-success {
+    color: rgb(var(--on-success));
+  }
+  & .btn-danger {
+    color: rgb(var(--on-danger));
+  }
+}
+
+/* ── Day and Night ───────────────────────────────────────────────────────────
+   A 2px edge whose four corner pixels are missing: a transparent border with the
+   edge painted into it as four strips, each 2px short at both ends. */
+:root[data-style='daynight'][data-buttons] {
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft,
+      .filter-control,
+      input.border,
+      textarea.border,
+      [data-ui='select'],
+      [data-ui='popover'],
+      [data-ui='card'],
+      [data-ui='instance-header'],
+      [data-ui='dialog'],
+      [data-ui='toast'],
+      [data-ui='banner'],
+      [data-ui='chip'],
+      [data-ui='status-pill'],
+      [data-card-shell='tile']
+    ) {
+    border: 2px solid transparent;
+    border-radius: 0;
+    background-image:
+      linear-gradient(var(--edge), var(--edge)), linear-gradient(var(--edge), var(--edge)),
+      linear-gradient(var(--edge), var(--edge)), linear-gradient(var(--edge), var(--edge)), none;
+    background-origin: border-box;
+    background-clip: border-box, border-box, border-box, border-box, padding-box;
+    background-repeat: no-repeat;
+    background-position: top, bottom, left, right, center;
+    background-size:
+      calc(100% - 4px) 2px,
+      calc(100% - 4px) 2px,
+      2px calc(100% - 4px),
+      2px calc(100% - 4px),
+      auto;
+  }
+  /* One attribute each, so the tones below win; the long list above weighs more. */
+  & :is(.btn-secondary, .filter-control, [data-ui], [data-card-shell='tile'], .border) {
+    --edge: rgb(var(--border-emphasis));
+  }
+  & :is([data-ui='card'], [data-ui='instance-header'], [data-ui='dialog'], [data-ui='chip']) {
+    --edge: rgb(var(--border-subtle));
+  }
+  & [data-ui='status-pill'] {
+    --edge: currentColor;
+  }
+  & [data-tone='success'] {
+    --edge: rgb(var(--success));
+  }
+  & [data-tone='warning'] {
+    --edge: rgb(var(--warning-text));
+  }
+  & [data-tone='danger'] {
+    --edge: rgb(var(--danger));
+  }
+  & :is([data-tone='accent'], [data-tone='info']) {
+    --edge: rgb(var(--accent));
+  }
+
+  & .btn-primary {
+    --edge: color-mix(in srgb, rgb(var(--accent)) 55%, black);
+  }
+  & .btn-success {
+    --edge: color-mix(in srgb, rgb(var(--success)) 55%, black);
+  }
+  & .btn-danger {
+    --edge: color-mix(in srgb, rgb(var(--danger)) 55%, black);
+  }
+  & :is(.btn-warning, .btn-warning-soft) {
+    --edge: color-mix(in srgb, rgb(var(--warning-text)) 55%, black);
+  }
+  & :is(.btn-primary, .btn-success, .btn-danger, .btn-warning, .btn-warning-soft) {
+    box-shadow:
+      inset 0 -4px 0 rgb(0 0 0 / 0.2),
+      inset 0 2px 0 rgb(255 255 255 / 0.22);
+  }
+  & .btn-secondary {
+    box-shadow: inset 0 -4px 0 rgb(var(--bg-subtle));
+  }
+  /* The same height, with the label centred on the face above the shade. */
+  & .btn-xs {
+    padding-block: 2px 6px;
+  }
+  & .btn-sm {
+    padding-block: 4px 8px;
+  }
+  & .btn-lg {
+    padding-block: 6px 10px;
+  }
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
+    box-shadow: inset 0 2px 0 rgb(0 0 0 / 0.2);
+  }
+  & [data-ui='main-tabs'] [role='tab'] {
+    border-bottom-width: 4px;
+  }
+
+  & [data-ui='instance-header'] {
+    position: relative;
+    padding: 10px 14px;
+    background-color: rgb(var(--bg-surface));
+  }
+
+  /* 640 × 50 pictures at 3px a pixel; the house stays in view at any width. */
+  & .landscape > div {
+    background: url('./skins/landscape-day.png') no-repeat;
+    image-rendering: pixelated;
+  }
+  &.dark .landscape > div {
+    background-image: url('./skins/landscape-night.png');
+  }
+  /* Over the tab's own padding; the header card then overlaps the last 40px
+     (the 16px row gap plus this margin). */
+  & .landscape {
+    display: block;
+    flex: none;
+    height: 150px;
+    margin: 0 -24px -56px;
+    container-type: inline-size;
+  }
+  & .landscape:first-child {
+    margin-top: -24px;
+  }
+  & .landscape > div {
+    height: 100%;
+    background-position: 53.5% 100%;
+    background-size: 1920px 150px;
+  }
+  @container (min-width: 1921px) {
+    & .landscape > div {
+      background-size: 2560px 200px;
+    }
+  }
+
+  /* A lighthouse behind the whole sidebar, at any height: the foot stands on the
+     bottom edge, the top hangs from the top one, plain sky repeats between them.
+     The foot is on top, or a short sidebar would lose the lantern behind clouds.
+     96 pixels wide, so 240px stay covered at every --px. */
+  & [data-sidebar] {
+    --px: 3px;
+    border-right: 2px solid rgb(var(--border-emphasis));
+    background:
+      url('./skins/lighthouse-foot-day.png') 50% 100% / calc(96 * var(--px)) auto no-repeat,
+      url('./skins/lighthouse-top-day.png') 50% 0 / calc(96 * var(--px)) auto no-repeat,
+      url('./skins/lighthouse-sky-day.png') 50% calc(60 * var(--px)) / calc(96 * var(--px)) auto;
+    image-rendering: pixelated;
+  }
+  /* It inherits: an instance's own picture is not pixel art. */
+  & [data-sidebar] > * {
+    image-rendering: auto;
+  }
+  &.dark [data-sidebar] {
+    background-image:
+      url('./skins/lighthouse-foot-night.png'), url('./skins/lighthouse-top-night.png'),
+      url('./skins/lighthouse-sky-night.png');
+  }
+  /* A whole number of screen pixels at Windows' usual scales. */
+  @media (resolution: 1.25dppx) {
+    & [data-sidebar] {
+      --px: 3.2px;
+    }
+  }
+  @media (resolution: 1.5dppx) {
+    & [data-sidebar] {
+      --px: calc(8px / 3);
+    }
+  }
+  @media (resolution: 1.75dppx) {
+    & [data-sidebar] {
+      --px: calc(20px / 7);
+    }
+  }
+  /* No text straight on the picture. */
+  & [data-ui='sidebar-section'],
+  & [data-sidebar-content] > .border-t {
+    border-top-color: transparent;
+  }
+  & [data-ui='brand'],
+  & [data-ui='section-label'],
+  & [data-sidebar] :is(p, .btn-ghost-danger) {
+    background-color: rgb(var(--bg-base));
+  }
+  & [data-ui='brand'] {
+    padding: 4px 6px;
+  }
+  & [data-ui='section-label'],
+  & [data-sidebar] p {
+    align-self: flex-start;
+    margin-bottom: 2px;
+    padding: 1px 7px;
+  }
+}
+
+/* ── Forged Lantern ──────────────────────────────────────────────────────────
+   Two-tone 2px borders: light from the top left for plates, reversed for what is
+   sunk into them. */
+:root[data-style='forged'][data-buttons] {
+  --lit: rgb(255 255 255 / 0.75);
+  --shade: rgb(0 0 0 / 0.2);
+  --seam: rgb(var(--border-emphasis));
+  --rivet: linear-gradient(rgb(var(--border-strong)), rgb(var(--border-strong)));
+  &.dark {
+    --lit: rgb(255 255 255 / 0.14);
+    --shade: rgb(0 0 0 / 0.4);
+    --seam: rgb(var(--control-track));
+  }
+
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft,
+      [data-ui='card'],
+      [data-ui='dialog'],
+      [data-ui='popover'],
+      [data-card-shell='tile']
+    ) {
+    border: 2px solid;
+    border-color: var(--lit) var(--shade) var(--shade) var(--lit);
+  }
+  & :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft) {
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+  }
+  & .btn-secondary {
+    background-color: rgb(var(--bg-subtle));
+  }
+  & .btn-secondary:hover:not(:disabled) {
+    background-color: rgb(var(--bg-muted));
+  }
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
+    border-color: var(--shade) var(--lit) var(--lit) var(--shade);
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4);
+  }
+  & :is([data-ui='card'], [data-ui='dialog'], [data-ui='popover'], [data-card-shell='tile']) {
+    box-shadow: 0 0 0 2px var(--seam);
+  }
+  &
+    :is(
+      .filter-control,
+      input.border,
+      textarea.border,
+      [data-ui='select'],
+      [data-ui='segmented'],
+      [data-card-media]
+    ) {
+    border: 2px solid;
+    border-color: var(--shade) var(--lit) var(--lit) var(--shade);
+  }
+  &.dark :is(.filter-control, input.border, textarea.border, [data-ui='select']) {
+    background-color: rgb(var(--control-track));
+  }
+  & [data-card-media] {
+    background-color: rgb(var(--control-track));
+  }
+  & [data-ui='banner'],
+  & [data-ui='toast'] {
+    border-width: 2px;
+  }
+
+  & [data-sidebar],
+  & [data-ui='dialog'] {
+    background-color: rgb(var(--bg-surface));
+    background-image: var(--rivet), var(--rivet), var(--rivet), var(--rivet);
+    background-repeat: no-repeat;
+    background-size: 4px 4px;
+    background-position:
+      5px 5px,
+      calc(100% - 5px) 5px,
+      5px calc(100% - 5px),
+      calc(100% - 5px) calc(100% - 5px);
+  }
+  & [data-sidebar] {
+    border-right: 2px solid var(--shade);
+  }
+
+  & [role='tab'][aria-selected='true'],
+  &.dark [data-tour='instance-picker'] [data-ui='select'],
+  & [data-tour='instance-picker'] [data-ui='select'] {
+    background-color: rgb(var(--accent-soft));
+  }
+  & [role='option'][aria-selected='true'] {
+    background-color: rgb(var(--accent-soft));
+    box-shadow: inset 4px 0 0 rgb(var(--accent));
+  }
+
+  & :is([data-ui='chip'], [data-ui='status-pill']) {
+    border-radius: 0;
+  }
+
+  /* Lantern light in hard steps. The text beside the icon stays above it. */
+  & [data-ui='instance-header'] {
+    gap: 26px;
+    padding: 8px 0 8px 10px;
+  }
+  & [data-ui='instance-header'] > :not(:first-child) {
+    position: relative;
+    z-index: 1;
+  }
+  & [data-ui='avatar'] {
+    background-color: rgb(var(--control-track));
+    box-shadow:
+      0 0 0 6px rgb(var(--accent) / 0.26),
+      0 0 0 14px rgb(var(--accent) / 0.14),
+      0 0 0 24px rgb(var(--accent) / 0.07),
+      0 0 0 36px rgb(var(--accent) / 0.04);
+  }
+}
+
+/* ── Workbench ───────────────────────────────────────────────────────────────
+   Planks behind the sidebar and around the sheet. No text stands on them: every
+   label there has a plate of the page colour. */
+:root[data-style='bench'][data-buttons] {
+  --rim: #6b4622;
+  --carved: rgb(90 55 20 / 0.45);
+  --chipped: rgb(255 255 255 / 0.5);
+  &.dark {
+    --rim: #120a05;
+    --carved: rgb(0 0 0 / 0.4);
+    --chipped: rgb(255 255 255 / 0.12);
+  }
+
+  & body {
+    background-image: url('./skins/planks-light.svg');
+  }
+  &.dark body {
+    background-image: url('./skins/planks-dark.svg');
+  }
+  & [data-sidebar] {
+    border-right: 0;
+    background: none;
+  }
+  & [data-ui='sidebar-section'] {
+    border-top-color: transparent;
+  }
+  & [data-ui='brand'],
+  & [data-ui='section-label'],
+  & [data-sidebar] :is(p, .btn-ghost-danger) {
+    background-color: rgb(var(--bg-base));
+    box-shadow: 0 0 0 1px var(--rim);
+  }
+  & [data-ui='brand'] {
+    padding: 4px 6px;
+    box-shadow: inset 0 0 0 2px var(--rim);
+  }
+  & [data-ui='section-label'],
+  & [data-sidebar] p {
+    align-self: flex-start;
+    margin: 0 1px 3px;
+    padding: 1px 7px;
+  }
+
+  /* The sheet: what is the page colour elsewhere is the sheet's own here. */
+  & [data-ui='content'] {
+    --bg-base: var(--bg-surface);
+    margin: 12px 12px 12px 4px;
+    border: 2px solid rgb(var(--border-strong));
+    background-color: rgb(var(--bg-surface));
+    box-shadow: 0 0 0 2px var(--rim);
+  }
+  & [data-ui='main-tabs'] {
+    padding-top: 6px;
+    border-bottom: 2px solid rgb(var(--border-emphasis));
+    background-color: rgb(var(--bg-subtle));
+  }
+  & [data-ui='main-tabs'] [role='tab'] {
+    margin-bottom: -2px;
+    border: 2px solid transparent;
+    border-bottom: 0;
+  }
+  & [data-ui='main-tabs'] [role='tab'][aria-selected='true'] {
+    border-color: rgb(var(--border-emphasis));
+    background-color: rgb(var(--bg-surface));
+    box-shadow: inset 0 3px 0 rgb(var(--accent));
+  }
+
+  & :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft) {
+    border: 2px solid var(--rim);
+    box-shadow:
+      inset 0 2px 0 rgb(255 255 255 / 0.25),
+      inset 0 -3px 0 rgb(0 0 0 / 0.28);
+  }
+  & .btn-secondary {
+    background-color: rgb(var(--bg-subtle));
+    box-shadow:
+      inset 0 2px 0 rgb(255 255 255 / 0.12),
+      inset 0 -3px 0 rgb(0 0 0 / 0.16);
+  }
+  & .btn-secondary:hover:not(:disabled) {
+    background-color: rgb(var(--bg-muted));
+  }
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
+    box-shadow: inset 0 3px 0 rgb(0 0 0 / 0.28);
+  }
+  & :is(.filter-control, input.border, textarea.border, [data-ui='select'], [data-ui='segmented']) {
+    border: 1px solid rgb(var(--border-emphasis));
+    box-shadow: inset 2px 2px 0 var(--carved);
+  }
+  & [data-card-media],
+  & [data-ui='avatar'] {
+    background-color: rgb(var(--bg-muted));
+    border: 2px solid;
+    border-color: var(--carved) var(--chipped) var(--chipped) var(--carved);
+  }
+  & :is([data-ui='chip'], [data-ui='status-pill']) {
+    border-radius: 0;
+  }
+  & [data-ui='chip'] {
+    border-color: rgb(var(--border-emphasis));
+    background-color: rgb(var(--bg-subtle));
+  }
+  & [data-ui='card'] {
+    border-color: rgb(var(--border-emphasis));
+    background-color: rgb(var(--bg-subtle));
+  }
+  & [data-ui='card'] .btn-secondary {
+    background-color: rgb(var(--bg-surface));
+  }
+  & :is([data-card-shell='row'], [data-card-shell='compact-row']) {
+    border-bottom: 2px dotted rgb(var(--border-emphasis));
+  }
+  & :is([data-ui='dialog'], [data-ui='popover'], [data-card-shell='tile']) {
+    border: 2px solid rgb(var(--border-strong));
+    box-shadow: 0 0 0 2px var(--rim);
+  }
+  & [data-ui='toast'] {
+    border-width: 2px;
+    box-shadow: 0 0 0 2px var(--rim);
+  }
+  & [role='option'][aria-selected='true'] {
+    background-color: rgb(var(--accent-soft));
+  }
+}
+
+/* ── Cartridge ───────────────────────────────────────────────────────────────
+   One thick outline, one hard shadow. */
+:root[data-style='cart'][data-buttons] {
+  --ink: #1f1840;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-base: 8px;
+  --radius-md: 8px;
+  --radius-panel: 8px;
+  --radius-lg: 8px;
+  &.dark {
+    --ink: #0b0818;
+  }
+
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft,
+      .filter-control,
+      input.border,
+      textarea.border,
+      [data-ui='select'],
+      [data-ui='segmented'],
+      [data-ui='popover'],
+      [data-ui='card'],
+      [data-ui='dialog'],
+      [data-ui='toast'],
+      [data-ui='banner'],
+      [data-ui='status-pill'],
+      [data-card-media],
+      [data-card-shell='tile']
+    ) {
+    border: 2px solid var(--ink);
+  }
+  & [data-ui='avatar'] {
+    box-shadow: 0 0 0 2px var(--ink);
+  }
+  & [data-ui='chip'] {
+    border-width: 2px;
+    border-color: rgb(var(--border-emphasis));
+  }
+  &
+    :is(
+      [data-ui='card'],
+      [data-ui='toast'],
+      [data-ui='banner'],
+      [data-ui='dialog'],
+      [data-ui='popover'],
+      [data-card-shell='tile']
+    ) {
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  /* On the darkened page the ink cannot be seen. */
+  &.dark [data-ui='dialog'] {
+    border-color: rgb(var(--border-emphasis));
+  }
+
+  & :is(.btn-primary, .btn-success, .btn-danger, .btn-secondary, .btn-warning, .btn-warning-soft) {
+    margin-bottom: 3px;
+    box-shadow: 0 3px 0 var(--ink);
+  }
+  &
+    :is(
+      .btn-primary,
+      .btn-success,
+      .btn-danger,
+      .btn-secondary,
+      .btn-warning,
+      .btn-warning-soft
+    ):active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: none;
+  }
+  & .btn-secondary {
+    background-color: rgb(var(--control-thumb));
+  }
+  &.dark .btn-secondary {
+    background-color: rgb(var(--bg-subtle));
+  }
+  & .btn-secondary:hover:not(:disabled) {
+    background-color: rgb(var(--bg-muted));
+  }
+  & [data-sidebar] :is(.btn-success, .btn-danger) {
+    border-radius: 22px;
+  }
+  & [data-sidebar] .btn-success[aria-expanded='true'] {
+    border-radius: 22px 22px 0 0;
+  }
+  & [data-ui='play-side'] {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  & [data-sidebar] {
+    border-right: 2px solid var(--ink);
+    background-color: rgb(var(--bg-surface));
+  }
+  & [data-ui='content'] {
+    background: radial-gradient(rgb(var(--border-subtle)) 1.5px, transparent 1.6px) 0 0 / 16px 16px;
+  }
+  & [data-ui='main-tabs'] {
+    gap: 6px;
+    padding-top: 6px;
+    border-bottom: 2px solid var(--ink);
+    background-color: rgb(var(--bg-subtle));
+  }
+  & [data-ui='main-tabs'] [role='tab'] {
+    margin-bottom: -2px;
+    border: 2px solid transparent;
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+  }
+  & [data-ui='main-tabs'] [role='tab'][aria-selected='true'] {
+    border-color: var(--ink);
+    background-color: rgb(var(--bg-base));
+  }
+
+  & [data-ui='popover'] [role='option'] {
+    position: relative;
+    padding-left: 24px;
+  }
+  & [data-ui='popover'] [role='option'][aria-selected='true'] {
+    background-color: rgb(var(--accent));
+    color: rgb(var(--on-accent));
+  }
+  & [data-ui='popover'] [role='option'][aria-selected='true'] svg {
+    color: rgb(var(--on-accent));
+  }
+  & [data-ui='popover'] [role='option'][aria-selected='true']::before {
+    content: '';
+    position: absolute;
+    left: 9px;
+    top: calc(50% - 6px);
+    border: 6px solid transparent;
+    border-left: 8px solid currentColor;
+    border-right: 0;
+  }
+}
+
+/* A refused field says so by .border-danger alone, and every field rule above
+   outweighs it. Last, and as heavy as the heaviest of them. */
+:root:is(
+    [data-style='daynight'],
+    [data-style='forged'],
+    [data-style='bench'],
+    [data-style='cart']
+  )[data-buttons]
+  :is(input, textarea).border.border-danger {
+  --edge: rgb(var(--danger));
+  border-color: rgb(var(--danger));
+}
+/* Its edge is painted under a transparent border, to leave the corners out. */
+:root[data-style='daynight'][data-buttons] :is(input, textarea).border.border-danger {
+  border-color: transparent;
+}
