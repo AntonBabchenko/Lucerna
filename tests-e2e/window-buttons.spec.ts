@@ -7,9 +7,15 @@ import { installMockIpc, makeInstance } from './helpers/mock-ipc';
 
 // skins.css gives these rows sizes of its own.
 const STYLES = ['daynight', 'forged', 'bench', 'cart', 'classic'];
-// The own frame is Windows only, and CI measures on Linux, whose font is about 6 %
-// wider than Segoe UI.
-const FONT_SLACK = process.platform === 'win32' ? 0 : 8;
+// The own frame is Windows only, but CI runs on Linux, whose fonts are up to 13 %
+// wider. So the text counts as wide as it is in Segoe UI (px at a 16px font), and
+// only what is around it is measured. Changed a label? Take the new width from a run
+// on Windows, which checks these.
+const LABELS = {
+  en: { text: 'Overview Add-ons Worlds Screenshots Settings', segoe: 319.7 },
+  ru: { text: 'Обзор Дополнения Миры Скриншоты Настройки', segoe: 348.9 },
+  'zh-Hans': { text: '概述 附加组件 世界 截图 设置', segoe: 192 },
+};
 const LOWEST = { width: 920, height: 506 };
 
 async function open(page: Page, ownFrame = true, language = 'en'): Promise<void> {
@@ -62,17 +68,40 @@ async function closeIsOnTop(page: Page): Promise<boolean> {
   });
 }
 
-for (const locale of ['en', 'ru', 'zh-Hans']) {
+/** The tab row's labels: what they say, how wide they are here, their font size. */
+async function labels(page: Page) {
+  return page.locator('[data-window-row] > [role=tab]').evaluateAll((tabs) => {
+    const range = document.createRange();
+    const width = (tab: Element) => {
+      range.selectNodeContents(tab);
+      return range.getBoundingClientRect().width;
+    };
+    return {
+      text: tabs.map((tab) => tab.textContent?.trim()).join(' '),
+      width: tabs.reduce((sum, tab) => sum + width(tab), 0),
+      font: Number.parseFloat(getComputedStyle(tabs[0]).fontSize),
+    };
+  });
+}
+
+for (const [locale, label] of Object.entries(LABELS)) {
   for (const width of [LOWEST.width, 820]) {
     test(`the tabs end before the window buttons: ${locale}, ${width}px`, async ({ page }) => {
       await open(page, true, locale);
       // Without this a language that was not applied would pass as English.
       await expect(page.locator('html')).toHaveAttribute('lang', locale);
       await page.setViewportSize({ width, height: LOWEST.height });
+      // A row that is too narrow breaks "Add-ons" at the hyphen instead of growing.
+      await page.addStyleTag({ content: '[data-window-row] > [role=tab] { white-space: nowrap }' });
       for (const style of STYLES) {
         await wear(page, style);
+        const here = await labels(page);
+        const segoe = (label.segoe * here.font) / 16;
+        expect(here.text).toBe(label.text);
+        if (process.platform === 'win32') expect(Math.abs(here.width - segoe)).toBeLessThan(2);
         const last = await box(page.locator('[data-window-row] > [role=tab]').last());
-        expect(last.right, style).toBeLessThanOrEqual((await box(buttons(page))).x + FONT_SLACK);
+        const right = last.right - here.width + segoe;
+        expect(right, style).toBeLessThanOrEqual((await box(buttons(page))).x);
       }
     });
   }
