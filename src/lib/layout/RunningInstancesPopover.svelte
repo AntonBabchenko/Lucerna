@@ -213,7 +213,12 @@
   {#if open}
     <!-- Click-outside backdrop -->
     <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <div role="presentation" class="fixed inset-0 z-30" onclick={() => (open = false)}></div>
+    <div
+      role="presentation"
+      class="fixed inset-0 z-30"
+      data-window-still
+      onclick={() => (open = false)}
+    ></div>
     <div
       id={popoverId}
       class="fixed z-[var(--z-popover)] bg-surface border border-border-subtle rounded shadow-md"

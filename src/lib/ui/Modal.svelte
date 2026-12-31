@@ -168,6 +168,7 @@
   class={bare
     ? 'fixed inset-0 z-50 bg-black/60 pt-[var(--window-top)]'
     : 'fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 pt-[var(--dialog-top)]'}
+  data-window-still
   onmousedown={onBackdropMouseDown}
   onmouseup={onBackdropMouseUp}
 >
