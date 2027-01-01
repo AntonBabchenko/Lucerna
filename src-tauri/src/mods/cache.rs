@@ -41,6 +41,10 @@ pub fn cache_root(data_dir: &Path) -> PathBuf {
     data_dir.join("mod-cache")
 }
 
+pub fn is_sha1(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub fn cache_path_for(data_dir: &Path, sha1_lower: &str) -> PathBuf {
     cache_root(data_dir).join(format!("{sha1_lower}.jar"))
 }
@@ -50,7 +54,13 @@ pub fn cache_path_for(data_dir: &Path, sha1_lower: &str) -> PathBuf {
 /// disk corruption), delete it and return false so the caller falls
 /// back to the cold path. Entries verified once this session are trusted
 /// by (mtime, size) — see [`VERIFIED`].
+///
+/// The name often comes from a pack's index, so it must be a SHA-1: a path
+/// would lead the eviction to a file outside the cache.
 pub async fn verify_or_evict(data_dir: &Path, expected_sha1: &str) -> Result<bool, Error> {
+    if !is_sha1(expected_sha1) {
+        return Err(Error::ModsSha1Unavailable);
+    }
     let path = cache_path_for(data_dir, expected_sha1);
     let meta = match fs::metadata(&path).await {
         Ok(m) => m,
@@ -194,6 +204,28 @@ mod tests {
             .unwrap();
         assert!(!verify_or_evict(td.path(), &sha).await.unwrap());
         assert!(!cache_path_for(td.path(), &sha).exists());
+    }
+
+    /// The name comes from a pack's index. One that is a path must not lead the
+    /// eviction to somebody's file.
+    #[tokio::test]
+    async fn a_name_that_is_no_sha1_reaches_no_file() {
+        let td = TempDir::new().unwrap();
+        let data = td.path().join("data");
+        std::fs::create_dir_all(cache_root(&data)).unwrap();
+        let own = td.path().join("own.jar");
+        std::fs::write(&own, b"mine").unwrap();
+        let absolute = td.path().join("own").display().to_string();
+        for name in ["../../own", absolute.as_str(), "", "abc123"] {
+            assert!(
+                matches!(
+                    verify_or_evict(&data, name).await,
+                    Err(Error::ModsSha1Unavailable)
+                ),
+                "{name}"
+            );
+        }
+        assert!(own.exists());
     }
 
     #[tokio::test]
