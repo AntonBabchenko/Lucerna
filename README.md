@@ -271,10 +271,10 @@ Prefer to compile it yourself? See [Build from source](#build-from-source).
 ### Linux: if the window is empty
 
 WebKitGTK, which draws Lucerna's window on Linux, can show an empty window or
-close at once with NVIDIA's own driver. When that driver runs the screen,
-Lucerna sets `__NV_DISABLE_EXPLICIT_SYNC=1` (Wayland) or
-`WEBKIT_DISABLE_DMABUF_RENDERER=1` (X11) for its own window; the game does not
-get them. If the window is still empty, start Lucerna from a terminal with the
+close at once with NVIDIA's own driver. When that driver is loaded, Lucerna sets
+`__NV_DISABLE_EXPLICIT_SYNC=1` on Wayland, or `WEBKIT_DISABLE_DMABUF_RENDERER=1`
+on X11 if the NVIDIA card runs the screen. Only Lucerna's own window gets them,
+the game does not. If the window is still empty, start Lucerna from a terminal with the
 stronger switch:
 
 ```bash

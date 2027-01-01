@@ -29,9 +29,9 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ### Fixed
 
-- **The Linux packages start on Ubuntu 24.04 again.** Those of 0.29.0 and 0.30.0
-  asked for a newer system library and closed at once there and on
-  other systems of that age.
+- **The AppImage starts on Ubuntu 24.04 again.** Those of 0.29.0 and 0.30.0 asked
+  for a newer system library and closed at once there and on other systems of
+  that age.
 - **The AppImage starts on Wayland without X11.** It used to insist on X11 and
   close with an error when there was none.
 - **Links and folders open from the AppImage.** On some distributions nothing

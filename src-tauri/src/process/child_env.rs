@@ -46,10 +46,12 @@ fn changes(
         if APPIMAGE_OWN.iter().any(|name| key == *name) {
             return Some((key, None));
         }
-        let left = without_mount(&value, mount)?;
-        // The start script adds `/usr/share` itself. Alone it means the
-        // variable was not set, and the default has `/usr/local/share` too.
-        let left = left.filter(|dirs| !(key == "XDG_DATA_DIRS" && dirs == "/usr/share"));
+        // The start script puts `$APPDIR/usr/share:/usr/share:` in front of the
+        // session's value. Left there, `/usr/share` would win over the folders
+        // the session names first, and stand for the whole default when it
+        // names none.
+        let added = (key == "XDG_DATA_DIRS").then_some(Path::new("/usr/share"));
+        let left = without_mount(&value, mount, added)?;
         Some((key, left))
     })
     .collect()
@@ -57,10 +59,21 @@ fn changes(
 
 /// `None`: no entry lies in the mount, leave the variable alone.
 /// `Some(None)`: nothing else was in it, remove it.
-fn without_mount(value: &OsStr, mount: &Path) -> Option<Option<OsString>> {
-    let (inside, outside): (Vec<_>, Vec<_>) =
-        std::env::split_paths(value).partition(|entry| entry.starts_with(mount));
-    if inside.is_empty() {
+/// `added` goes too where it directly follows an entry of the mount.
+fn without_mount(value: &OsStr, mount: &Path, added: Option<&Path>) -> Option<Option<OsString>> {
+    let (mut found, mut after_mount) = (false, false);
+    let mut outside = Vec::new();
+    for entry in std::env::split_paths(value) {
+        if entry.starts_with(mount) {
+            (found, after_mount) = (true, true);
+            continue;
+        }
+        if !(after_mount && added == Some(entry.as_path())) {
+            outside.push(entry);
+        }
+        after_mount = false;
+    }
+    if !found {
         return None;
     }
     // An empty entry means "the current directory" in PATH and
@@ -116,7 +129,7 @@ mod tests {
                     ),
                     (
                         "XDG_DATA_DIRS",
-                        "/tmp/.mount_LucerAb/usr/share:/usr/share:/var/lib/flatpak/exports/share"
+                        "/tmp/.mount_LucerAb/usr/share:/usr/share:/usr/share:/var/lib/flatpak/exports/share"
                     ),
                 ],
                 Some(MOUNT),
@@ -151,6 +164,22 @@ mod tests {
                 change("LD_LIBRARY_PATH", None),
                 change("GIO_MODULE_DIR", None)
             ]
+        );
+    }
+
+    #[test]
+    fn data_dirs_keep_the_sessions_own_order() {
+        assert_eq!(
+            run(
+                &[(
+                    "XDG_DATA_DIRS",
+                    "/tmp/.mount_LucerAb/usr/share/:/tmp/.mount_LucerAb/usr/share:/usr/share:\
+                     /usr/local/share:/usr/share"
+                )],
+                Some(MOUNT),
+                &[]
+            ),
+            vec![change("XDG_DATA_DIRS", Some("/usr/local/share:/usr/share"))]
         );
     }
 

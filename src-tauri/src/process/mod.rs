@@ -303,45 +303,50 @@ pub fn spawn_installer(installer: &Path) -> Result<()> {
 }
 
 /// Relaunch the just-replaced AppImage at `appimage` AFTER this process exits.
-/// A detached `sh` polls until our PID disappears, then `exec`s the new file.
-/// Waiting matters: the single-instance guard (tauri-plugin-single-instance)
-/// would otherwise make the freshly launched instance focus the still-running
-/// old one and exit, instead of starting the new build.
-///
-/// Injection: the new-AppImage path is passed via the `LUCERNA_NEW_APPIMAGE`
-/// environment variable and expanded as a quoted `exec "$LUCERNA_NEW_APPIMAGE"`,
-/// so a path with spaces or shell metacharacters cannot break out. The only
-/// value interpolated into the script text is our own PID — a decimal `u32`
-/// with no metacharacters, and not attacker-influenced.
-///
-/// The child is detached (`process_group(0)`, stdio nulled) so it survives our
-/// imminent exit, which reparents it to init. Linux-only — in-app self-update
-/// on other Unix targets is not supported.
+/// Linux-only — in-app self-update on other Unix targets is not supported.
 #[cfg(target_os = "linux")]
 pub fn spawn_appimage_relaunch(appimage: &Path) -> Result<()> {
+    spawn_relaunch(appimage, &[]).map_err(|e| Error::UpdateInstallFailed {
+        details: format!("relaunch spawn {}: {e}", appimage.display()),
+    })
+}
+
+/// Start `program` once this process has exited. A detached `sh` polls until our
+/// PID disappears, then `exec`s it. Waiting matters: the single-instance guard
+/// (tauri-plugin-single-instance) would otherwise make the new instance focus
+/// the still-running old one and exit.
+///
+/// The child is detached (`process_group(0)`, stdio nulled) so it survives our
+/// imminent exit, which reparents it to init.
+#[cfg(target_os = "linux")]
+pub fn spawn_relaunch(program: &Path, args: &[std::ffi::OsString]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
-    let pid = std::process::id();
-    let script = format!(
-        "while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; exec \"$LUCERNA_NEW_APPIMAGE\""
-    );
-    let mut cmd = std::process::Command::new("sh");
-    clean_env(&mut cmd);
-    cmd.arg("-c")
-        .arg(&script)
-        .env("LUCERNA_NEW_APPIMAGE", appimage)
+    relaunch_command(std::process::id(), program, args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
-        // Drop the Child: it is detached (own process group), and our process
-        // exits right after — wait() would never run, and the shell reparents
-        // to init rather than becoming our zombie.
+        // Drop the Child: our process exits right after — wait() would never
+        // run, and the shell reparents to init rather than becoming our zombie.
         .map(|_child| ())
-        .map_err(|e| Error::UpdateInstallFailed {
-            details: format!("relaunch spawn {}: {e}", appimage.display()),
-        })
+}
+
+/// Injection: `program` and `args` reach the script as positional parameters,
+/// expanded as a quoted `"$@"`, so spaces or shell metacharacters cannot break
+/// out. The only value in the script text is a PID, a decimal `u32`.
+#[cfg(target_os = "linux")]
+fn relaunch_command(
+    pid: u32,
+    program: &Path,
+    args: &[std::ffi::OsString],
+) -> std::process::Command {
+    let script = format!("while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; exec \"$@\"");
+    let mut cmd = std::process::Command::new("sh");
+    clean_env(&mut cmd);
+    cmd.arg("-c").arg(script).arg("sh").arg(program).args(args);
+    cmd
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -668,6 +673,35 @@ mod tests {
         assert!(
             matches!(r, Err(Error::UpdateInstallFailed { .. })),
             "got {r:?}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_relaunch_waits_and_passes_awkward_words_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("My $Games 'x' \"y\".AppImage");
+        let out = dir.path().join("out");
+        std::fs::write(&program, "#!/bin/sh\nprintf '%s|' \"$@\" > \"$OUT\"\n").unwrap();
+        crate::platform::set_executable(&program).unwrap();
+
+        let mut old_run = std::process::Command::new("sleep")
+            .arg("0.6")
+            .spawn()
+            .unwrap();
+        let pid = old_run.id();
+        let args = ["--launch".into(), "a b;$(id)".into()];
+        let mut relaunch = relaunch_command(pid, &program, &args)
+            .env("OUT", &out)
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        assert!(!out.exists(), "started while the old run was alive");
+        old_run.wait().unwrap();
+        assert!(relaunch.wait().unwrap().success());
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            "--launch|a b;$(id)|"
         );
     }
 

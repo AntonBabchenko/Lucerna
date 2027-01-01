@@ -76,7 +76,7 @@ limit and runs in both workflows.
 
 They are also packed with a newer Tauri CLI than the one in the root
 `package.json`: an AppImage packed by a CLI before 2.12 carries its own
-`libwayland` and forces X11, which breaks on current distributions. That CLI has
+`libwayland-client` and forces X11, which breaks on current distributions. That CLI has
 its own `package.json` and lockfile in `tools/linux-bundle/`, because moving the
 root one changes the Windows installer too. To build the same packages:
 

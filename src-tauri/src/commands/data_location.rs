@@ -440,7 +440,7 @@ pub async fn set_data_location(
             redirect::set_aside_unusable(&redirect_file)?;
             redirect::remove(&redirect_file)?;
             session.park_running();
-            app.restart();
+            crate::platform::restart(&app);
         }
         FallbackGate::Normal => {}
     }
@@ -516,7 +516,7 @@ pub async fn set_data_location(
             let leftovers = with_unswept_webview(Vec::new());
             if leftovers.is_empty() {
                 session.park_running();
-                app.restart();
+                crate::platform::restart(&app);
             }
             session.park_restart_required(moved, leftovers, false);
             Ok(DataMoveOutcome::RestartRequired)
@@ -715,7 +715,7 @@ pub async fn adopt_data_location(app: AppHandle, path: String) -> Result<()> {
         }
     }
     session.park_running();
-    app.restart();
+    crate::platform::restart(&app);
 }
 
 /// What, if anything, stops a data-root change or a restart right now. The
@@ -735,7 +735,7 @@ pub async fn restart_blocked(app: AppHandle) -> RestartBlock {
 #[specta::specta]
 pub async fn restart_launcher(app: AppHandle) -> Result<()> {
     match state::global().status() {
-        RelocationStatus::RestartRequired { .. } => app.restart(),
+        RelocationStatus::RestartRequired { .. } => crate::platform::restart(&app),
         RelocationStatus::Running { .. } => {
             return Err(Error::DataRelocationInProgress {
                 restart_required: false,
@@ -744,7 +744,7 @@ pub async fn restart_launcher(app: AppHandle) -> Result<()> {
         RelocationStatus::Idle => {}
     }
     refuse_if_blocked(&app)?;
-    app.restart();
+    crate::platform::restart(&app);
 }
 
 /// The blocking half of `set_data_location`: builds the hooks and runs the pipeline.

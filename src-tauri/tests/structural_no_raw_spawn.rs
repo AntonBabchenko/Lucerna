@@ -168,6 +168,29 @@ fn opener_spawns_only_from_allowlisted_files() {
     );
 }
 
+/// Tauri's own restart hands the new run this run's environment, see
+/// `platform::restart`.
+#[test]
+fn the_launcher_restarts_only_through_platform() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let uses: Vec<_> = files
+        .into_iter()
+        .flat_map(|file| {
+            let rel = file.strip_prefix(&src).expect("under src").to_path_buf();
+            fs::read_to_string(&file)
+                .expect("read rust file")
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .filter(|l| l.contains(".restart()") || l.contains("request_restart("))
+                .map(|_| rel.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(uses, [Path::new("platform").join("mod.rs")]);
+}
+
 /// From an AppImage a program inherits the AppImage's library paths and breaks
 /// in ways nobody sees at the spawn site. So each function of `process` that
 /// builds a command calls `clean_env`, unless it exists on Windows only.

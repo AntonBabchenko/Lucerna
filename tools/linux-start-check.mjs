@@ -41,7 +41,7 @@ function standInBrowser() {
   const config = join(home, '.config');
   for (const dir of [apps, config]) mkdirSync(dir, { recursive: true });
   const script = join(home, 'browser.sh');
-  writeFileSync(script, `#!/bin/sh\necho "$1" > "${opened}"\nenv > "${opened}.env"\n`);
+  writeFileSync(script, `#!/bin/sh\necho "$1" > "${opened}"\nenv > "${opened}.tmp"\nmv "${opened}.tmp" "${opened}.env"\n`);
   chmodSync(script, 0o755);
   const entry = [
     '[Desktop Entry]',
@@ -124,7 +124,8 @@ try {
   if (got !== LINK) throw new Error(`the browser got "${got}"`);
   const leaked = readFileSync(`${opened}.env`, 'utf8')
     .split('\n')
-    .filter((line) => /^(LD_LIBRARY_PATH|APPDIR|APPIMAGE|GTK_PATH|GIO_MODULE_DIR)=/.test(line));
+    // By value: whatever still points into the mounted or unpacked AppImage.
+    .filter((line) => /^(APPDIR|APPIMAGE)=|\/\.mount_|appimage_extracted/.test(line));
   if (leaked.length > 0) throw new Error(`the browser inherited ${leaked.join(', ')}`);
   console.log('link opened with a clean environment');
 } catch (e) {

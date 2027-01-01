@@ -189,6 +189,38 @@ pub fn launcher_program() -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 
+/// Start the launcher again and end this run, like Tauri's `restart`, which it
+/// is outside Linux. Call it off the main thread, as Tauri asks too.
+///
+/// On Linux Tauri would hand the new run this run's environment: the new one
+/// would take the NVIDIA switch we set (`webview_env`) for the user's own and
+/// pass it on to the game, and an AppImage would keep the old mount in its
+/// library path. Tauri also believes an `APPIMAGE` of another program.
+pub fn restart(app: &tauri::AppHandle) -> ! {
+    #[cfg(target_os = "linux")]
+    {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        let started = launcher_program().and_then(|program| {
+            // The path of a file a package update has replaced ends in
+            // " (deleted)"; Tauri remembers the original one.
+            if !program.is_file() {
+                return Err(std::io::Error::other(format!("{program:?} is gone")));
+            }
+            crate::process::spawn_relaunch(&program, &args)
+        });
+        match started {
+            Ok(()) => {
+                app.exit(0);
+                loop {
+                    std::thread::sleep(std::time::Duration::MAX);
+                }
+            }
+            Err(e) => crate::diag!("restart: {e}; restarting with the same environment"),
+        }
+    }
+    app.restart()
+}
+
 /// Mark `path` executable. No-op on Windows (the `.exe`/`.dll` extensions
 /// decide there); on Unix sets mode `0o755`. Propagates the IO error if the
 /// metadata read or chmod fails — the caller turns it into a launch error.

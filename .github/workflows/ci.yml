@@ -244,7 +244,7 @@ jobs:
           retention-days: 1
 
   # Starts the AppImage where it was built and on a newer distribution. Files
-  # that exist are not enough: v0.30.0 had all three and did not start.
+  # that exist are not enough: v0.30.0 had all three, and its AppImage did not start.
   linux-start:
     name: linux start (${{ matrix.os }})
     strategy:

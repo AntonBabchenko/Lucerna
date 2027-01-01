@@ -34,6 +34,7 @@ Version needs section '.gnu.version_r' contains 2 entries:
     }
     for (const lib of [
       'libwebkit2gtk-4.1.so.0',
+      'libwayland-egl.so.1',
       'libGLU.so.1',
       'libgtk-3.so.0',
       'libglib-2.0.so.0',

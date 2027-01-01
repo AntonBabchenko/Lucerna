@@ -4,7 +4,13 @@
 
 /// A complete entry that runs `program` with `args`.
 pub(super) fn launcher_entry(name: &str, program: &str, args: &[String], icon: &str) -> String {
-    let command = std::iter::once(program)
+    // GLib looks for the program before it turns "%%" back into "%", finds none
+    // and drops the whole entry. Given `env` it finds that. `env` in turn would
+    // take a path with "=" for a variable.
+    let env = (program.contains('%') && !program.contains('=')).then_some("/usr/bin/env");
+    let command = env
+        .into_iter()
+        .chain(std::iter::once(program))
         .chain(args.iter().map(String::as_str))
         .map(exec_arg)
         .collect::<Vec<_>>()
@@ -93,6 +99,15 @@ mod tests {
             exec_of("/opt/l", &["--world", "100%"]),
             "/opt/l --world 100%%"
         );
+    }
+
+    #[test]
+    fn a_program_whose_path_has_a_percent_sign_goes_through_env() {
+        assert_eq!(
+            exec_of("/home/u/100%/L.AppImage", &["--launch", "x"]),
+            "/usr/bin/env /home/u/100%%/L.AppImage --launch x"
+        );
+        assert_eq!(exec_of("/a=b%/l", &[]), "/a=b%%/l");
     }
 
     #[test]
