@@ -52,7 +52,16 @@ impl Layout {
     pub fn mods(&self) -> PathBuf {
         self.minecraft().join("mods")
     }
-    /// Sinytra Connector's converted Fabric mods. It knows no other place.
+    /// Where loaders keep mods they converted, ready to run.
+    pub fn loader_caches(&self) -> [PathBuf; 3] {
+        [
+            self.minecraft().join(".fabric"),
+            self.connector_cache(),
+            // Connector 2.
+            self.minecraft().join(".cache").join("connector"),
+        ]
+    }
+    /// The Fabric mods Sinytra Connector 1 converted. It knows no other place.
     pub fn connector_cache(&self) -> PathBuf {
         self.mods().join(CONNECTOR_CACHE)
     }

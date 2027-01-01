@@ -423,7 +423,7 @@ mod on_windows {
         let emptied =
             surroundings::empty(&l.natives()).map_err(|p| std::io::Error::other(format!("{p:?}")));
         left(l.natives(), emptied);
-        for loader_cache in [l.minecraft().join(".fabric"), l.connector_cache()] {
+        for loader_cache in l.loader_caches() {
             let removed = std::fs::remove_dir_all(&loader_cache);
             left(loader_cache, removed);
         }
