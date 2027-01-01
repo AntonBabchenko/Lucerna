@@ -103,6 +103,7 @@ mod tests {
             arch: "x64".into(),
             verdict: JavaVerdict::Matches,
             gpu_choice_ignored: true,
+            base64_guard: Default::default(),
         }
     }
 

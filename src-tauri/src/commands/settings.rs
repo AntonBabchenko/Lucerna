@@ -128,10 +128,15 @@ fn sweep_installed_jres_gpu(
                 continue;
             }
         };
-        #[cfg(target_os = "windows")]
-        let exe = dir.join("bin").join("javaw.exe");
-        #[cfg(not(target_os = "windows"))]
-        let exe = dir.join("bin").join("java");
+        // A runtime being downloaded or replaced (`jre::layout`); games start
+        // from the folder that carries the component's name.
+        if dir
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with('.'))
+        {
+            continue;
+        }
+        let exe = crate::jre::layout::java_exe_in(&dir);
         match std::fs::metadata(&exe) {
             Ok(_) => {}
             Err(e) if e.kind() == NotFound => continue,

@@ -96,6 +96,17 @@ pub fn is_any_starting() -> bool {
     registry().is_any_starting()
 }
 
+/// True iff an instance other than `instance_id` runs or starts.
+pub(crate) fn others_play(instance_id: &str) -> bool {
+    registry().is_any_other_active(instance_id)
+}
+
+/// Count `instance_id` as starting while `launch::prepare` works on the files
+/// it starts with. `None` when it already runs or starts.
+pub(crate) fn claim_preparation(instance_id: &str) -> Option<impl Drop> {
+    registry().claim_start(instance_id)
+}
+
 /// `(instance_id, pid, max_heap_mb)` for every running instance.
 pub fn running_snapshot() -> Vec<(String, u32, u32)> {
     registry()
@@ -321,10 +332,16 @@ fn maybe_schedule_start_window_action(
     });
 }
 
+/// A game that was started.
+pub struct Started {
+    pub pid: u32,
+    pub java_notice: Option<crate::java::notice::JavaNotice>,
+}
+
 /// Spawn Minecraft for `instance`. `effective_version_id` is what
 /// `versions::install_version` was called with (e.g. `"1.20.4"` for
 /// vanilla, `"fabric-loader-0.16.5-1.20.4"` for Fabric). Returns the
-/// OS PID. Emits `ProcessSpawned` immediately and `ProcessExited` when
+/// OS PID and what there is to say about a Java the user chose. Emits `ProcessSpawned` immediately and `ProcessExited` when
 /// the child terminates.
 pub async fn start(
     instance: &InstanceFile,
@@ -333,7 +350,7 @@ pub async fn start(
     app: &AppHandle,
     quick_play: Option<&QuickPlay>,
     options: &crate::launch::LaunchOptions,
-) -> Result<u32> {
+) -> Result<Started> {
     // Reserve THIS instance's id across the whole spawn. `claim_start` returns
     // None if the id is already running OR already starting — closing the TOCTOU
     // window where two rapid `start()` calls could both spawn a Minecraft for
@@ -374,6 +391,10 @@ pub async fn start(
     // (`forge::installer::processors`), which rewrites shared libraries in place:
     // it marks itself, then checks for running and starting games.
     if crate::forge::installer::processors::rebuild_in_progress() {
+        return Err(Error::InstanceBusy);
+    }
+    // And against a repair, which marks itself and then checks for games.
+    if crate::verify::repair_in_progress() {
         return Err(Error::InstanceBusy);
     }
     // Fresh run: clear any stale stop request for THIS instance.
@@ -474,7 +495,11 @@ pub async fn start(
         required,
     );
     let managed_java = java_executable_path(component, app)?;
-    if java_source == crate::java::JavaSource::Managed {
+    // From here until the game has exited nothing may replace the runtime it
+    // runs on; the exit watcher drops this.
+    let java_in_use =
+        (java_source == crate::java::JavaSource::Managed).then(|| crate::jre::lease(component));
+    if java_in_use.is_some() {
         let marker = crate::jre::marker_path(component, app)?;
         match crate::java::jre_presence(&marker, &managed_java) {
             crate::java::Presence::Present => {}
@@ -495,6 +520,13 @@ pub async fn start(
         |exe, required| async move { crate::java::check(&exe, required).await },
     )
     .await?;
+    let java_notice = match java_source {
+        crate::java::JavaSource::Custom { .. } => {
+            crate::java::notice::for_custom(&java.exe, java.version.as_deref(), &java.guard)
+        }
+        // Said by the preparation, which knows why it was not updated.
+        crate::java::JavaSource::Managed => None,
+    };
     let java_path = java.exe;
 
     let os = current_os();
@@ -540,10 +572,15 @@ pub async fn start(
     // the clamp (Xms never exceeds Xmx, or the JVM refuses to start) is unit
     // tested. Both go BEFORE the manifest's JVM args so a manifest flag can
     // still override.
-    let mut user_jvm: Vec<String> = crate::launch::args::heap_args(instance.min_heap_mb, heap_mb);
-    user_jvm.extend(crate::launch::args::sanitize_jvm_args(
+    let user_jvm = crate::launch::args::leading_jvm_args(
+        &java.guard,
+        instance.min_heap_mb,
+        heap_mb,
         &instance.extra_jvm_args,
-    ));
+    );
+    if java.guard.flag {
+        crate::diag!("java: starting with the Base64 intrinsics off (CVE-2026-114938)");
+    }
 
     // GPU preference: best-effort, never blocks launch. "Automatic" touches
     // nothing. An app.json that cannot be read applies nothing and SAYS so —
@@ -711,6 +748,7 @@ pub async fn start(
             .ok()
             .and_then(|st| st.code())
             .unwrap_or(-1);
+        drop(java_in_use);
         // Settings sync after exit (spec §B3): before `remove_if_pid`, so the
         // instance still counts as running and nothing else can touch it, and
         // only while the registry still holds THIS pid (`kill_all_running`
@@ -817,7 +855,7 @@ pub async fn start(
         }
     });
 
-    Ok(pid)
+    Ok(Started { pid, java_notice })
 }
 
 /// Kill the running MC process for `instance_id` if any. Idempotent: returns

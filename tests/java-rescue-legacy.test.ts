@@ -109,6 +109,7 @@ describe('JavaRescuePanel — Java 8', () => {
         arch: 'x64',
         verdict: { kind: 'newer', found: 21, required: 8 },
         gpu_choice_ignored: false,
+        base64_guard: { flag: false, may_be_exposed: false },
       },
     } as never);
     setup(noRuntime(8), [unknown]);

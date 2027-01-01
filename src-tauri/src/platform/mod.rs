@@ -412,6 +412,129 @@ pub fn process_image_probe(pid: u32, needle: &str) -> ImageMatch {
     }
 }
 
+/// Whether a process runs from one of Lucerna's Java runtimes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeUse {
+    /// None was found. On Windows a rename of the folder is still the last
+    /// word: the system refuses it while a process runs from there.
+    Free,
+    /// One does, or it could not be ruled out.
+    InUse,
+}
+
+/// Does any process run from `root`? `exes` are the executables it could be
+/// running. Sees every process of this user, so also a game that outlived the
+/// launcher that started it. Blocking.
+pub fn runtime_in_use(root: &Path, exes: &[std::path::PathBuf]) -> RuntimeUse {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = root;
+        // Windows maps a running executable and refuses to open it for
+        // writing (ERROR_SHARING_VIOLATION). Nothing is written.
+        let running = exes.iter().any(|exe| {
+            matches!(
+                std::fs::OpenOptions::new().write(true).open(exe),
+                Err(e) if e.raw_os_error() == Some(32)
+            )
+        });
+        if running {
+            RuntimeUse::InUse
+        } else {
+            RuntimeUse::Free
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = exes;
+        // Process images are reported by their real path; a data folder behind
+        // a link would otherwise never match.
+        let root = match std::fs::canonicalize(root) {
+            Ok(root) => root,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RuntimeUse::Free,
+            Err(e) => {
+                crate::diag!("platform: cannot resolve {}: {e}", root.display());
+                return RuntimeUse::InUse;
+            }
+        };
+        match own_process_images() {
+            Ok(images) if images.iter().any(|i| i.starts_with(&root)) => RuntimeUse::InUse,
+            Ok(_) => RuntimeUse::Free,
+            Err(e) => {
+                crate::diag!("platform: cannot list the running programs: {e}");
+                RuntimeUse::InUse
+            }
+        }
+    }
+}
+
+/// The executables of this user's processes. An error when one of them could
+/// not be read. Processes that ended meanwhile, and other users', are left out.
+#[cfg(target_os = "linux")]
+fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
+    use std::os::unix::fs::MetadataExt;
+    let me = std::fs::metadata("/proc/self")?.uid();
+    let mut images = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if !name
+            .to_str()
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
+        match std::fs::read_link(entry.path().join("exe")) {
+            Ok(path) => images.push(path),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                if std::fs::metadata(entry.path()).is_ok_and(|m| m.uid() == me) {
+                    return Err(e);
+                }
+            }
+            // Ended meanwhile, or a zombie: it has no image any more.
+            Err(_) => continue,
+        }
+    }
+    Ok(images)
+}
+
+#[cfg(target_os = "macos")]
+fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
+    use std::os::unix::ffi::OsStrExt;
+    const PATH_MAX: usize = 4096;
+    // SAFETY: a null buffer of size 0 asks for the count only.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Room for processes that start between the two calls.
+    let mut pids = vec![0 as libc::pid_t; count as usize + 64];
+    let bytes = (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int;
+    // SAFETY: `pids` is a writable buffer of exactly `bytes` bytes.
+    let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    if filled <= 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut images = Vec::new();
+    for pid in pids.into_iter().take(filled as usize).filter(|p| *p > 0) {
+        let mut buf = [0u8; PATH_MAX];
+        // SAFETY: `buf` is writable for the length passed with it.
+        let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), PATH_MAX as u32) };
+        // A process that ended, or the system's own, has no path to give.
+        if len > 0 {
+            images.push(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(
+                &buf[..len as usize],
+            )));
+        }
+    }
+    Ok(images)
+}
+
+/// No source of process images here: nothing can be ruled out.
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 #[cfg(target_os = "windows")]
 enum ImageQuery {
     Path(String),

@@ -2,8 +2,9 @@
 //!
 //! The JVM prints `Property settings:` followed by `    key = value` lines on
 //! stderr, then its version banner. Multi-valued properties continue on
-//! further-indented lines without ` = `; those are skipped. Only three keys
-//! matter here: `java.version`, `os.arch`, and (optionally) `java.vendor`.
+//! further-indented lines without ` = `; those are skipped. Four keys matter
+//! here: `java.version`, `os.arch`, and (optionally) `java.vendor` and
+//! `java.vm.name`.
 
 /// A JVM's architecture, normalised across the spellings JVMs use.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +63,12 @@ pub fn parse_major(version: &str) -> Option<u32> {
     .filter(|m| *m > 0)
 }
 
+/// Whether a `java.vm.name` is HotSpot's: `OpenJDK 64-Bit Server VM`,
+/// `Java HotSpot(TM) 64-Bit Server VM`. OpenJ9 calls itself `Eclipse OpenJ9 VM`.
+fn is_hotspot(vm_name: &str) -> bool {
+    vm_name.contains("HotSpot") || vm_name.contains("OpenJDK")
+}
+
 /// What a probe learned.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JavaInfo {
@@ -69,6 +76,9 @@ pub struct JavaInfo {
     pub major: u32,
     pub vendor: Option<String>,
     pub arch: Arch,
+    /// Its virtual machine says it is HotSpot. `false` also when it does not
+    /// say: HotSpot's own options must not reach another machine.
+    pub hotspot: bool,
 }
 
 /// Parse a probe's combined output. `Err` names what was missing, for the
@@ -77,6 +87,7 @@ pub fn parse_probe_output(text: &str) -> Result<JavaInfo, String> {
     let mut version = None;
     let mut arch = None;
     let mut vendor = None;
+    let mut vm_name = None;
     for line in text.lines() {
         let Some((key, value)) = line.trim().split_once(" = ") else {
             continue;
@@ -85,6 +96,7 @@ pub fn parse_probe_output(text: &str) -> Result<JavaInfo, String> {
             "java.version" => version = Some(value.trim().to_string()),
             "os.arch" => arch = Some(value.trim().to_string()),
             "java.vendor" => vendor = Some(value.trim().to_string()),
+            "java.vm.name" => vm_name = Some(value.trim()),
             _ => {}
         }
     }
@@ -97,6 +109,7 @@ pub fn parse_probe_output(text: &str) -> Result<JavaInfo, String> {
         major,
         vendor: vendor.filter(|v| !v.is_empty()),
         arch: Arch::parse(&arch),
+        hotspot: vm_name.is_some_and(is_hotspot),
     })
 }
 
@@ -132,6 +145,22 @@ mod tests {
         let i = parse_probe_output(JAVA21).unwrap();
         assert_eq!(i.major, 21);
         assert_eq!(i.arch, Arch::Aarch64);
+    }
+
+    #[test]
+    fn hotspot_is_told_from_other_virtual_machines() {
+        let with = |name: &str| {
+            parse_probe_output(&format!("{JAVA21}    java.vm.name = {name}\n"))
+                .unwrap()
+                .hotspot
+        };
+        assert!(with("OpenJDK 64-Bit Server VM"));
+        assert!(with("Java HotSpot(TM) 64-Bit Server VM"));
+        assert!(!with("Eclipse OpenJ9 VM"));
+        assert!(
+            !parse_probe_output(JAVA21).unwrap().hotspot,
+            "a machine that does not say is not assumed to be HotSpot"
+        );
     }
 
     #[test]

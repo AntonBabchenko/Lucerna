@@ -10,6 +10,8 @@
 
 pub mod detect;
 pub mod install_phase;
+pub mod java4shell;
+pub mod notice;
 pub mod path;
 pub mod probe;
 pub mod verdict;
@@ -177,7 +179,13 @@ pub async fn check(exe: &Path, required: Option<u32>) -> Result<JavaReport, Java
         Some(f) => f,
         None => verdict::Facts::Probed(crate::process::probe_java(&path::console_exe(exe)).await),
     };
-    verdict::judge_custom(exe, facts, required, &probe::host_arch())
+    verdict::judge_custom(
+        exe,
+        facts,
+        required,
+        &probe::host_arch(),
+        java4shell::cpu_has_vbmi(),
+    )
 }
 
 fn origin_words(origin: JavaOrigin) -> String {
@@ -188,45 +196,80 @@ fn origin_words(origin: JavaOrigin) -> String {
     }
 }
 
-/// The executable a launch spawns, and which Java major it is.
+/// The executable a launch spawns, and which Java it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LaunchJava {
     pub exe: PathBuf,
+    /// As it names itself; `None` when Lucerna's runtime carries neither a
+    /// `release` file nor an install marker that says.
+    pub version: Option<String>,
+    /// What CVE-2026-114938 asks of it ([`java4shell`]).
+    pub guard: java4shell::Guard,
     /// Measured, never taken from what the version asks for. Lucerna's
-    /// runtime: its `release` file ([`release_major`]). A chosen Java: its
+    /// runtime: its `release` file ([`release_version`]). A chosen Java: its
     /// probe. `None` when that could not be told; a caller must then assume
     /// the least it can (Java 8, `launch::argfile::route_for`).
     pub major: Option<u32>,
 }
 
-/// The major of the Java whose executable is `exe` (`<home>/bin/java[w]`),
+/// The version of the Java whose executable is `exe` (`<home>/bin/java[w]`),
 /// from the `release` file every JDK and JRE carries at its home
 /// (`JAVA_VERSION="1.8.0_51"`, `"17.0.15"`); Mojang's runtimes do too. `None`,
 /// logged, when the file is missing, unreadable or names no version.
-pub fn release_major(exe: &Path) -> Option<u32> {
+fn release_version(exe: &Path) -> Option<String> {
     let home = exe.parent()?.parent()?;
     let release = home.join("release");
     let text = match std::fs::read_to_string(&release) {
         Ok(text) => text,
         Err(e) => {
             crate::diag!(
-                "java: cannot read {} ({e}); its major is unknown",
+                "java: cannot read {} ({e}); its version is unknown",
                 release.display()
             );
             return None;
         }
     };
-    let major = parse_release_major(&text);
-    if major.is_none() {
+    let version = parse_release_version(&text);
+    if version.is_none() {
         crate::diag!("java: {} names no Java version", release.display());
     }
-    major
+    version
 }
 
-fn parse_release_major(text: &str) -> Option<u32> {
+fn parse_release_version(text: &str) -> Option<String> {
     text.lines()
         .find_map(|line| line.trim().strip_prefix("JAVA_VERSION="))
-        .and_then(probe::parse_major)
+        .map(|v| v.trim().trim_matches('"').to_string())
+        .filter(|v| probe::parse_major(v).is_some())
+}
+
+/// What is known about Lucerna's own runtime at `exe`. The version falls back
+/// to Mojang's name for the build in the install marker; the major does not
+/// (`8u51` is a name, and the argument-file decision needs a measurement).
+pub(crate) fn managed_java(exe: PathBuf) -> LaunchJava {
+    let release = release_version(&exe);
+    let major = release.as_deref().and_then(probe::parse_major);
+    let version = release.or_else(|| {
+        let marker = exe.parent()?.parent()?.join(".installed");
+        // Absent or unreadable: the version stays unknown, which the log of
+        // `release_version` already says.
+        let text = std::fs::read_to_string(marker).ok()?;
+        crate::jre::install::Marker::parse(&text).map(|m| m.version)
+    });
+    let guard = java4shell::judge(
+        version.as_deref(),
+        major,
+        &probe::host_arch(),
+        // Mojang ships HotSpot only.
+        true,
+        java4shell::cpu_has_vbmi(),
+    );
+    LaunchJava {
+        exe,
+        version,
+        guard,
+        major,
+    }
 }
 
 /// The executable a launch spawns.
@@ -250,16 +293,13 @@ where
     let need = required.map_or_else(|| "unknown".to_string(), |r| format!("Java {r}"));
     let (stored, origin) = match source {
         JavaSource::Managed => {
-            let major = release_major(&managed);
+            let java = managed_java(managed);
             crate::diag!(
                 "java: Lucerna's runtime {} (Java {}; this version needs {need})",
-                managed.display(),
-                major.map_or_else(|| "unknown".to_string(), |m| m.to_string())
+                java.exe.display(),
+                java.version.as_deref().unwrap_or("unknown")
             );
-            return Ok(LaunchJava {
-                exe: managed,
-                major,
-            });
+            return Ok(java);
         }
         JavaSource::Custom { path, origin } => (path, *origin),
     };
@@ -287,6 +327,8 @@ where
     );
     Ok(LaunchJava {
         exe,
+        version: Some(report.version),
+        guard: report.base64_guard,
         major: Some(report.major),
     })
 }
@@ -525,14 +567,27 @@ mod tests {
         )
         .await
         .unwrap();
+        assert_eq!(r.exe, managed);
         assert_eq!(
-            r,
-            LaunchJava {
-                exe: managed,
-                major: Some(17)
-            },
+            r.major,
+            Some(17),
             "the managed runtime is the major its release file names"
         );
+        assert_eq!(r.version.as_deref(), Some("17.0.15"));
+        assert_eq!(r.guard.flag, cfg!(target_arch = "x86_64"));
+    }
+
+    #[test]
+    fn a_runtime_without_a_release_file_is_judged_by_its_install_marker() {
+        let (home, exe) = runtime_with_release(None);
+        std::fs::write(home.path().join(".installed"), "21.0.7\nabc").unwrap();
+        let j = managed_java(exe.clone());
+        assert_eq!(j.version.as_deref(), Some("21.0.7"));
+        assert_eq!(j.guard.flag, cfg!(target_arch = "x86_64"));
+        assert_eq!(j.major, None, "a build name is not a measured major");
+
+        std::fs::write(home.path().join(".installed"), "8u51-cacert461b\nabc").unwrap();
+        assert!(!managed_java(exe).guard.flag, "Java 8 refuses the option");
     }
 
     #[tokio::test]
@@ -547,17 +602,18 @@ mod tests {
     }
 
     #[test]
-    fn release_files_name_their_major_across_both_schemes() {
+    fn release_files_name_their_version_across_both_schemes() {
+        let parsed = |text: &str| parse_release_version(text);
         assert_eq!(
-            parse_release_major("JAVA_VERSION=\"1.8.0_51\"\nOS_NAME=\"Windows\""),
-            Some(8)
+            parsed("JAVA_VERSION=\"1.8.0_51\"\nOS_NAME=\"Windows\"").as_deref(),
+            Some("1.8.0_51")
         );
         assert_eq!(
-            parse_release_major("IMPLEMENTOR=\"X\"\nJAVA_VERSION=\"25.0.1\"\n"),
-            Some(25)
+            parsed("IMPLEMENTOR=\"X\"\nJAVA_VERSION=\"25.0.1\"\n").as_deref(),
+            Some("25.0.1")
         );
-        assert_eq!(parse_release_major("OS_NAME=\"Windows\"\n"), None);
-        assert_eq!(parse_release_major("JAVA_VERSION=\"\"\n"), None);
+        assert_eq!(parsed("OS_NAME=\"Windows\"\n"), None);
+        assert_eq!(parsed("JAVA_VERSION=\"\"\n"), None);
     }
 
     #[tokio::test]
@@ -580,6 +636,10 @@ mod tests {
                         required: 17,
                     },
                     gpu_choice_ignored: false,
+                    base64_guard: java4shell::Guard {
+                        flag: true,
+                        may_be_exposed: true,
+                    },
                 })
             },
         )
@@ -589,6 +649,11 @@ mod tests {
             r,
             LaunchJava {
                 exe,
+                version: Some("21.0.4".into()),
+                guard: java4shell::Guard {
+                    flag: true,
+                    may_be_exposed: true
+                },
                 major: Some(21)
             },
             "a chosen Java is the major its probe found, not the one required"

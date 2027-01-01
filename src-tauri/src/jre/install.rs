@@ -1,22 +1,40 @@
-//! `ensure_jre(component)` + `java_executable_path(component)`.
+//! `ensure_jre`: the runtime a Minecraft version names, installed and current.
 //!
 //! `.installed` marker shape: two lines,
 //! `<component-version>\n<sha1-of-component-manifest>`. Both must match
-//! the live top-level manifest for `ensure_jre` to short-circuit.
+//! the live top-level manifest for a runtime to count as current.
+//!
+//! A working runtime is never given up for a better one. The next build is
+//! downloaded beside it and takes its place in one step (`replace`), only while
+//! nothing runs from it (`slots`, `platform::runtime_in_use`); when Mojang does
+//! not answer, a download fails or the folder is in use, the installed one
+//! stays and the caller is told ([`KeptJava`]).
 
 use crate::error::{Error, Result};
+use crate::jre::layout::{installed_in, java_exe_in, marker_in, runnable_exes_in, staging_dir};
 use crate::jre::manifest::{
     fetch_component_manifest, fetch_top_level, mojang_platform_key, pick_component,
-    ComponentManifest, FileEntry,
+    ComponentManifest, ComponentRef, FileEntry, TopLevelManifest,
 };
+use crate::jre::replace::{self, SwapError};
+use crate::jre::slots;
 use crate::network::download_with_sha;
 use crate::paths::jres_dir;
+use crate::platform::RuntimeUse;
 use futures_util::stream::{self, StreamExt, TryStreamExt};
+use serde::Serialize;
+use specta::Type;
+use std::future::Future;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 const CONCURRENCY: usize = 8;
+
+/// How long a caller that already has a working runtime waits for Mojang to
+/// say whether there is a newer one.
+pub(crate) const CHECK_BUDGET: Duration = Duration::from_secs(5);
 
 /// Default component name when MC version JSON has no `javaVersion`
 /// field. Mojang ships this for legacy MC.
@@ -29,12 +47,7 @@ pub const DEFAULT_LEGACY_COMPONENT: &str = "jre-legacy";
 /// surfaced as a spawn error, not a path error.
 pub fn java_executable_path(component: &str, app: &tauri::AppHandle) -> Result<PathBuf> {
     let dir = jres_dir(app).map_err(|e| Error::io("<jres_dir>", e))?;
-    let bin = dir.join(component).join("bin");
-    #[cfg(target_os = "windows")]
-    let exe = bin.join("javaw.exe");
-    #[cfg(not(target_os = "windows"))]
-    let exe = bin.join("java");
-    Ok(exe)
+    Ok(java_exe_in(&dir.join(component)))
 }
 
 // ---------------------------------------------------------------- marker
@@ -69,90 +82,261 @@ impl Marker {
 
 pub(crate) fn marker_path(component: &str, app: &tauri::AppHandle) -> Result<PathBuf> {
     let dir = jres_dir(app).map_err(|e| Error::io("<jres_dir>", e))?;
-    Ok(dir.join(component).join(".installed"))
+    Ok(marker_in(&dir.join(component)))
 }
 
 // ---------------------------------------------------------------- ensure
 
-/// Drive the JRE phase for `component` on the current platform.
-/// Idempotent: a fully-installed JRE skips network for file bodies,
-/// emits a single completion event, and returns in well under a second
-/// (one top-level manifest fetch through the cache, one marker read).
+/// Why an installed runtime was left as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum KeptReason {
+    /// Mojang did not say which build is current.
+    CheckFailed { cause: Error },
+    /// The newer build could not be downloaded or put in place.
+    UpdateFailed { cause: Error },
+    /// A game, a server or an installer runs from it.
+    InUse,
+}
+
+/// A working runtime that could not be brought up to date.
+#[derive(Debug, Clone, PartialEq, Serialize, Type)]
+pub struct KeptJava {
+    pub component: String,
+    /// The build that stays, as Mojang names it (`21.0.7`).
+    pub installed: String,
+    /// The build it should have become; `None` when that is not known.
+    pub available: Option<String>,
+    pub reason: KeptReason,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum JreOutcome {
+    /// Nothing to do.
+    Current,
+    /// A build was downloaded and put in place.
+    Installed,
+    /// The installed build stays.
+    Kept(KeptJava),
+}
+
+/// Have `component` installed and current on this platform.
+///
+/// Errors only when there is no working runtime to fall back on. Emits progress
+/// only while it downloads.
 pub async fn ensure_jre(
     component: &str,
     app: &tauri::AppHandle,
     on_progress: impl Fn(u32, u32, u64) + Send + Sync + 'static,
-) -> Result<()> {
-    let os = current_os();
-    let arch = current_arch();
-    let platform_key = mojang_platform_key(os, arch)?;
+) -> Result<JreOutcome> {
+    ensure_jre_with(component, app, fetch_top_level(), on_progress).await
+}
 
-    let top = fetch_top_level().await?;
-    let comp_ref = pick_component(&top, platform_key, component)?;
-
+/// [`ensure_jre`] for a caller that already asked Mojang for the build list
+/// (or already knows it cannot be had).
+pub(crate) async fn ensure_jre_with(
+    component: &str,
+    app: &tauri::AppHandle,
+    latest: impl Future<Output = Result<TopLevelManifest>>,
+    on_progress: impl Fn(u32, u32, u64) + Send + Sync + 'static,
+) -> Result<JreOutcome> {
     let jres = jres_dir(app).map_err(|e| Error::io("<jres_dir>", e))?;
-    let comp_root = jres.join(component);
-    let marker_p = comp_root.join(".installed");
-
-    // Marker fast-path: if it matches, no file work.
-    if let Ok(raw) = tokio::fs::read_to_string(&marker_p).await {
-        if let Some(m) = Marker::parse(&raw) {
-            if m.version == comp_ref.version.name && m.manifest_sha1 == comp_ref.manifest.sha1 {
-                // Already installed at the right version; emit a
-                // one-shot "done" event so the UI moves on.
-                on_progress(1, 1, 0);
-                return Ok(());
-            }
-        }
-    }
-
-    // Marker mismatch (or absent / malformed) → wipe the component dir
-    // and re-install. `remove_dir_all` is no-op-friendly when the dir
-    // doesn't exist.
-    let _ = tokio::fs::remove_dir_all(&comp_root).await;
-
-    let manifest = fetch_component_manifest(&comp_ref).await?;
-    download_files(&manifest, &comp_root, app, on_progress).await?;
-
-    // Marker last — only after every file landed.
-    let marker = Marker {
-        version: comp_ref.version.name.clone(),
-        manifest_sha1: comp_ref.manifest.sha1.clone(),
+    let platform_key = mojang_platform_key(current_os(), current_arch())?;
+    let request = Request {
+        jres: &jres,
+        component,
+        platform_key,
+        budget: CHECK_BUDGET,
     };
-    if let Some(parent) = marker_p.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|e| Error::io(parent.display().to_string(), e))?;
+    let fetch = {
+        let app = app.clone();
+        move |url: String, dest: PathBuf, sha1: String| {
+            let app = app.clone();
+            async move { download_with_sha(&app, &url, &dest, &sha1, "jre").await }
+        }
+    };
+    let outcome = ensure_in(request, latest, fetch, on_progress).await?;
+    match &outcome {
+        JreOutcome::Current => {}
+        JreOutcome::Installed => stamp_gpu_preference(component, app),
+        JreOutcome::Kept(kept) => crate::diag!(
+            "jre: {component} stays at {} (current: {}): {:?}",
+            kept.installed,
+            kept.available.as_deref().unwrap_or("unknown"),
+            kept.reason
+        ),
     }
-    tokio::fs::write(&marker_p, marker.serialize())
-        .await
-        .map_err(|e| Error::io(marker_p.display().to_string(), e))?;
+    Ok(outcome)
+}
 
-    // Stamp the just-installed runtime with the user's GPU preference and
-    // notify once. Only when non-Auto (Auto = nothing changed) — and only
-    // when the stamp actually landed: `GpuPrefApplied` is the UI's evidence
-    // that the preference was applied to the new runtime, so a failed
-    // registry sync (or an unresolvable java path) must log and stay silent
-    // instead of announcing an application that never happened. Mirrors the
-    // launch path's handling at `launch/spawn.rs:421-423`.
+struct Request<'a> {
+    jres: &'a Path,
+    component: &'a str,
+    platform_key: &'a str,
+    budget: Duration,
+}
+
+/// The whole of `ensure_jre` below the `AppHandle`. `fetch` downloads one file
+/// (url, destination, sha1). It is a parameter so that the tests do not link
+/// the code that reports to the window: a Windows test binary that holds it
+/// does not start (docs/TESTING.md).
+async fn ensure_in<F>(
+    request: Request<'_>,
+    latest: impl Future<Output = Result<TopLevelManifest>>,
+    fetch: impl Fn(String, PathBuf, String) -> F,
+    on_progress: impl Fn(u32, u32, u64) + Send + Sync + 'static,
+) -> Result<JreOutcome>
+where
+    F: Future<Output = Result<()>>,
+{
+    let Request {
+        jres,
+        component,
+        platform_key,
+        budget,
+    } = request;
+    let lock = slots::update_lock(component);
+    let _updating = lock.lock().await;
+
     {
-        use tauri_specta::Event;
-        let pref = crate::paths::app_file(app)
-            .ok()
-            .and_then(|p| crate::instances::store::read_app_json(&p).ok())
-            .map(|f| f.general.gpu_preference)
-            .unwrap_or_default();
-        if pref != crate::instances::schema::GpuPreference::Auto {
-            let synced = match (
-                java_executable_path(component, app),
-                crate::gpu_pref::record_path(app),
-            ) {
-                (Ok(exe), Ok(record)) => match crate::gpu_pref::apply(
-                    &crate::platform::gpu::OsRegistry,
-                    &record,
-                    &exe,
-                    pref,
-                ) {
+        let (jres, component) = (jres.to_path_buf(), component.to_string());
+        blocking(move || {
+            // Leased: something started from the live folder, so it is whole.
+            slots::swap_if_idle(&component, || replace::recover(&jres, &component))
+                .unwrap_or(Ok(()))
+        })
+        .await??;
+    }
+
+    let live = jres.join(component);
+    let installed = installed_in(&live)?;
+    let kept = |installed: &Marker, available: Option<&ComponentRef>, reason| {
+        Ok(JreOutcome::Kept(KeptJava {
+            component: component.to_string(),
+            installed: installed.version.clone(),
+            available: available.map(|r| r.version.name.clone()),
+            reason,
+        }))
+    };
+
+    let found = match &installed {
+        None => latest.await,
+        Some(_) => match tokio::time::timeout(budget, latest).await {
+            Ok(answer) => answer,
+            Err(_) => Err(crate::network::failure::timed_out(
+                crate::jre::manifest::TOP_LEVEL_URL,
+            )),
+        },
+    }
+    .and_then(|top| pick_component(&top, platform_key, component));
+    let current = match (found, &installed) {
+        (Ok(current), _) => current,
+        (Err(cause), Some(here)) => return kept(here, None, KeptReason::CheckFailed { cause }),
+        (Err(cause), None) => return Err(cause),
+    };
+
+    if installed.as_ref().is_some_and(|m| {
+        m.version == current.version.name && m.manifest_sha1 == current.manifest.sha1
+    }) {
+        return Ok(JreOutcome::Current);
+    }
+
+    let failed = |cause: Error| match &installed {
+        Some(here) => kept(here, Some(&current), KeptReason::UpdateFailed { cause }),
+        None => Err(cause),
+    };
+    let in_use = || match &installed {
+        Some(here) => kept(here, Some(&current), KeptReason::InUse),
+        // Something runs from a folder that is not a whole runtime.
+        None => Err(Error::InstanceBusy),
+    };
+
+    let manifest = match fetch_component_manifest(&current).await {
+        Ok(manifest) => manifest,
+        Err(cause) => return failed(cause),
+    };
+    // Asked before the download, which would otherwise be for nothing.
+    if slots::is_leased(component) || used_by_a_process(&live).await? {
+        return in_use();
+    }
+
+    let staging = staging_dir(jres, component, &current.manifest.sha1);
+    replace::sweep_staging(jres, component, Some(&staging));
+    let marker = Marker {
+        version: current.version.name.clone(),
+        manifest_sha1: current.manifest.sha1.clone(),
+    };
+    let staged = async {
+        download_files(&manifest, &staging, &live, fetch, on_progress).await?;
+        // Marker last: only after every file landed.
+        let path = marker_in(&staging);
+        tokio::fs::write(&path, marker.serialize())
+            .await
+            .map_err(|e| Error::io(path.display().to_string(), e))
+    }
+    .await;
+    if let Err(cause) = staged {
+        return failed(cause);
+    }
+
+    // On a blocking thread of its own: dropping this future (a skipped
+    // preparation) cannot stop it between the two renames.
+    let swapped = {
+        let (jres, component) = (jres.to_path_buf(), component.to_string());
+        blocking(move || {
+            slots::swap_if_idle(&component, || {
+                match crate::platform::runtime_in_use(&live, &runnable_exes_in(&live)) {
+                    RuntimeUse::Free => replace::swap(&jres, &component, &staging),
+                    RuntimeUse::InUse => Err(SwapError::Busy),
+                }
+            })
+            .unwrap_or(Err(SwapError::Busy))
+        })
+        .await?
+    };
+    match swapped {
+        Ok(()) => Ok(JreOutcome::Installed),
+        Err(SwapError::Busy) => in_use(),
+        Err(SwapError::Failed(cause)) => failed(cause),
+    }
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| Error::io("<jre>", format!("join: {e}")))
+}
+
+async fn used_by_a_process(live: &Path) -> Result<bool> {
+    let live = live.to_path_buf();
+    blocking(move || {
+        crate::platform::runtime_in_use(&live, &runnable_exes_in(&live)) == RuntimeUse::InUse
+    })
+    .await
+}
+
+/// Stamp the just-installed runtime with the user's GPU preference and
+/// notify once. Only when non-Auto (Auto = nothing changed) — and only
+/// when the stamp actually landed: `GpuPrefApplied` is the UI's evidence
+/// that the preference was applied to the new runtime, so a failed
+/// registry sync (or an unresolvable java path) must log and stay silent
+/// instead of announcing an application that never happened. Mirrors the
+/// launch path's handling in `launch/spawn.rs`.
+fn stamp_gpu_preference(component: &str, app: &tauri::AppHandle) {
+    use tauri_specta::Event;
+    let pref = crate::paths::app_file(app)
+        .ok()
+        .and_then(|p| crate::instances::store::read_app_json(&p).ok())
+        .map(|f| f.general.gpu_preference)
+        .unwrap_or_default();
+    if pref != crate::instances::schema::GpuPreference::Auto {
+        let synced = match (
+            java_executable_path(component, app),
+            crate::gpu_pref::record_path(app),
+        ) {
+            (Ok(exe), Ok(record)) => {
+                match crate::gpu_pref::apply(&crate::platform::gpu::OsRegistry, &record, &exe, pref)
+                {
                     Ok(crate::gpu_pref::Applied::Written)
                     | Ok(crate::gpu_pref::Applied::AlreadyOurs) => true,
                     Ok(crate::gpu_pref::Applied::Refused(why)) => {
@@ -163,38 +347,34 @@ pub async fn ensure_jre(
                         crate::diag!("gpu: apply failed for {}: {e}", exe.display());
                         false
                     }
-                },
-                (Err(e), _) => {
-                    crate::diag!("gpu: no java path to stamp for {component}: {e}");
-                    false
                 }
-                (_, Err(e)) => {
-                    crate::diag!("gpu: cannot resolve the record path: {e}");
-                    false
-                }
-            };
-            if synced {
-                let gpu_name = match crate::platform::gpu::capability() {
-                    crate::platform::gpu::GpuCapability::Available { high, low, .. } => {
-                        match pref {
-                            crate::instances::schema::GpuPreference::HighPerformance => high,
-                            crate::instances::schema::GpuPreference::PowerSaving => low,
-                            crate::instances::schema::GpuPreference::Auto => None,
-                        }
-                    }
-                    _ => None,
-                };
-                // Best-effort notification: a dropped event costs a toast, not state.
-                let _ = crate::commands::GpuPrefApplied {
-                    preference: pref,
-                    gpu_name,
-                }
-                .emit(app);
             }
+            (Err(e), _) => {
+                crate::diag!("gpu: no java path to stamp for {component}: {e}");
+                false
+            }
+            (_, Err(e)) => {
+                crate::diag!("gpu: cannot resolve the record path: {e}");
+                false
+            }
+        };
+        if synced {
+            let gpu_name = match crate::platform::gpu::capability() {
+                crate::platform::gpu::GpuCapability::Available { high, low, .. } => match pref {
+                    crate::instances::schema::GpuPreference::HighPerformance => high,
+                    crate::instances::schema::GpuPreference::PowerSaving => low,
+                    crate::instances::schema::GpuPreference::Auto => None,
+                },
+                _ => None,
+            };
+            // Best-effort notification: a dropped event costs a toast, not state.
+            let _ = crate::commands::GpuPrefApplied {
+                preference: pref,
+                gpu_name,
+            }
+            .emit(app);
         }
     }
-
-    Ok(())
 }
 
 /// Reject a manifest-declared entry key (the relative dest path) that would
@@ -250,12 +430,19 @@ fn link_target_within_root(comp_root: &Path, link_rel: &str, target: &str) -> bo
     resolved.len() >= root.len() && resolved[..root.len()] == root[..]
 }
 
-async fn download_files(
+/// Fill `comp_root` with the files of `manifest`. A file `comp_root` already
+/// has (an earlier, cancelled download) is kept, one `reuse` has (the build
+/// being replaced) is copied, both by their sha1; the rest is downloaded.
+async fn download_files<F>(
     manifest: &ComponentManifest,
     comp_root: &std::path::Path,
-    app: &tauri::AppHandle,
+    reuse: &std::path::Path,
+    fetch: impl Fn(String, PathBuf, String) -> F,
     on_progress: impl Fn(u32, u32, u64) + Send + Sync + 'static,
-) -> Result<()> {
+) -> Result<()>
+where
+    F: Future<Output = Result<()>>,
+{
     // First pass: count files + make all directories. Sequential.
     // Collect file entries by value to drop the &manifest borrow before
     // we move on_progress (an FnOnce-friendly value) into the stream.
@@ -320,26 +507,28 @@ async fn download_files(
     let done = Arc::new(AtomicU32::new(0));
     let bytes = Arc::new(AtomicU64::new(0));
 
-    let app = app.clone();
+    let fetch = &fetch;
     let comp_root_owned = comp_root.to_path_buf();
+    let reuse_owned = reuse.to_path_buf();
     // Honour the per-file `executable` flag from the Mojang JRE manifest.
     // On Windows `set_executable` is a no-op (extensions decide); on Unix it
     // chmods 0o755 so `bin/java` is runnable. Applied on both the freshly
     // downloaded and the SHA-matched-skip paths (idempotent).
     stream::iter(file_entries.into_iter())
         .map(|(rel, executable, raw)| {
-            let app = app.clone();
             let comp_root = comp_root_owned.clone();
+            let reuse = reuse_owned.clone();
             let progress = Arc::clone(&progress);
             let done = Arc::clone(&done);
             let bytes = Arc::clone(&bytes);
             async move {
                 let dest = comp_root.join(&rel);
-                // Per-file SHA precheck — handles the marker-deleted case.
-                let transferred: u64 = if file_matches_sha(&dest, &raw.sha1).await {
+                let transferred: u64 = if file_matches_sha(&dest, &raw.sha1).await
+                    || copied_from(&reuse.join(&rel), &dest, &raw.sha1).await
+                {
                     0
                 } else {
-                    download_with_sha(&app, &raw.url, &dest, &raw.sha1, "jre").await?;
+                    fetch(raw.url, dest.clone(), raw.sha1).await?;
                     raw.size
                 };
                 if executable {
@@ -359,6 +548,27 @@ async fn download_files(
         .try_collect::<Vec<()>>()
         .await?;
     Ok(())
+}
+
+/// Copy `from` to `to` when it has the wanted bytes, and check the copy. A
+/// copy that fails only costs the download that follows.
+async fn copied_from(from: &Path, to: &Path, sha1: &str) -> bool {
+    if !file_matches_sha(from, sha1).await {
+        return false;
+    }
+    if let Some(parent) = to.parent() {
+        if let Err(e) = tokio::fs::create_dir_all(parent).await {
+            crate::diag!("jre: cannot create {}: {e}", parent.display());
+            return false;
+        }
+    }
+    match tokio::fs::copy(from, to).await {
+        Ok(_) => file_matches_sha(to, sha1).await,
+        Err(e) => {
+            crate::diag!("jre: cannot copy {}: {e}", from.display());
+            false
+        }
+    }
 }
 
 async fn file_matches_sha(path: &std::path::Path, expected_sha_hex: &str) -> bool {
@@ -493,5 +703,257 @@ mod tests {
         // Absolute targets are always rejected.
         assert!(!link_target_within_root(root, "bin/java", "/etc/passwd"));
         assert!(!link_target_within_root(root, "bin/java", "C:/windows"));
+    }
+
+    // ---- ensure_in: an installed runtime against Mojang's answer ------------
+
+    use crate::jre::layout::fixture::{runtime, version_of};
+    use crate::jre::layout::java_exe_in as exe_in;
+    use wiremock::matchers::{method, path as url_path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    const PLATFORM: &str = "windows-x64";
+
+    fn sha1_hex(bytes: &str) -> String {
+        use sha1::{Digest, Sha1};
+        hex::encode(Sha1::digest(bytes.as_bytes()))
+    }
+
+    /// Mojang with one component at `version`, its executable holding that
+    /// text. `exe_status`: how it answers for the executable.
+    struct Mojang {
+        server: MockServer,
+        latest: TopLevelManifest,
+        _seam: crate::test_seam::SeamScope,
+    }
+
+    async fn mojang(component: &str, version: &str, exe_status: u16) -> Mojang {
+        let server = MockServer::start().await;
+        let seam =
+            crate::test_seam::scope(&[("LUCERNA_EXTRA_ALLOWED_HOSTS", "127.0.0.1, localhost")]);
+        let exe = exe_in(Path::new("c"));
+        let rel = exe
+            .strip_prefix("c")
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let files = serde_json::json!({ "files": { rel: {
+            "type": "file",
+            "executable": true,
+            "downloads": { "raw": {
+                "sha1": sha1_hex(version),
+                "size": version.len(),
+                "url": format!("{}/exe", server.uri()),
+            } }
+        } } });
+        Mock::given(method("GET"))
+            .and(url_path("/files.json"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(files))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(url_path("/exe"))
+            .respond_with(ResponseTemplate::new(exe_status).set_body_string(version))
+            .mount(&server)
+            .await;
+        let latest = serde_json::from_value(serde_json::json!({ PLATFORM: { component: [{
+            "availability": { "group": 1, "progress": 100 },
+            "manifest": {
+                "url": format!("{}/files.json", server.uri()),
+                "sha1": sha1_hex(&format!("manifest of {version}")),
+                "size": 1,
+            },
+            "version": { "name": version, "released": "2026-11-30" }
+        }] } }))
+        .unwrap();
+        Mojang {
+            server,
+            latest,
+            _seam: seam,
+        }
+    }
+
+    async fn ensure(
+        jres: &Path,
+        component: &str,
+        latest: impl Future<Output = Result<TopLevelManifest>>,
+    ) -> Result<JreOutcome> {
+        let request = Request {
+            jres,
+            component,
+            platform_key: PLATFORM,
+            budget: Duration::from_millis(200),
+        };
+        let fetch = |url: String, dest: PathBuf, sha1: String| async move {
+            crate::network::download::download_no_emit(&url, &dest, &sha1, "jre").await
+        };
+        ensure_in(request, latest, fetch, |_, _, _| {}).await
+    }
+
+    fn leftovers(jres: &Path) -> Vec<String> {
+        std::fs::read_dir(jres)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with('.'))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn an_old_runtime_is_replaced_by_the_current_build() {
+        let t = tempfile::tempdir().unwrap();
+        let c = "ensure-test-update";
+        let live = t.path().join(c);
+        runtime(&live, "21.0.7");
+        let m = mojang(c, "21.0.13.1", 200).await;
+        let done = ensure(t.path(), c, async { Ok(m.latest.clone()) })
+            .await
+            .unwrap();
+        assert_eq!(done, JreOutcome::Installed);
+        assert_eq!(version_of(&live).as_deref(), Some("21.0.13.1"));
+        assert!(leftovers(t.path()).is_empty());
+        let again = ensure(t.path(), c, async { Ok(m.latest.clone()) }).await;
+        assert_eq!(again.unwrap(), JreOutcome::Current);
+        // The file list and the executable, once each.
+        assert_eq!(m.server.received_requests().await.unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn without_an_answer_the_installed_runtime_stays() {
+        let t = tempfile::tempdir().unwrap();
+        let c = "ensure-test-offline";
+        let live = t.path().join(c);
+        runtime(&live, "21.0.7");
+        let refused = ensure(t.path(), c, async { Err(Error::io("x", "offline")) }).await;
+        let silent = ensure(t.path(), c, std::future::pending()).await;
+        for answer in [refused, silent] {
+            let JreOutcome::Kept(kept) = answer.unwrap() else {
+                panic!("must keep what is installed");
+            };
+            assert_eq!(kept.installed, "21.0.7");
+            assert!(matches!(kept.reason, KeptReason::CheckFailed { .. }));
+        }
+        assert_eq!(version_of(&live).as_deref(), Some("21.0.7"));
+    }
+
+    #[tokio::test]
+    async fn without_a_runtime_a_failed_answer_is_the_error() {
+        let t = tempfile::tempdir().unwrap();
+        let e = ensure(t.path(), "ensure-test-none", async {
+            Err(Error::io("x", "offline"))
+        })
+        .await;
+        assert!(e.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_failed_download_leaves_the_installed_runtime() {
+        let t = tempfile::tempdir().unwrap();
+        let c = "ensure-test-broken-download";
+        let live = t.path().join(c);
+        runtime(&live, "21.0.7");
+        let m = mojang(c, "21.0.13.1", 404).await;
+        let JreOutcome::Kept(kept) = ensure(t.path(), c, async { Ok(m.latest.clone()) })
+            .await
+            .unwrap()
+        else {
+            panic!("must keep what is installed");
+        };
+        assert_eq!(kept.available.as_deref(), Some("21.0.13.1"));
+        assert!(matches!(kept.reason, KeptReason::UpdateFailed { .. }));
+        assert_eq!(version_of(&live).as_deref(), Some("21.0.7"));
+    }
+
+    #[tokio::test]
+    async fn a_runtime_something_runs_from_is_left_alone_without_a_download() {
+        let t = tempfile::tempdir().unwrap();
+        let c = "ensure-test-leased";
+        let live = t.path().join(c);
+        runtime(&live, "21.0.7");
+        let m = mojang(c, "21.0.13.1", 200).await;
+        let running = slots::lease(c);
+        let JreOutcome::Kept(kept) = ensure(t.path(), c, async { Ok(m.latest.clone()) })
+            .await
+            .unwrap()
+        else {
+            panic!("must keep what runs");
+        };
+        assert_eq!(kept.reason, KeptReason::InUse);
+        assert!(leftovers(t.path()).is_empty());
+        drop(running);
+        let after = ensure(t.path(), c, async { Ok(m.latest.clone()) }).await;
+        assert_eq!(after.unwrap(), JreOutcome::Installed);
+    }
+
+    #[tokio::test]
+    async fn a_runtime_without_its_executable_is_installed_again() {
+        let t = tempfile::tempdir().unwrap();
+        let c = "ensure-test-no-exe";
+        let live = t.path().join(c);
+        let m = mojang(c, "21.0.13.1", 200).await;
+        let first = ensure(t.path(), c, async { Ok(m.latest.clone()) }).await;
+        assert_eq!(first.unwrap(), JreOutcome::Installed);
+        std::fs::remove_file(exe_in(&live)).unwrap();
+        let second = ensure(t.path(), c, async { Ok(m.latest.clone()) }).await;
+        assert_eq!(second.unwrap(), JreOutcome::Installed);
+        assert_eq!(version_of(&live).as_deref(), Some("21.0.13.1"));
+    }
+
+    #[tokio::test]
+    async fn a_dropped_update_leaves_the_runtime_and_keeps_what_was_downloaded() {
+        let t = tempfile::tempdir().unwrap();
+        let c = "ensure-test-dropped";
+        let live = t.path().join(c);
+        runtime(&live, "21.0.7");
+        let m = mojang(c, "21.0.13.1", 200).await;
+        // A second file that never arrives holds the download open.
+        m.server.reset().await;
+        let rel = exe_in(Path::new("c"));
+        let rel = rel
+            .strip_prefix("c")
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let file = |text: &str, at: &str| {
+            serde_json::json!({ "type": "file", "executable": false, "downloads": { "raw": {
+                "sha1": sha1_hex(text), "size": 1, "url": format!("{}{at}", m.server.uri()) } } })
+        };
+        let files = serde_json::json!({ "files": {
+            rel: file("21.0.13.1", "/exe"), "lib/modules": file("never", "/slow") } });
+        for (at, answer) in [
+            (
+                "/files.json",
+                ResponseTemplate::new(200).set_body_json(files),
+            ),
+            (
+                "/exe",
+                ResponseTemplate::new(200).set_body_string("21.0.13.1"),
+            ),
+            (
+                "/slow",
+                ResponseTemplate::new(200)
+                    .set_body_string("never")
+                    .set_delay(Duration::from_secs(30)),
+            ),
+        ] {
+            Mock::given(method("GET"))
+                .and(url_path(at))
+                .respond_with(answer)
+                .mount(&m.server)
+                .await;
+        }
+        let staging = staging_dir(t.path(), c, &sha1_hex("manifest of 21.0.13.1"));
+        {
+            let update = ensure(t.path(), c, async { Ok(m.latest.clone()) });
+            tokio::pin!(update);
+            while version_of(&staging).as_deref() != Some("21.0.13.1") {
+                tokio::select! {
+                    done = &mut update => panic!("finished early: {done:?}"),
+                    () = tokio::time::sleep(Duration::from_millis(20)) => {}
+                }
+            }
+        }
+        assert_eq!(version_of(&live).as_deref(), Some("21.0.7"));
+        assert!(installed_in(&staging).unwrap().is_none(), "not complete");
+        assert_eq!(leftovers(t.path()).len(), 1, "kept for the next try");
     }
 }
