@@ -9,7 +9,12 @@
 // here; and `confirm()` keeps returning its promise because all three
 // callers sequence follow-up work on it.
 
-import type { InstanceWithStatus, ModpackUpdateDiff, ModpackVersionEntry } from '$lib/ipc/bindings';
+import type {
+  InstanceWithStatus,
+  ModpackProgress,
+  ModpackUpdateDiff,
+  ModpackVersionEntry,
+} from '$lib/ipc/bindings';
 import { commands } from '$lib/ipc/bindings';
 import { formatError } from '$lib/ipc/format-error';
 import { applyModpackUpdate } from '$lib/tasks/adapters/pack-update';
@@ -23,6 +28,16 @@ export type UpdateFileProgress =
   | { phase?: 'installing_file'; current: number; total: number; fileName: string }
   | { phase: 'backing_up_world'; current: number; total: number; fileName: string }
   | { phase: 'applying_changes' };
+/** What a progress message says for the inline bar; `null` for one that says nothing there. */
+export function fileProgress(p: ModpackProgress | null): UpdateFileProgress | null {
+  if (p?.phase === 'installing_file') {
+    return { phase: p.phase, current: p.current, total: p.total, fileName: p.file_name };
+  }
+  if (p?.phase === 'backing_up_world') {
+    return { phase: p.phase, current: p.current, total: p.total, fileName: p.world_name };
+  }
+  return p?.phase === 'applying_changes' ? { phase: p.phase } : null;
+}
 export type ConfirmOptions = { backupWorlds: boolean };
 
 export function createModpackUpdateFlow() {
@@ -125,23 +140,7 @@ export function createModpackUpdateFlow() {
       targetVersionId,
       opts.backupWorlds,
       (p) => {
-        if (p?.phase === 'installing_file') {
-          progress = {
-            current: p.current,
-            total: p.total,
-            fileName: p.file_name,
-            phase: 'installing_file',
-          };
-        } else if (p?.phase === 'backing_up_world') {
-          progress = {
-            current: p.current,
-            total: p.total,
-            fileName: p.world_name,
-            phase: 'backing_up_world',
-          };
-        } else if (p?.phase === 'applying_changes') {
-          progress = { phase: 'applying_changes' };
-        }
+        progress = fileProgress(p) ?? progress;
       },
     );
     phase = 'idle';

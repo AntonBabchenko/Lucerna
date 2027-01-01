@@ -80,6 +80,12 @@
   import BulkActionBar, { type BulkBarAction } from '$lib/ui/BulkActionBar.svelte';
   import { refocusAfterRemoval as refocusInList } from '$lib/ui/refocus-after-removal';
   import InstalledModRow from './InstalledModRow.svelte';
+  import { createModGroups } from './mod-groups.svelte';
+  import { groupKey, pageOfSection, type Section, type SectionKey } from './mod-sections';
+  import ModSectionHeader from './ModSectionHeader.svelte';
+  import ModGroupDialog from './ModGroupDialog.svelte';
+  import ModGroupRenameDialog from './ModGroupRenameDialog.svelte';
+  import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
   import LoadingPanel from '$lib/ui/LoadingPanel.svelte';
   import { openExternalHttps } from '$lib/ui/safe-open';
   import { stickyEdge } from '$lib/ui/sticky-edge';
@@ -239,6 +245,12 @@
       ({ installed: m }) => !m.enabled || !m.source || !m.project_id || deps.rootBySha.has(m.sha1),
     );
 
+  // The list in sections (spec 2027-01-01-mod-groups); `filters` pages by what it arranges.
+  const groups = createModGroups(
+    () => instanceId,
+    () => data.rows,
+    () => data.loadedFor === instanceId,
+  );
   const filters = createInstalledFilters(
     () => data.rows,
     (r) => ({
@@ -280,6 +292,7 @@
     // shared with the Overview, where the deep-link comes from, so it has
     // already answered for this profile by then.
     () => !data.loading && (preflight.report !== null || preflight.error !== null),
+    groups.arrange,
   );
   const deps = createDepGraph(
     () => instanceId,
@@ -289,8 +302,12 @@
       getLoader: () => loader,
       refresh: data.refresh,
       getFiltered: () => filters.filtered,
-      setPage: (n) => (filters.page = n),
-      getPageSize: () => filters.pageSize,
+      turnTo: (sha1) => {
+        const row = rowBySha.get(sha1);
+        const key = row ? groups.sectionOf(row) : null;
+        if (key !== null && filters.pageOf(sha1) < 0) groups.setCollapsed(key, false);
+        filters.page = Math.max(0, filters.pageOf(sha1));
+      },
     },
   );
 
@@ -1099,6 +1116,9 @@
       !data.loading &&
       graphCoversEnabled() &&
       !rechecking &&
+      // Every section closed: no row to point at yet, so the attempt waits.
+      !groups.pending &&
+      !(groups.ready && filters.filtered.length > 0 && filters.paged.length === 0) &&
       (preflight.report !== null || preflight.error !== null),
   );
   const depsTourRow = (row: Row): DepsTourRow => {
@@ -1220,6 +1240,142 @@
     updates.forget(updated, id);
   }
 
+  // --- mod groups (spec 2027-01-01-mod-groups) ---
+  const sectionName = (s: Section<Row>): string =>
+    s.group?.name ?? $t(`mods.groups.${s.key as 'added' | 'pack' | 'mods' | 'libraries'}`);
+  function toggleGroups(): void {
+    groups.toggle();
+    filters.page = 0;
+  }
+  const sectionTitles = (list: HTMLElement) => [
+    ...list.querySelectorAll<HTMLElement>('[data-section-title]'),
+  ];
+  const sectionEl = (key: SectionKey): HTMLElement | null =>
+    listEl?.querySelector<HTMLElement>(`[data-mod-section="${key}"]`) ?? null;
+  /** Which header of the page it is: where focus goes once the section is gone. */
+  const sectionIndex = (key: SectionKey): number =>
+    Math.max(
+      0,
+      (filters.layout?.items[filters.page] ?? [])
+        .filter((i) => i.kind === 'header')
+        .findIndex((i) => i.section.key === key),
+    );
+  const focusLost = (): boolean => {
+    const el = document.activeElement;
+    return el === null || el === document.body || !el.isConnected;
+  };
+  /** After something happened to a section: its own control (`part`), else the title of the section
+   *  now in its place, else the list. Only when the control that had focus is gone. */
+  async function refocusSection(key: SectionKey, index: number, part: string): Promise<void> {
+    await tick();
+    if (!focusLost()) return;
+    const own = sectionEl(key)?.querySelector<HTMLElement>(`[${part}] button:not(:disabled)`);
+    if (own) own.focus();
+    else await refocusInList({ index, listEl: () => listEl, rows: sectionTitles });
+  }
+  async function setSectionOpen(key: SectionKey, open: boolean): Promise<void> {
+    const index = sectionIndex(key);
+    const before = filters.page;
+    groups.setCollapsed(key, !open);
+    if (filters.layout) filters.page = pageOfSection(filters.layout, key);
+    await refocusSection(key, index, 'data-section-title');
+    // Another page: the header is somewhere else on the screen now.
+    if (filters.page !== before) sectionEl(key)?.scrollIntoView?.({ block: 'nearest' });
+  }
+
+  // The whole group, whatever the filter shows of it, through the guarded path of every other
+  // switch: one question about dependents or requirements, then the flips.
+  let switchingGroup = $state<string | null>(null);
+  async function switchGroup(s: Section<Row>, enable: boolean): Promise<void> {
+    const id = instanceId;
+    const group = groups.groups.find((g) => g.id === s.group?.id);
+    if (!id || !group || switchingGroup !== null) return;
+    const index = sectionIndex(s.key);
+    // The rows the header counts, by the same rule: a jar that replaced a grouped one a moment ago
+    // is drawn in the group before the backend's answer names it.
+    const targets = data.rows
+      .filter((r) => groups.sectionOf(r) === s.key && r.installed.enabled !== enable)
+      .map((r) => ({ sha1: r.installed.sha1, name: rowDisplayName(r) }));
+    if (targets.length === 0) return;
+    data.error = null;
+    shellBusy = true;
+    switchingGroup = group.id;
+    try {
+      const run = enable ? enableMods : disableMods;
+      if ((await run(opScope(id), targets, { bulk: true })) !== 'cancelled') await data.refresh();
+    } finally {
+      shellBusy = false;
+      switchingGroup = null;
+    }
+    await refocusSection(s.key, index, 'data-section-power');
+  }
+
+  // «Группа…» for a row or the selection. `index` = where the first of them was on the page.
+  let groupPick = $state<{ shas: string[]; title: string; index: number; bulk: boolean } | null>(
+    null,
+  );
+  const groupOfSha = (sha1: string): string | null =>
+    groups.groups.find((g) => g.shas.includes(sha1))?.id ?? null;
+  function pickGroup(rows: Row[], bulk: boolean): void {
+    if (rows.length === 0) return;
+    const shas = rows.map((r) => r.installed.sha1);
+    groupPick = {
+      shas,
+      title:
+        rows.length === 1
+          ? get(t)('mods.groups.titleOne', { name: rowDisplayName(rows[0]) })
+          : get(t)('mods.groups.titleMany', { count: rows.length }),
+      index: pagedIndexOf((r) => shas.includes(r.installed.sha1)),
+      bulk,
+    };
+  }
+  const pickedGroup = $derived.by((): string | null | undefined => {
+    const all = new Set((groupPick?.shas ?? []).map(groupOfSha));
+    return all.size === 1 ? [...all][0] : undefined;
+  });
+  async function closeGroupPick(): Promise<void> {
+    const index = groupPick?.index ?? 0;
+    groupPick = null;
+    await refocusAfterRemoval(index);
+  }
+
+  let renamingGroup = $state<{ id: string; name: string } | null>(null);
+  let deletingGroup = $state<{ id: string; name: string } | null>(null);
+  let deleteBusy = $state(false);
+  let deleteError = $state<string | null>(null);
+  // The notice leaves with its button once the groups are back.
+  async function retryGroups(): Promise<void> {
+    await groups.reload();
+    await tick();
+    if (focusLost()) await refocusInList({ index: 0, listEl: () => listEl, rows: sectionTitles });
+  }
+  async function moveGroup(id: string, direction: 'up' | 'down'): Promise<void> {
+    const why = await groups.move(id, direction);
+    if (why !== null) pushWarning(get(t)('mods.groups.changeFailed'), [why]);
+    const key = groupKey(id);
+    await refocusSection(key, sectionIndex(key), 'data-section-title');
+  }
+  async function deleteGroup(): Promise<void> {
+    if (!deletingGroup || deleteBusy) return;
+    const key = groupKey(deletingGroup.id);
+    const index = sectionIndex(key);
+    deleteBusy = true;
+    deleteError = await groups.remove(deletingGroup.id);
+    deleteBusy = false;
+    if (deleteError !== null) return;
+    deletingGroup = null;
+    await refocusSection(key, index, 'data-section-title');
+  }
+  // What is asked about belongs to the profile it was asked in.
+  $effect(() => {
+    void instanceId;
+    untrack(() => {
+      groupPick = null;
+      renamingGroup = null;
+      deletingGroup = null;
+    });
+  });
+
   // The bulk bar's actions (DESIGN.md §9). Update is off until a selected mod has a pending
   // update; the rest stay on, as before.
   const bulkActions = $derived<BulkBarAction[]>([
@@ -1231,12 +1387,18 @@
       disabled: selection.selectedUpdatable.length === 0,
       disabledReason: $t('mods.installed.bulkUpdateTitle'),
     },
+    ...(groups.ready ? [{ id: 'group', label: $t('mods.groups.item') }] : []),
     { id: 'uninstall', label: $t('mods.card.uninstall'), intent: 'danger' },
   ]);
   function onBulkAction(id: string): void {
     if (id === 'enable') void selection.bulkSetEnabled(true);
     else if (id === 'disable') void selection.bulkSetEnabled(false);
     else if (id === 'update') void bulkUpdate();
+    else if (id === 'group')
+      pickGroup(
+        filters.filtered.filter((r) => selection.selected.has(r.installed.sha1)),
+        true,
+      );
     else if (id === 'uninstall') void bulkUninstall();
   }
 
@@ -1273,6 +1435,7 @@
   // trigger. Whatever call produced the event already returned the reconciled
   // list to its caller, so the rows are current without our help.
   const debouncedExternalChange = debounceTrailing(() => {
+    void groups.reload();
     deps.reloadGraph();
     preflight.invalidate();
     void compat.runOfflineScan({ force: true });
@@ -1288,6 +1451,7 @@
     debouncedExternalChange.cancel();
     data.dispose();
     filters.dispose();
+    groups.dispose();
     updates.dispose();
     deps.dispose();
     preflight.dispose();
@@ -1314,11 +1478,32 @@
       if (instanceId) openBisect(instanceId);
     }}
     issuesTone={anyBlocking ? 'danger' : 'warning'}
+    groups={{ on: groups.on, pending: groups.pending, onToggle: toggleGroups }}
   />
 
   {#if error}
     <div class="bg-danger-bg border border-danger text-danger text-sm rounded p-2 mb-2">
       {error}
+    </div>
+  {/if}
+  {#if groups.error}
+    <!-- Never the list as if there were no groups: it says they could not be read. -->
+    <div
+      class="mb-2 flex items-start gap-3 rounded border border-warning-text bg-warning-bg p-2 text-sm text-warning-text"
+      role="status"
+      data-testid="mod-groups-error"
+    >
+      <span class="min-w-0 flex-1 break-words">
+        {$t('mods.groups.readFailed')}
+        {groups.error}
+      </span>
+      <button
+        type="button"
+        class="btn-secondary btn-xs whitespace-nowrap"
+        onclick={() => void retryGroups()}
+      >
+        {$t('mods.groups.retry')}
+      </button>
     </div>
   {/if}
   {#if updates.showCfBanner}
@@ -1397,7 +1582,7 @@
         onAction={onBulkAction}
         onClear={selection.clear}
       />
-      {#each filters.paged as row (row.installed.sha1)}
+      {#snippet modRow(row: Row)}
         {@const rowKey = modKey(row.installed.source, row.installed.project_id, row.installed.sha1)}
         {@const root = deps.rootBySha.get(row.installed.sha1)}
         {@const counts = deps.depCounts(root)}
@@ -1442,10 +1627,50 @@
           onRevealFile={() => void revealFile(row.installed)}
           onOpenProjectPage={projectPageOpener(row)}
           hold={holdControl(row)}
+          onGroup={groups.ready ? () => pickGroup([row], false) : null}
           flash={flashSha === row.installed.sha1}
           onFlashed={() => (flashSha = null)}
         />
-      {/each}
+      {/snippet}
+      {#if filters.layout}
+        {@const userGroups = groups.groups}
+        {#each filters.layout.items[filters.page] ?? [] as item (item.kind === 'header' ? item.section.key : item.row.installed.sha1)}
+          {#if item.kind === 'row'}
+            {@render modRow(item.row)}
+          {:else}
+            {@const s = item.section}
+            <ModSectionHeader
+              section={s}
+              name={sectionName(s)}
+              hint={s.key === 'pack' ? (data.packSummary?.project_name ?? '') : ''}
+              open={!groups.isCollapsed(s.key)}
+              filtering={filters.filtering}
+              selectedCount={s.rows.filter((r) => selection.selected.has(r.installed.sha1)).length}
+              {busy}
+              switching={switchingGroup !== null && switchingGroup === s.group?.id}
+              first={userGroups[0]?.id === s.group?.id}
+              last={userGroups.at(-1)?.id === s.group?.id}
+              onToggleOpen={() => void setSectionOpen(s.key, groups.isCollapsed(s.key))}
+              onSelectAll={(checked) =>
+                selection.toggleMany(
+                  s.rows.map((r) => r.installed.sha1),
+                  checked,
+                )}
+              onSwitch={(enable) => void switchGroup(s, enable)}
+              onRename={() => (renamingGroup = s.group)}
+              onMove={(direction) => s.group && void moveGroup(s.group.id, direction)}
+              onDelete={() => {
+                deleteError = null;
+                deletingGroup = s.group;
+              }}
+            />
+          {/if}
+        {/each}
+      {:else}
+        {#each filters.paged as row (row.installed.sha1)}
+          {@render modRow(row)}
+        {/each}
+      {/if}
     </div>
 
     <!-- Pagination footer — unified with Browse/Modpacks (Steam-style). One page: no pager
@@ -1543,6 +1768,41 @@
         proceed?.();
       }}
       onCancel={() => (offPlatformPrompt = null)}
+    />
+  {/if}
+
+  {#if groupPick}
+    {@const pick = groupPick}
+    <ModGroupDialog
+      title={pick.title}
+      groups={groups.groups}
+      current={pickedGroup}
+      onSubmit={async (target) => {
+        const why = await groups.assign(pick.shas, target);
+        if (why === null && pick.bulk) selection.clear();
+        return why;
+      }}
+      onClose={() => void closeGroupPick()}
+    />
+  {/if}
+  {#if renamingGroup}
+    {@const group = renamingGroup}
+    <ModGroupRenameDialog
+      initial={group.name}
+      onSubmit={(name) => groups.rename(group.id, name)}
+      onClose={() => (renamingGroup = null)}
+    />
+  {/if}
+  {#if deletingGroup}
+    <ConfirmDialog
+      title={$t('mods.groups.deleteTitle', { name: deletingGroup.name })}
+      bodyText={$t('mods.groups.deleteBody')}
+      confirmLabel={$t('mods.groups.deleteConfirm')}
+      variant="danger"
+      busy={deleteBusy}
+      error={deleteError}
+      onCancel={() => (deletingGroup = null)}
+      onConfirm={() => void deleteGroup()}
     />
   {/if}
 

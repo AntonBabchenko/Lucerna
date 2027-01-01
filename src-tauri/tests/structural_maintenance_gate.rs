@@ -34,7 +34,7 @@
 //!      exists fails too, so the list cannot rot.
 //!   2. RATCHET. In every `RATCHETED` file — `commands/worlds.rs`,
 //!      `commands/datapacks.rs`, `commands/mods.rs`, `commands/modpack_cmds.rs`,
-//!      `commands/assets.rs` — every `#[tauri::command]` either carries a
+//!      `commands/mod_groups.rs`, `commands/assets.rs` — every `#[tauri::command]` either carries a
 //!      `GATE_SPELLINGS` entry or is declared read-only in `READ_ONLY` with a
 //!      reason. A new command in any of them must choose, in code — silence
 //!      fails the build. A `READ_ONLY` entry that gains a gate, or names a fn
@@ -290,6 +290,20 @@ const GATED: &[(&str, &str, &str, &str)] = &[
          dialog's platform restore all run through it",
     ),
     (
+        "commands/friend_cmds.rs",
+        "friend_apply_update",
+        CLAIM_WRITE_GATE,
+        "swaps mods, packs and settings and rewrites pack_origin and instance.json, \
+         like modpack_apply_update",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_save",
+        SHARED_WRITE_GATE,
+        "reads the whole set into a file and records it in lucerna/share.json; a pack \
+         update in between would save half of each set",
+    ),
+    (
         "commands/mods.rs",
         "mods_apply_mc_migration",
         CLAIM_WRITE_GATE,
@@ -373,6 +387,30 @@ const GATED: &[(&str, &str, &str, &str)] = &[
         "mods_set_hold",
         SHARED_WRITE_GATE,
         "read-modify-writes the instance's holds sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_group_assign",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_group_rename",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_group_move",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_group_delete",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
     ),
     (
         "commands/modpack_cmds.rs",
@@ -641,6 +679,16 @@ const READ_ONLY: &[(&str, &str, &str)] = &[
         "reads the holds sidecar",
     ),
     (
+        "commands/mod_groups.rs",
+        "mods_groups_exist",
+        "reads the mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_groups_view",
+        "reads the mod groups sidecar, the installed list (reconcile only) and the jars",
+    ),
+    (
         "commands/mods.rs",
         "mods_last_update_check",
         "reads the stored check, the installed list (reconcile only) and the holds sidecar",
@@ -802,6 +850,32 @@ const READ_ONLY: &[(&str, &str, &str)] = &[
         "reads the instance into an archive outside it — unclaimed, so a concurrent \
          writer can tear the export (a named gap; the instance itself is untouched)",
     ),
+    // commands/friend_cmds.rs
+    (
+        "commands/friend_cmds.rs",
+        "friend_status",
+        "reads the registry and lucerna/share.json",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_preview",
+        "reads the registry and asks the sites; writes nothing",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_find_targets",
+        "reads the picked file and every instance's pack record",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_compute_update",
+        "compares the instance with the picked file; downloads only into the shared cache",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_connect_build",
+        "network query for one project",
+    ),
     // commands/assets.rs
     (
         "commands/assets.rs",
@@ -817,7 +891,9 @@ const RATCHETED: &[&str] = &[
     "commands/worlds.rs",
     "commands/datapacks.rs",
     "commands/mods.rs",
+    "commands/mod_groups.rs",
     "commands/modpack_cmds.rs",
+    "commands/friend_cmds.rs",
     "commands/assets.rs",
 ];
 

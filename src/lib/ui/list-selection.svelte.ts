@@ -53,6 +53,15 @@ export function createListSelection(
     else next.delete(key);
     selected = next;
   }
+  /** Select or clear several rows at once (a section of the list), the rest untouched. */
+  function toggleMany(keys: readonly string[], checked: boolean): void {
+    const next = new Set(selected);
+    for (const key of keys) {
+      if (checked) next.add(key);
+      else next.delete(key);
+    }
+    selected = next;
+  }
   function toggleAll(checked: boolean): void {
     selected = checked ? new Set(getVisibleKeys()) : new Set();
   }
@@ -74,6 +83,7 @@ export function createListSelection(
       return indeterminate;
     },
     toggle,
+    toggleMany,
     toggleAll,
     clear,
     pruneToVisible,

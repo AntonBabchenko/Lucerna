@@ -47,6 +47,14 @@ export type StatusPredicates = {
   graphReady?: () => boolean;
 };
 
+/** A caller's own arrangement of the matching rows: their order and how they fall on pages. */
+export type ListLayout<R> = {
+  /** Every matching row, in the order shown — the ones no page shows included. */
+  filtered: R[];
+  /** The rows each page renders; at least one page. */
+  pages: R[][];
+};
+
 // Owns the filter / sort / pagination math for an installed list. `filtered` is
 // the whole matching set (selection + dep graph span this); `paged` is just the
 // rendered slice. `toFilterRow` projects each caller row `R` to the abstract
@@ -56,11 +64,15 @@ export type StatusPredicates = {
 // `isReady` tells the auto-reset below whether a count of 0 is a fact or merely
 // "not loaded yet". Callers that can render before their rows arrive MUST pass
 // it; the default is the safe one for callers whose rows are always present.
-export function createInstalledFilters<R>(
+//
+// `arrange` lets a caller split the matching rows into sections (the client's mod groups); null
+// from it, like leaving it out, is the plain list cut every `pageSize` rows.
+export function createInstalledFilters<R, L extends ListLayout<R> = ListLayout<R>>(
   getRows: () => R[],
   toFilterRow: (row: R) => FilterRow,
   status: StatusPredicates = {},
   isReady: () => boolean = () => true,
+  arrange: (matching: R[], view: { filtering: boolean; pageSize: number }) => L | null = () => null,
 ) {
   let filter = $state('');
   let viewFilter = $state<ViewFilter>('all');
@@ -127,9 +139,27 @@ export function createInstalledFilters<R>(
       }),
   );
 
-  const filtered = $derived(filteredPairs.map((p) => p.row));
-  const pageCount = $derived(Math.max(1, Math.ceil(filtered.length / pageSize)));
-  const paged = $derived(filtered.slice(page * pageSize, page * pageSize + pageSize));
+  const matching = $derived(filteredPairs.map((p) => p.row));
+  // A search or a chip narrows the list.
+  const filtering = $derived(filter.trim() !== '' || viewFilter !== 'all');
+  const layout = $derived(arrange(matching, { filtering, pageSize }));
+  const filtered = $derived(layout?.filtered ?? matching);
+  const pageCount = $derived(
+    layout?.pages.length ?? Math.max(1, Math.ceil(filtered.length / pageSize)),
+  );
+  const paged = $derived(
+    layout
+      ? (layout.pages[page] ?? [])
+      : filtered.slice(page * pageSize, page * pageSize + pageSize),
+  );
+
+  /** The page that renders the row, or -1 when none does (filtered out, or its section closed). */
+  function pageOf(id: string): number {
+    const is = (r: R) => toFilterRow(r).id === id;
+    if (layout) return layout.pages.findIndex((p) => p.some(is));
+    const at = filtered.findIndex(is);
+    return at < 0 ? -1 : Math.floor(at / pageSize);
+  }
 
   const counts = $derived.by(() => {
     const frs = projected.map((p) => p.fr);
@@ -240,6 +270,15 @@ export function createInstalledFilters<R>(
     get pageCount() {
       return pageCount;
     },
+    /** What `arrange` answered; null = the plain list. */
+    get layout() {
+      return layout;
+    },
+    /** A search or a chip narrows the list. */
+    get filtering() {
+      return filtering;
+    },
+    pageOf,
     get counts() {
       return counts;
     },

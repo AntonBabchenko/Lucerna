@@ -56,6 +56,7 @@
     onRevealFile = null,
     onOpenProjectPage = null,
     hold = null,
+    onGroup = null,
     flash = false,
     onFlashed = () => {},
     tourAnchor = null,
@@ -108,6 +109,8 @@
     onRevealFile?: (() => void) | null;
     onOpenProjectPage?: (() => void) | null;
     hold?: { held: boolean; onToggle: () => void } | null;
+    // «Группа…» in the same menu; null while the list has no sections.
+    onGroup?: (() => void) | null;
     // A «show in the list» just landed here: the row flashes once, as a Settings jump does, and
     // says so (the host then clears it, so the next jump is a new edge).
     flash?: boolean;
@@ -313,6 +316,7 @@
       {onRevealFile}
       {onOpenProjectPage}
       {hold}
+      {onGroup}
     />
   </div>
   <!-- A row whose platform details did not load still has its dependencies: the panel needs the

@@ -155,6 +155,11 @@ pub fn copy_clone_content(
         &crate::mods::installed::registry_path(src_root),
         &crate::mods::installed::registry_path(dst_root),
     )?;
+    // The user's mod groups describe those same jars.
+    copy_meta_file(
+        &crate::mods::groups::groups_path(src_root),
+        &crate::mods::groups::groups_path(dst_root),
+    )?;
 
     let mut selected: Vec<ContentCategory> = Vec::new();
     if options.saves {
@@ -324,7 +329,13 @@ pub fn clone_instance(
     let ready = crate::instances::status::ready_status(&versions_dir, &file);
     let has_icon = crate::instances::icon::has_icon(&dst_root.join("icon.png"));
     cleanup.keep();
-    Ok(InstanceWithStatus::from_file(&file, ready, has_icon))
+    let from_friend = crate::mods::modpack::friend::view::is_from_friend(&dst_root, &file);
+    Ok(InstanceWithStatus::from_file(
+        &file,
+        ready,
+        has_icon,
+        from_friend,
+    ))
 }
 
 #[cfg(test)]
@@ -512,6 +523,21 @@ mod tests {
         assert!(!dst.join(".minecraft/config").exists());
         assert!(!dst.join(".minecraft/options.txt").exists());
         assert!(!dst.join(".lucerna/playtime.json").exists());
+    }
+
+    #[test]
+    fn copy_content_always_copies_the_mod_groups() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst) = (tmp.path().join("src"), tmp.path().join("dst"));
+        full_source(&src);
+        std::fs::write(src.join("lucerna/mod-groups.json"), r#"{"groups":[]}"#).unwrap();
+
+        copy_clone_content(&src, &dst, &all_off(), &mut no_progress()).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(dst.join("lucerna/mod-groups.json")).unwrap(),
+            r#"{"groups":[]}"#
+        );
     }
 
     #[test]

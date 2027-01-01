@@ -210,6 +210,7 @@ pub fn map_version(pack_name: &str, version_name: &str, v: &FtbVersion) -> Modpa
         has_overrides: false,
         has_client_overrides: false,
         has_saves_in_overrides: false,
+        share: None,
     }
 }
 

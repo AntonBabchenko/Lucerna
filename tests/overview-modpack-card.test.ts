@@ -45,6 +45,7 @@ const modrinthInst = {
   integrity: null,
   imported_from: null,
   created_from_server: null,
+  from_friend: false,
   java: null,
 };
 
@@ -68,6 +69,22 @@ const DIFF = {
   new_version_number: '0.2.64',
   version_bump: null,
 };
+
+it('a set from a friend is called that, and no catalogue is asked about it', () => {
+  const { getByTestId, queryByTestId } = render(ModpackCard, {
+    props: {
+      instance: {
+        ...modrinthInst,
+        mrpack_source: null,
+        mrpack_project_id: null,
+        from_friend: true,
+      },
+      onOpenPack: () => {},
+    },
+  });
+  expect(getByTestId('overview-modpack-card').textContent).toContain('From a friend');
+  expect(queryByTestId('modpack-check-update')).toBeNull();
+});
 
 /** The shared store says 0.2.64 is out, so the card offers its Update button. */
 async function sweepUpdateAvailable() {

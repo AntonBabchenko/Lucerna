@@ -25,6 +25,7 @@
   import InstanceHeader from './InstanceHeader.svelte';
   import AttentionPanel from './AttentionPanel.svelte';
   import ModpackCard from './ModpackCard.svelte';
+  import PlayWithFriendCard from '$lib/friend/PlayWithFriendCard.svelte';
   import { buildAttentionItems, type AttentionKind } from './attention';
   import { attentionCollapse } from './attention-collapse.svelte';
   import { classifyExit } from './exit-status';
@@ -54,6 +55,8 @@
     onExport,
     onOpenPackDrawer,
     onPackUpdated,
+    friendRefresh = 0,
+    onPlayWithFriend = () => {},
     onNavInstalled,
     onNavBrowse,
     onDismissError,
@@ -103,6 +106,9 @@
     onExport: () => void;
     onOpenPackDrawer: () => void;
     onPackUpdated?: () => void;
+    /** Moves when the mods may have changed: the friend card counts again. */
+    friendRefresh?: number;
+    onPlayWithFriend?: () => void;
     onNavInstalled: (filter?: 'issues') => void;
     onNavBrowse: () => void;
     onDismissError: (key: ErrorKey) => void;
@@ -536,6 +542,17 @@
           />
         </div>
       {/if}
+
+      <PlayWithFriendCard
+        instanceId={activeInstance.id}
+        refresh={[
+          friendRefresh,
+          activeInstance.mc_version,
+          activeInstance.loader,
+          activeInstance.loader_version,
+        ].join(' ')}
+        onOpen={onPlayWithFriend}
+      />
 
       <!-- Playtime -->
       <div

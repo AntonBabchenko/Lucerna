@@ -30,6 +30,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
+- **Play with a friend.** A new window on Overview helps you choose a mod that lets
+  a friend into your world without a server of your own, and saves your mods and
+  settings as one file. When your set changes, the next file updates the instance
+  your friend already has: their worlds and the mods they added stay.
 - **Shared game options on Minecraft 26.4 and 26.4.1.** They were refused there as
   too new. The new "Improved Fog" setting is shared too, and the key for the Social
   Interactions screen carries over to its new name, Other Players.
@@ -37,6 +41,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   mod that needs OpenGL, a graphics card that stopped responding, and a game that
   found no working graphics. Where OpenGL can help, one button switches the instance
   to it in the game's own settings.
+- **Groups in the list of mods.** The "Groups" button splits the list into the
+  pack's mods, the ones you added and the libraries, and you can make groups of
+  your own. A group of yours turns on or off as a whole, and Lucerna asks first
+  when other mods need it.
 - **Minecraft's own Java settings on 26.1 and newer.** An instance now starts with
   the Java settings Mojang ships for its version, unless you gave it another Java
   version. The memory and Java arguments you set still come first.
@@ -74,6 +82,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ### Security
 
+- **A crafted modpack can no longer delete a `.jar` outside its instance.** A
+  `.mrpack` with a path in place of a file's checksum could lead the cleanup of
+  the download cache to another file. Anything that is not a checksum is now
+  refused.
 - **Lucerna's Java stays up to date (CVE-2026-114938, "Java4Shell").** Before a
   game or your own server starts, Lucerna installs the newer Java if Mojang has
   one. A game can be started on the old one instead, and offline play still works.

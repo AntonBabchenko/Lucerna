@@ -446,6 +446,9 @@
     if (row.reason.kind === 'pack_origin' && restoreOffered) {
       return $t('mods.migration.reason.packOriginCovered');
     }
+    if (row.reason.kind === 'pack_origin' && plan?.pack?.kind === 'from_friend') {
+      return $t('friend.migrationReason');
+    }
     return $t(reasonKey(row.reason));
   }
 

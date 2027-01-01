@@ -51,8 +51,7 @@ const ctx = {
   getLoader: () => 'fabric' as const,
   refresh: async () => {},
   getFiltered: () => [] as Row[],
-  setPage: () => {},
-  getPageSize: () => 50,
+  turnTo: () => {},
 };
 
 describe('createDepGraph', () => {
@@ -462,21 +461,21 @@ describe('createDepGraph', () => {
   });
 
   // The pre-flight panel knows a dependent by its jar, not its project (a manual jar has none).
-  it('jumpToSha1 pages to a row by its jar and says whether it was in the list', async () => {
+  it('jumpToSha1 turns to a row by its jar and says whether it was in the list', async () => {
     const rows = [row('a', 'A'), row('b', 'B'), row('c', 'C')];
-    let page = -1;
+    let turned: string | null = null;
     const d = createDepGraph(
       () => 'i',
       () => rows,
-      { ...ctx, getFiltered: () => rows, setPage: (n) => (page = n), getPageSize: () => 2 },
+      { ...ctx, getFiltered: () => rows, turnTo: (sha1) => (turned = sha1) },
     );
     // Mount first: a jump only ever happens on a mounted list.
     await new Promise((r) => setTimeout(r, 0));
     expect(await d.jumpToSha1('c')).toBe(true);
-    expect(page).toBe(1);
-    page = -1;
+    expect(turned).toBe('c');
+    turned = null;
     expect(await d.jumpToSha1('nope')).toBe(false);
-    expect(page).toBe(-1);
+    expect(turned).toBeNull();
   });
 
   // A mod write takes the SHARED claim: a refusal means another operation holds the profile — the

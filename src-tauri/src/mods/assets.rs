@@ -736,6 +736,7 @@ mod tests {
                 resolved_missing: vec![],
                 manual_supplied: vec![],
                 inert_loader_jars: vec![],
+                share: None,
             },
         )
         .await

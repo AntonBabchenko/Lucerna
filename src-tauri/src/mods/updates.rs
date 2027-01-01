@@ -336,6 +336,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         }
     }
 
