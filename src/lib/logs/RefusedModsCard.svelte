@@ -300,7 +300,14 @@
                     )}
                   {/if}
                   {#if m.server_version === null}
-                    <p class="text-xs text-muted">{$t('logs.repair.refusedMods.pickHint')}</p>
+                    <!-- NeoForge's own screen shows protocol numbers, not versions of the mod. -->
+                    <p class="text-xs text-muted">
+                      {$t(
+                        loader === 'neoforge'
+                          ? 'logs.repair.refusedMods.pickHintNeoforge'
+                          : 'logs.repair.refusedMods.pickHint',
+                      )}
+                    </p>
                   {/if}
                 </div>
               {/if}

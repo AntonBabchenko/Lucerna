@@ -14,7 +14,7 @@
   import Spinner from '$lib/ui/Spinner.svelte';
   import StatusMessage from '$lib/ui/StatusMessage.svelte';
   import ServerCompareList from './ServerCompareList.svelte';
-  import { hasDifference, initialSelection, toChange } from './selection';
+  import { hasDifference, initialSelection, onlyExtra, toChange } from './selection';
 
   let {
     instanceId,
@@ -151,6 +151,11 @@
     })}
   </p>
 {:else if result?.kind === 'compared'}
+  {#if onlyExtra(result.difference)}
+    <p class="mb-2 text-sm text-primary" role="status" data-testid="compare-only-extra">
+      {$t('servers.compare.onlyExtra')}
+    </p>
+  {/if}
   {#if hasDifference(result.difference)}
     <ServerCompareList
       difference={result.difference}

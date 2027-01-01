@@ -185,14 +185,39 @@ pub fn compare(profile: &[KnownJar], server: &[KnownJar], named: &[Named]) -> Mo
             });
         }
     }
-    let by_name = |a: &str, b: &str| a.to_lowercase().cmp(&b.to_lowercase());
-    out.missing
-        .sort_by(|a, b| b.named.cmp(&a.named).then(by_name(&a.name, &b.name)));
-    out.different
-        .sort_by(|a, b| b.named.cmp(&a.named).then(by_name(&a.name, &b.name)));
-    out.extra
-        .sort_by(|a, b| b.named.cmp(&a.named).then(by_name(&a.name, &b.name)));
+    sort(&mut out);
     out
+}
+
+fn sort(diff: &mut ModDifference) {
+    let by_name = |a: &str, b: &str| a.to_lowercase().cmp(&b.to_lowercase());
+    diff.missing
+        .sort_by(|a, b| b.named.cmp(&a.named).then(by_name(&a.name, &b.name)));
+    diff.different
+        .sort_by(|a, b| b.named.cmp(&a.named).then(by_name(&a.name, &b.name)));
+    diff.extra
+        .sort_by(|a, b| b.named.cmp(&a.named).then(by_name(&a.name, &b.name)));
+}
+
+/// Put `titles` (by SHA-1, from the jars' own descriptors) in the place of names
+/// that are only file names.
+pub fn give_titles(diff: &mut ModDifference, titles: &HashMap<String, String>) {
+    let give = |name: &mut String, sha1: &str| {
+        if let Some(title) = titles.get(sha1) {
+            name.clone_from(title);
+        }
+    };
+    for m in &mut diff.missing {
+        give(&mut m.name, &m.server_sha1);
+    }
+    for m in &mut diff.different {
+        give(&mut m.name, &m.server_sha1);
+        give(&mut m.name, &m.old_sha1);
+    }
+    for m in &mut diff.extra {
+        give(&mut m.name, &m.sha1);
+    }
+    sort(diff);
 }
 
 /// Leave out what belongs to one side by its own descriptor: a server-only mod
@@ -426,6 +451,40 @@ mod tests {
             brief(&[unread("x", "x1")], &[unread("x", "x1")], &[]),
             "|||"
         );
+    }
+
+    #[test]
+    fn a_name_taken_from_the_file_is_told_from_a_given_one() {
+        let named = |name: &str, filename: &str| KnownJar {
+            name: name.into(),
+            filename: filename.into(),
+            ..jar("a", "1", "a1")
+        };
+        assert!(named("lootr-1.2", "lootr-1.2.jar").named_by_file());
+        assert!(named("lootr-1.2", "lootr-1.2.jar.disabled").named_by_file());
+        assert!(!named("Lootr", "lootr-1.2.jar").named_by_file());
+    }
+
+    #[test]
+    fn a_title_replaces_a_file_name_and_the_list_is_in_order_again() {
+        let p = [
+            jar("b", "1", "b1"),
+            jar("x", "1", "x1"),
+            jar("y", "1", "y1"),
+        ];
+        let s = [
+            jar("b", "2", "b2"),
+            jar("c", "1", "c1"),
+            jar("d", "1", "d1"),
+        ];
+        let mut d = compare(&p, &s, &[]);
+        let titles = [("b2", "Pair"), ("c1", "Zoo"), ("x1", "Zebra")]
+            .map(|(sha, t)| (sha.to_string(), t.to_string()));
+        give_titles(&mut d, &titles.into());
+        let names = |v: Vec<&String>| v.into_iter().cloned().collect::<Vec<_>>().join(",");
+        assert_eq!(names(d.missing.iter().map(|m| &m.name).collect()), "D,Zoo");
+        assert_eq!(names(d.different.iter().map(|m| &m.name).collect()), "Pair");
+        assert_eq!(names(d.extra.iter().map(|m| &m.name).collect()), "Y,Zebra");
     }
 
     #[test]

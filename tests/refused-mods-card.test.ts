@@ -201,6 +201,24 @@ describe('RefusedModsCard', () => {
     expect(screen.queryByTestId('refused-put-lootr')).toBeNull();
   });
 
+  it('sends the user for the version only to a screen that shows it', async () => {
+    resolved(exact('lootr', '1.3', false));
+    ipc.modsVersions.mockResolvedValue({
+      status: 'ok',
+      data: [{ version_id: 'v1', version_number: '1.1' }],
+    });
+    const unsaid = { ...lootr, server_version: null };
+    const forge = show([unsaid], { loader: 'forge' });
+    await fireEvent.click(await screen.findByTestId('refused-pick-lootr'));
+    expect(await screen.findByText(/disconnect screen/)).toBeTruthy();
+    forge.unmount();
+    // NeoForge shows the number of its protocol there, not the mod's version.
+    show([unsaid]);
+    await fireEvent.click(await screen.findByTestId('refused-pick-lootr'));
+    expect(await screen.findByText(/NeoForge doesn't say/)).toBeTruthy();
+    expect(screen.queryByText(/disconnect screen/)).toBeNull();
+  });
+
   it('sends a mod nobody has to the search, by the name the game printed', async () => {
     resolved({ tier: 'unresolved' });
     const onSearch = vi.fn();

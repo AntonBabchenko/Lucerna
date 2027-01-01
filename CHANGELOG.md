@@ -58,6 +58,9 @@ behaviour is worth knowing, it is stated as a property of the feature under
   join through that one.
 - **Turning a mod on or off never replaces another file.** If the folder already
   held a different jar under the name the mod was about to get, that jar was lost.
+- **Forge and NeoForge mods added from a file keep their own name.** The list showed
+  the name of the file instead, such as `lootr-neoforge-1.21.1`. Mods added before
+  keep the name they have.
   Lucerna now refuses and names the file.
 
 ### Fixed

@@ -119,6 +119,22 @@ describe('ServerCompare', () => {
     expect(on.onApplied).not.toHaveBeenCalled();
   });
 
+  it('says that the server has nothing more to ask when only own mods are left', async () => {
+    const own = { ...none, extra: difference.extra };
+    ipc.serverCompareMods.mockResolvedValueOnce(answer(own));
+    show();
+    expect(await screen.findByTestId('compare-only-extra')).toBeTruthy();
+    expect(box('extra:pj').checked).toBe(false);
+  });
+
+  it('does not say so while a file could not be compared', async () => {
+    const own = { ...none, extra: difference.extra, unread: ['x.jar'] };
+    ipc.serverCompareMods.mockResolvedValueOnce(answer(own));
+    show();
+    await screen.findByTestId('compare-unread');
+    expect(screen.queryByTestId('compare-only-extra')).toBeNull();
+  });
+
   it('cannot apply nothing', async () => {
     ipc.serverCompareMods.mockResolvedValue(answer({ ...none, extra: difference.extra }));
     show();

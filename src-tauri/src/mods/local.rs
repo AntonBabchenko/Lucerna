@@ -333,11 +333,11 @@ pub fn read_jar_meta(jar_bytes: &[u8]) -> Result<JarMeta, Error> {
         None
     };
 
-    // Best-effort MC version + display name — only from the simple JSON
-    // descriptors (`fabric.mod.json`, legacy `mcmod.info`). `mods.toml` /
-    // `quilt.mod.json` are not parsed for content in v1.
+    // Best-effort MC version, only from the simple JSON descriptors
+    // (`fabric.mod.json`, legacy `mcmod.info`), and display name, from any.
     let mut mc_version = None;
     let mut display_name = None;
+    let mut legacy_name = None;
     if let Some(txt) = entry_text(&mut zip, "fabric.mod.json") {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
             display_name = v.get("name").and_then(|x| x.as_str()).map(String::from);
@@ -356,7 +356,7 @@ pub fn read_jar_meta(jar_bytes: &[u8]) -> Result<JarMeta, Error> {
                     .and_then(|a| a.first())
             });
             if let Some(m) = first {
-                display_name = m.get("name").and_then(|x| x.as_str()).map(String::from);
+                legacy_name = m.get("name").and_then(|x| x.as_str()).map(String::from);
                 mc_version = m
                     .get("mcversion")
                     .and_then(|x| x.as_str())
@@ -364,6 +364,25 @@ pub fn read_jar_meta(jar_bytes: &[u8]) -> Result<JarMeta, Error> {
             }
         }
     }
+    // The old format last: newer jars still carry it, often with a template's name.
+    for descriptor in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+        if display_name.is_none() {
+            display_name = entry_text(&mut zip, descriptor)
+                .and_then(|txt| crate::mods::forge_descriptor::display_name(&txt));
+        }
+    }
+    if display_name.is_none() {
+        display_name = entry_text(&mut zip, "quilt.mod.json")
+            .and_then(|txt| serde_json::from_str::<serde_json::Value>(&txt).ok())
+            .and_then(|v| {
+                v.pointer("/quilt_loader/metadata/name")?
+                    .as_str()
+                    .map(String::from)
+            });
+    }
+    let display_name = display_name
+        .or(legacy_name)
+        .filter(|name| !name.trim().is_empty() && !name.contains("${"));
 
     Ok(JarMeta {
         families,
@@ -2548,6 +2567,30 @@ modId=\"evilseagull\"
         let m = read_jar_meta(&j).unwrap();
         assert_eq!(m.families, vec![LoaderFamily::Forge]);
         assert_eq!(m.loader_label.as_deref(), Some("NeoForge"));
+    }
+
+    #[test]
+    fn reads_the_display_name_from_every_descriptor() {
+        let toml = |name: &str| {
+            format!("[[mods]]\nmodId=\"a\"\ndisplayName=\"{name}\"\n[[mods]]\nmodId=\"b\"\ndisplayName=\"B\"\n")
+        };
+        let of = |entries: &[(&str, &str)]| read_jar_meta(&jar(entries)).unwrap().display_name;
+        let (neo, forge) = (toml("Traveler's Backpack"), toml("Forge name"));
+        let quilt = r#"{"quilt_loader":{"id":"a","metadata":{"name":"Quilted"}}}"#;
+        let mcmod = r#"[{"modid":"examplemod","name":"Example Mod"}]"#;
+        assert_eq!(
+            of(&[("META-INF/neoforge.mods.toml", &neo)]).as_deref(),
+            Some("Traveler's Backpack")
+        );
+        // A leftover of the old format does not outvote the file the loader reads.
+        assert_eq!(
+            of(&[("META-INF/mods.toml", &forge), ("mcmod.info", mcmod)]).as_deref(),
+            Some("Forge name")
+        );
+        assert_eq!(of(&[("quilt.mod.json", quilt)]).as_deref(), Some("Quilted"));
+        // Never the build's unfilled placeholder, nor an empty name.
+        assert_eq!(of(&[("META-INF/mods.toml", &toml("${mod_name}"))]), None);
+        assert_eq!(of(&[("META-INF/mods.toml", &toml(" "))]), None);
     }
 
     #[test]

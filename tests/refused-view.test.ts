@@ -1,6 +1,6 @@
 import { expect, it, describe as suite } from 'vitest';
 import type { ModFix, RefusedMod, ResolvedCandidate, ResolveTier } from '$lib/ipc/bindings';
-import { actionsOf, describe, wantedOf } from '$lib/logs/refused-view';
+import { actionsOf, describe, searchMayHelp, wantedOf } from '$lib/logs/refused-view';
 
 const mod = (fix: ModFix, over: Partial<RefusedMod> = {}): RefusedMod => ({
   id: 'lootr',
@@ -88,5 +88,15 @@ suite('what a refused mod offers', () => {
     const extra = mod({ kind: 'disable', sha1: 'aa', needed_by: [] }, { installed_version: '1.1' });
     expect(kinds(extra)).toEqual(['disable']);
     expect(said(extra)).toEqual(['have', 'serverNone']);
+  });
+});
+
+suite('searchMayHelp', () => {
+  const of = (pattern_id: string) => ({ pattern_id });
+  it('a refusal that names its mods leaves nothing to search for', () => {
+    expect(searchMayHelp(of('server-mod-mismatch'))).toBe(false);
+    expect(searchMayHelp(of('server-mod-check-dropped'))).toBe(true);
+    expect(searchMayHelp(of('out-of-memory'))).toBe(true);
+    expect(searchMayHelp(null)).toBe(true);
   });
 });

@@ -108,6 +108,14 @@ fn as_tables(v: &toml::Value) -> Vec<&toml::Table> {
     }
 }
 
+/// The display name of the first mod a descriptor declares. `None` when it
+/// declares none or is not valid TOML: the caller then has no name to show.
+pub fn display_name(text: &str) -> Option<String> {
+    let root: toml::Table = text.parse().ok()?;
+    let first = as_tables(root.get("mods")?).into_iter().next()?;
+    first.get("displayName")?.as_str().map(str::to_string)
+}
+
 /// Parse a descriptor. `None` means "not valid TOML" — the caller falls back to
 /// the regex scanner. A valid descriptor that simply declares nothing yields an
 /// empty [`ForgeDescriptor`], which is a different (and correct) outcome.

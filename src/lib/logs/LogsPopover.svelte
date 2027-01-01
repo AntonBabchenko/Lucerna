@@ -42,6 +42,7 @@
   import Spinner from '$lib/ui/Spinner.svelte';
   import BusyButton from '$lib/ui/BusyButton.svelte';
   import { DIAGNOSIS_COPY } from '$lib/logs/diagnosis-copy';
+  import { searchMayHelp } from '$lib/logs/refused-view';
   import LogHintBadge from '$lib/logs/LogHintBadge.svelte';
   import LogHintCard from '$lib/logs/LogHintCard.svelte';
   import {
@@ -1263,7 +1264,7 @@
             }}
           />
           <!-- Diagnosed or not: a search finds the mod when the log does not name it. -->
-          {#if instanceId !== null && hasEnabledMods && (crashed || showCrashContext)}
+          {#if instanceId !== null && hasEnabledMods && (crashed || (showCrashContext && searchMayHelp(diagnosis)))}
             <div
               class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 text-xs text-secondary"
             >

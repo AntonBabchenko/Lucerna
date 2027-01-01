@@ -2575,6 +2575,7 @@
         "search": "Search in Add-ons",
         "pickVersion": "Pick a version…",
         "pickHint": "The version you need is on the disconnect screen in the game.",
+        "pickHintNeoforge": "NeoForge doesn't say which version the server has. Ask the server's owner.",
         "versionOf": "Version of {name}",
         "noVersions": "The catalogue has no versions for this Minecraft and loader.",
         "neededBy": "Other enabled mods need it: {names}",
@@ -5076,6 +5077,7 @@
       "note": "Nothing to download: the files come from your server. A disabled mod can be enabled again.",
       "same": "The profile's mods match the server's mods.",
       "sameAfterRefusal": "The profile's mods match the server's mods now. Join again; if the server still refuses, the set of mods is not the reason.",
+      "onlyExtra": "The profile has all of the server's mods in the same versions.",
       "unread": "Couldn't read and compare: {names}",
       "otherPlatform": "This profile does not fit: the server runs Minecraft {serverMc} with {serverLoader}, the profile has {profileMc} with {profileLoader}.",
       "queued": "The mods will be fixed after you close the game."

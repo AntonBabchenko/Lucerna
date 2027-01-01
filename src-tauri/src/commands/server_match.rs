@@ -173,6 +173,32 @@ pub async fn server_compare_mods(
         }
     }
     compare::drop_one_sided(&mut difference, &sides);
+    let mut titles = std::collections::HashMap::new();
+    let shown = difference
+        .missing
+        .iter()
+        .map(|m| (&server_mods, &on_server, &m.server_sha1))
+        .chain(
+            difference
+                .different
+                .iter()
+                .map(|m| (&profile_mods, &profile, &m.old_sha1)),
+        )
+        .chain(
+            difference
+                .extra
+                .iter()
+                .map(|m| (&profile_mods, &profile, &m.sha1)),
+        );
+    for (dir, jars, sha1) in shown {
+        let Some(jar) = jars.iter().find(|j| j.sha1 == *sha1 && j.named_by_file()) else {
+            continue;
+        };
+        if let Some(title) = mod_lookup::title(dir, &jar.filename).await {
+            titles.insert(sha1.clone(), title);
+        }
+    }
+    compare::give_titles(&mut difference, &titles);
     for extra in &mut difference.extra {
         extra.needed_by = server_fix::needed_by(&parsed, &extra.sha1)?;
     }
@@ -349,32 +375,15 @@ async fn server_jars(
     by_title: bool,
 ) -> Result<Vec<KnownJar>> {
     let records = server_records(mods).await?;
-    let nameless: Vec<String> = records
-        .iter()
-        .filter(|r| r.name.is_none())
-        .map(|r| r.sha1.clone())
-        .collect();
-    let mut rows: Vec<InstalledMod> = records
+    let rows: Vec<InstalledMod> = records
         .iter()
         .map(|r| match_client::row_for(r, None))
         .collect();
     let titles = if by_title {
         mod_lookup::titles(mods, &rows).await
     } else {
-        let asked: Vec<InstalledMod> = rows
-            .iter()
-            .filter(|m| nameless.iter().any(|s| s.eq_ignore_ascii_case(&m.sha1)))
-            .cloned()
-            .collect();
-        mod_lookup::titles(mods, &asked).await
+        Default::default()
     };
-    for row in &mut rows {
-        if nameless.iter().any(|s| s.eq_ignore_ascii_case(&row.sha1)) {
-            if let Some(title) = titles.get(&row.sha1) {
-                row.name = title.clone();
-            }
-        }
-    }
     let parsed = crate::mods::preflight::parse_rows(
         mods,
         rows.clone(),

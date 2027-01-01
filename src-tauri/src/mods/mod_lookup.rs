@@ -31,7 +31,18 @@ pub struct KnownJar {
     pub readable: bool,
 }
 
+/// Nobody gave this mod a name: the jar's file name stands for it.
+pub fn is_file_name(name: &str, filename: &str) -> bool {
+    name == filename
+        .trim_end_matches(".disabled")
+        .trim_end_matches(".jar")
+}
+
 impl KnownJar {
+    pub fn named_by_file(&self) -> bool {
+        is_file_name(&self.name, &self.filename)
+    }
+
     /// The version to show: the jar's own, else the platform's label.
     pub fn version(&self) -> Option<String> {
         self.ids
@@ -108,19 +119,23 @@ pub async fn titles(
 ) -> HashMap<String, String> {
     let mut out = HashMap::new();
     for m in installed {
-        let Some(bytes) = crate::mods::local::read_jar_for(mods_dir, &m.filename).await else {
-            continue;
-        };
-        match read_jar_meta(&bytes) {
-            Ok(meta) => {
-                if let Some(name) = meta.display_name {
-                    out.insert(m.sha1.clone(), name);
-                }
-            }
-            // The jar then has no title, and a mod named by that title is
-            // reported as not found here; the log says which jar.
-            Err(e) => crate::diag!("[server mods] no display name from {}: {e}", m.filename),
+        if let Some(title) = title(mods_dir, &m.filename).await {
+            out.insert(m.sha1.clone(), title);
         }
     }
     out
+}
+
+/// The display name the descriptor of one jar declares.
+pub async fn title(mods_dir: &std::path::Path, filename: &str) -> Option<String> {
+    let bytes = crate::mods::local::read_jar_for(mods_dir, filename).await?;
+    match read_jar_meta(&bytes) {
+        Ok(meta) => meta.display_name,
+        // The jar then has no title, and a mod named by that title is
+        // reported as not found here; the log says which jar.
+        Err(e) => {
+            crate::diag!("[server mods] no display name from {filename}: {e}");
+            None
+        }
+    }
 }

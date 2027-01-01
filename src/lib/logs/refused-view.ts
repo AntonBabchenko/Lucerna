@@ -4,6 +4,7 @@
 
 import type { TranslationKey } from '$lib/i18n/keys.generated';
 import type {
+  Diagnosis,
   ModSource,
   RefusedMod,
   ResolvedCandidate,
@@ -131,3 +132,10 @@ export function describe(m: RefusedMod, tier: ResolveTier | undefined): Said[] {
   }
   return out;
 }
+
+/**
+ * Whether searching for the mod that breaks the game may help with this log. A
+ * refusal that names its mods leaves nothing to look for: the game is fine.
+ */
+export const searchMayHelp = (d: Pick<Diagnosis, 'pattern_id'> | null): boolean =>
+  d?.pattern_id !== 'server-mod-mismatch';

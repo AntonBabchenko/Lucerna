@@ -10,6 +10,7 @@ use specta::Type;
 
 use crate::error::{Error, Result};
 use crate::journal::{content_versioned, ContentAction, JournalEvent};
+use crate::mods::mod_lookup::{is_file_name, title};
 use crate::mods::platform::InstalledMod;
 use crate::mods::store::{self, StageError};
 use crate::mods::{installed, txn};
@@ -57,7 +58,10 @@ pub fn row_for(r: &ServerInstalledRecord, old: Option<&InstalledMod>) -> Install
         name: r
             .name
             .clone()
-            .or_else(|| old.map(|o| o.name.clone()))
+            .or_else(|| {
+                old.filter(|o| !is_file_name(&o.name, &o.filename))
+                    .map(|o| o.name.clone())
+            })
             .unwrap_or_else(|| r.filename.trim_end_matches(".jar").to_string()),
         version_number: r.version_number.clone(),
         installed_at: chrono::Utc::now().to_rfc3339(),
@@ -78,7 +82,7 @@ pub async fn apply(
 ) -> Result<Vec<JournalEvent>> {
     let lock = txn::lock(instance_root).await;
     let rows = installed::list(instance_root).await?;
-    let (plan, steps) = plan(instance_root, server, records, &rows, change).await?;
+    let (plan, steps) = plan(instance_root, server, server_mods, records, &rows, change).await?;
     let txn = txn::begin(lock, plan).await?;
     let outcome = carry_out(&txn, server_mods, steps).await;
     txn.finish(outcome).await
@@ -105,6 +109,7 @@ enum Source<'a> {
 async fn plan<'a>(
     instance_root: &Path,
     server: &str,
+    server_mods: &Path,
     records: &'a [ServerInstalledRecord],
     rows: &[InstalledMod],
     change: &MatchChange,
@@ -129,7 +134,12 @@ async fn plan<'a>(
             .find(|m| m.sha1.eq_ignore_ascii_case(server_sha1))
         {
             None => {
-                let row = row_for(record, old);
+                let mut row = row_for(record, old);
+                if is_file_name(&row.name, &row.filename) {
+                    if let Some(title) = title(server_mods, &record.filename).await {
+                        row.name = title;
+                    }
+                }
                 steps.push(Step {
                     from: Source::Server(record),
                     to: record.filename.clone(),
@@ -377,6 +387,63 @@ mod tests {
         }
     }
 
+    /// A jar the server knows only by its file name.
+    fn nameless_on_server(w: &mut World, filename: &str, title: &str) -> String {
+        use std::io::Write;
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        zip.start_file(
+            "META-INF/neoforge.mods.toml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        write!(zip, "[[mods]]\nmodId=\"m\"\ndisplayName=\"{title}\"\n").unwrap();
+        let bytes = zip.finish().unwrap().into_inner();
+        std::fs::write(w.dir.path().join("server").join(filename), &bytes).unwrap();
+        let sha1 = hex::encode(Sha1::digest(&bytes));
+        w.records.push(ServerInstalledRecord {
+            filename: filename.into(),
+            sha1: sha1.clone(),
+            source: None,
+            project_id: None,
+            version_id: None,
+            name: None,
+            version_number: None,
+            enrich_attempted: true,
+        });
+        sha1
+    }
+
+    #[tokio::test]
+    async fn a_copied_mod_gets_its_own_name_and_a_replaced_one_keeps_a_given_name() {
+        let mut w = World::new();
+        let new = nameless_on_server(&mut w, "pack-1.jar", "Backpack");
+        let lootr = nameless_on_server(&mut w, "lootr-2.jar", "Lootr");
+        let toms = nameless_on_server(&mut w, "toms-2.jar", "Tom's (jar)");
+        let old_lootr = w.in_profile("lootr-1.jar", "lootr-1", true).await;
+        let old_toms = w.in_profile("toms-1.jar", "Tom's", true).await;
+        let replace =
+            [(old_lootr, lootr), (old_toms, toms)].map(|(old_sha1, server_sha1)| MatchReplace {
+                old_sha1,
+                server_sha1,
+            });
+        w.apply(MatchChange {
+            add: vec![new],
+            replace: replace.into(),
+            enable: vec![],
+            disable: vec![],
+        })
+        .await
+        .unwrap();
+        let mut names: Vec<String> = installed::list(&w.root())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|m| m.name)
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Backpack", "Lootr", "Tom's"]);
+    }
+
     #[tokio::test]
     async fn copies_replaces_and_switches_in_one_go() {
         let mut w = World::new();
@@ -505,9 +572,16 @@ mod tests {
             let root = w.root();
             let lock = txn::lock(&root).await;
             let rows = installed::list(&root).await.unwrap();
-            let (plan, steps) = super::plan(&root, "Dacha", &w.records, &rows, &change)
-                .await
-                .unwrap();
+            let (plan, steps) = super::plan(
+                &root,
+                "Dacha",
+                &w.dir.path().join("server"),
+                &w.records,
+                &rows,
+                &change,
+            )
+            .await
+            .unwrap();
             let txn = txn::begin(lock, plan).await.unwrap();
             carry_out(&txn, &w.dir.path().join("server"), steps)
                 .await

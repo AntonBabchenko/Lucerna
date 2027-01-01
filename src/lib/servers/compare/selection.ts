@@ -70,3 +70,7 @@ export function fittingProfiles(
   );
   return [...fit.filter(tied), ...fit.filter((i) => !tied(i))];
 }
+
+/** All of the server's mods are here; the profile only has mods of its own on top. */
+export const onlyExtra = (d: ModDifference): boolean =>
+  d.missing.length + d.different.length + d.unread.length === 0 && d.extra.length > 0;
