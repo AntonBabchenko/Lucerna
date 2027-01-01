@@ -15,7 +15,14 @@ const { connectivity, running, firewallStatus, firewallAddRule, publicAddress } 
 );
 
 vi.mock('$lib/servers/server-state.svelte', () => ({
-  serverState: { connectivity, running, firewallStatus, firewallAddRule, publicAddress },
+  serverState: {
+    list: [],
+    connectivity,
+    running,
+    firewallStatus,
+    firewallAddRule,
+    publicAddress,
+  },
 }));
 
 // navigator.clipboard is not available in jsdom.
@@ -46,7 +53,7 @@ describe('ServerConnectCard firewall banner', () => {
     firewallStatus.mockResolvedValue('needs_rule');
     firewallAddRule.mockResolvedValue({ ok: true });
 
-    render(ServerConnectCard, { serverId: 'srv-1' });
+    render(ServerConnectCard, { serverId: 'srv-1', instances: [] });
 
     expect(await screen.findByText('Add firewall rule')).toBeTruthy();
     expect(await screen.findByText('Windows Firewall may be blocking friends')).toBeTruthy();
@@ -57,7 +64,7 @@ describe('ServerConnectCard firewall banner', () => {
     firewallStatus.mockResolvedValue('needs_rule');
     firewallAddRule.mockResolvedValue({ ok: true });
 
-    render(ServerConnectCard, { serverId: 'srv-1' });
+    render(ServerConnectCard, { serverId: 'srv-1', instances: [] });
 
     const btn = await screen.findByRole('button', { name: 'Add firewall rule' });
     fireEvent.click(btn);
@@ -72,7 +79,7 @@ describe('ServerConnectCard firewall banner', () => {
     running.mockReturnValue(true);
     firewallStatus.mockResolvedValue('allowed');
 
-    render(ServerConnectCard, { serverId: 'srv-1' });
+    render(ServerConnectCard, { serverId: 'srv-1', instances: [] });
 
     // Wait for any async rendering to settle.
     await screen.findByText(/On your network/i);
@@ -83,7 +90,7 @@ describe('ServerConnectCard firewall banner', () => {
     running.mockReturnValue(true);
     firewallStatus.mockResolvedValue('not_applicable');
 
-    render(ServerConnectCard, { serverId: 'srv-1' });
+    render(ServerConnectCard, { serverId: 'srv-1', instances: [] });
 
     await screen.findByText(/On your network/i);
     expect(screen.queryByText('Windows Firewall may be blocking friends')).toBeNull();
@@ -94,7 +101,7 @@ describe('ServerConnectCard firewall banner', () => {
     running.mockReturnValue(false);
     firewallStatus.mockResolvedValue('needs_rule');
 
-    render(ServerConnectCard, { serverId: 'srv-1' });
+    render(ServerConnectCard, { serverId: 'srv-1', instances: [] });
 
     expect(await screen.findByText('Start the server to get a join address.')).toBeTruthy();
     expect(screen.queryByText('Windows Firewall may be blocking friends')).toBeNull();

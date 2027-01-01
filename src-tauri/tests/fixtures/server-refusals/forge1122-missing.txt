@@ -1,0 +1,2 @@
+[19:15:20] [Client thread/INFO] [net.minecraft.client.multiplayer.GuiConnecting]: Connecting to 127.0.0.1, 25595
+[19:15:21] [Netty Client IO #1/INFO] [FML]: Unexpected packet during modded negotiation - assuming vanilla or keepalives : net.minecraft.network.play.server.SPacketDisconnect

@@ -202,6 +202,7 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   mods_platform_auth: 'clean',
   mods_distribution_disabled: 'clean',
   mods_not_found: 'clean',
+  server_match_stale: 'clean',
   mod_version_not_for_instance: 'clean',
   mods_platform_unsupported: 'clean',
   changelog_unsupported: 'clean',
@@ -868,6 +869,8 @@ export function formatError(e: IpcError): string {
       return translate('errors.modsPlatformUnreachable');
     case 'mods_distribution_disabled':
       return translate('errors.modsDistributionDisabled', { source: e.source });
+    case 'server_match_stale':
+      return translate('errors.serverMatchStale');
     case 'mods_not_found':
       return translate('errors.modsNotFound', { source: e.source });
     case 'mod_version_not_for_instance':

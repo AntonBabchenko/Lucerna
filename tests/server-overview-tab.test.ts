@@ -66,7 +66,7 @@ describe('ServerOverviewTab', () => {
 
   it('shows version, core with loader version, and the heap label on the Server card', async () => {
     await seed([makeServer('srv-1')]);
-    render(ServerOverviewTab, { serverId: 'srv-1' });
+    render(ServerOverviewTab, { serverId: 'srv-1', instances: [] });
     const card = screen.getByTestId('server-overview-server-card');
     expect(card.textContent).toContain('1.21');
     expect(card.textContent).toContain('Fabric (0.16.0)');
@@ -75,14 +75,14 @@ describe('ServerOverviewTab', () => {
 
   it('says the version is not recorded instead of leaving a blank', async () => {
     await seed([{ ...makeServer('srv-1'), mc_version: '' }]);
-    render(ServerOverviewTab, { serverId: 'srv-1' });
+    render(ServerOverviewTab, { serverId: 'srv-1', instances: [] });
     const card = screen.getByTestId('server-overview-server-card');
     expect(card.textContent).toContain('Not recorded');
   });
 
   it('renders both cards, with the console card spanning the full grid width', async () => {
     await seed([makeServer('srv-1')]);
-    render(ServerOverviewTab, { serverId: 'srv-1' });
+    render(ServerOverviewTab, { serverId: 'srv-1', instances: [] });
     expect(screen.getByTestId('server-overview-server-card')).toBeTruthy();
     const consoleCard = screen.getByTestId('server-overview-console-card');
     expect(consoleCard.getAttribute('style')).toContain('grid-column: 1 / -1');
@@ -90,7 +90,7 @@ describe('ServerOverviewTab', () => {
 
   it('renders no cards for an unknown serverId', async () => {
     await seed([makeServer('srv-1')]);
-    render(ServerOverviewTab, { serverId: 'no-such-server' });
+    render(ServerOverviewTab, { serverId: 'no-such-server', instances: [] });
     expect(screen.queryByTestId('server-overview-server-card')).toBeNull();
     expect(screen.queryByTestId('server-overview-console-card')).toBeNull();
   });

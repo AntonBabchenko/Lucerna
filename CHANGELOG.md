@@ -49,6 +49,11 @@ behaviour is worth knowing, it is stated as a property of the feature under
   pack's mods, the ones you added and the libraries, and you can make groups of
   your own. A group of yours turns on or off as a whole, and Lucerna asks first
   when other mods need it.
+- **See which mods don't match the server.** When a server refuses you over mods,
+  the Logs window lists them with a button for each: install, switch the version,
+  enable or disable. For your own server Lucerna compares both sides and copies
+  what is missing from it; "Compare with a profile…" on the server's Overview does
+  that before you join.
 - **Minecraft's own Java settings on 26.1 and newer.** On a computer with 16 GB of
   memory or more, an instance now starts with the Java settings Mojang ships for its
   version, unless you gave it another Java version. The memory and Java arguments you
@@ -56,6 +61,15 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ### Fixed
 
+- **A server's Overview no longer offers your router's address.** Among the
+  addresses for friends on your network it listed the router too, and nobody could
+  join through that one.
+- **Turning a mod on or off never replaces another file.** If the folder already
+  held a different jar under the name the mod was about to get, that jar was lost.
+  Lucerna now refuses and names the file.
+- **Forge and NeoForge mods added from a file keep their own name.** The list showed
+  the name of the file instead, such as `lootr-neoforge-1.21.1`. Mods added before
+  keep the name they have.
 - **Offline accounts no longer ask Mojang for a skin.** The launcher sent the
   account's UUID on startup to look for a picture that could not exist. The
   lookup for Microsoft accounts is now described in `PRIVACY.md`.

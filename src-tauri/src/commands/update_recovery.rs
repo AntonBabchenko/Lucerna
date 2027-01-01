@@ -279,9 +279,11 @@ fn report_entry(
 ) -> (RecoveredOperation, RecoveryOutcome) {
     let operation = match kind {
         Some(txn::TxnKind::DataCopy { source }) => RecoveredOperation::DataCopy { source },
-        Some(txn::TxnKind::PackUpdate { .. } | txn::TxnKind::ModUpdate { .. }) => {
-            RecoveredOperation::Update
-        }
+        Some(
+            txn::TxnKind::PackUpdate { .. }
+            | txn::TxnKind::ModUpdate { .. }
+            | txn::TxnKind::ServerMatch { .. },
+        ) => RecoveredOperation::Update,
         None => RecoveredOperation::Unknown,
     };
     let outcome = match outcome {

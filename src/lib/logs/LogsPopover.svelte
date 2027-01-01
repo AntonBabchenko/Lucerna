@@ -13,6 +13,7 @@
   import { locale, t } from '$lib/i18n';
   import { formatSize } from '$lib/format/size';
   import { formatDateTime } from '$lib/format/date-time';
+  import { modBrowserNav } from '$lib/settings/state.svelte';
   import LogDiagnosisBanner from '$lib/logs/LogDiagnosisBanner.svelte';
   import { bisectState, openBisect } from '$lib/bisect/bisect.svelte';
   import { latestDiagnosis, refreshDiagnosis } from '$lib/logs/log-diagnosis.svelte';
@@ -41,6 +42,7 @@
   import Spinner from '$lib/ui/Spinner.svelte';
   import BusyButton from '$lib/ui/BusyButton.svelte';
   import { DIAGNOSIS_COPY } from '$lib/logs/diagnosis-copy';
+  import { searchMayHelp } from '$lib/logs/refused-view';
   import LogHintBadge from '$lib/logs/LogHintBadge.svelte';
   import LogHintCard from '$lib/logs/LogHintCard.svelte';
   import {
@@ -1250,9 +1252,19 @@
         <!-- Main content area -->
         <section class="flex-1 flex flex-col overflow-hidden">
           <!-- Latest-log diagnosis banner: always bound to latest, independent of selected file -->
-          <LogDiagnosisBanner {instanceId} {instanceName} {mcVersion} {loader} {gameRunning} />
+          <LogDiagnosisBanner
+            {instanceId}
+            {instanceName}
+            {mcVersion}
+            {loader}
+            {gameRunning}
+            onSearchAddons={(query) => {
+              open = false;
+              modBrowserNav.value = { view: 'browse', query };
+            }}
+          />
           <!-- Diagnosed or not: a search finds the mod when the log does not name it. -->
-          {#if instanceId !== null && hasEnabledMods && (crashed || showCrashContext)}
+          {#if instanceId !== null && hasEnabledMods && (crashed || (showCrashContext && searchMayHelp(diagnosis)))}
             <div
               class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 text-xs text-secondary"
             >

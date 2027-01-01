@@ -90,9 +90,12 @@ export const cfKeyVersion = $state<{ value: number }>({ value: 0 });
 // attention item sets it to «Проблемы» (`issues`, the one problem view —
 // «Несовместимые» was folded into it): navigating to 140 unfiltered rows left
 // the user with no way to tell WHICH mods the warning meant.
+// `query` opens the catalogue of mods with this search (a mod a server named
+// that Lucerna could not find for sure).
 export type ModBrowserNav = {
   view: 'browse' | 'installed';
   filter?: 'issues';
+  query?: string;
   /** Installed: show this mod's row (the result of a mod search). */
   locate?: { sha1: string; name: string };
 };

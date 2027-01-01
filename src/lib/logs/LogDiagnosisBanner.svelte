@@ -1,6 +1,14 @@
 <script lang="ts">
   import { t } from '$lib/i18n';
-  import { commands, type LoaderKind, type RepairChoice, type RepairPlan } from '$lib/ipc/bindings';
+  import { untrack } from 'svelte';
+  import {
+    commands,
+    type LoaderKind,
+    type RepairChoice,
+    type RepairPlan,
+    type ServerRefusal,
+  } from '$lib/ipc/bindings';
+  import { formatError } from '$lib/ipc/format-error';
   import { DIAGNOSIS_COPY } from '$lib/logs/diagnosis-copy';
   import {
     diagnosisStatus,
@@ -10,11 +18,13 @@
   import { enqueueRepair } from '$lib/logs/repair-ops.svelte';
   import { deferOrRunRepair } from '$lib/logs/deferred-repairs.svelte';
   import RepairConfirmCard from '$lib/logs/RepairConfirmCard.svelte';
-  import MissingModsRepairCard from '$lib/logs/MissingModsRepairCard.svelte';
-  import BlockingModsRepairCard from '$lib/logs/BlockingModsRepairCard.svelte';
+  import RefusedModsCard from '$lib/logs/RefusedModsCard.svelte';
   import FixModRepairCard from '$lib/logs/FixModRepairCard.svelte';
   import BusyButton from '$lib/ui/BusyButton.svelte';
   import Banner from '$lib/ui/Banner.svelte';
+  import Spinner from '$lib/ui/Spinner.svelte';
+  import StatusMessage from '$lib/ui/StatusMessage.svelte';
+  import ServerCompare from '$lib/servers/compare/ServerCompare.svelte';
   import { diagnosisDismiss } from '$lib/ui/diagnosis-dismiss.svelte';
   import { logDiagnosisSignature } from '$lib/logs/log-diagnosis-view';
 
@@ -24,12 +34,15 @@
     mcVersion,
     loader,
     gameRunning = false,
+    onSearchAddons = () => {},
   }: {
     instanceId: string | null;
     instanceName: string | null;
     mcVersion: string | null;
     loader: LoaderKind | null;
     gameRunning?: boolean;
+    /** Look for a mod by name in Add-ons (the Logs window closes for it). */
+    onSearchAddons?: (query: string) => void;
   } = $props();
 
   const status = $derived(diagnosisStatus());
@@ -45,6 +58,49 @@
       signature !== null &&
       diagnosisDismiss.isDismissed(`log:${instanceId}`, signature),
   );
+
+  // A server refused the player over mods: there is no one plan to confirm, the
+  // banner itself lists what differs.
+  const refusalPath = $derived(
+    diag?.repair === 'match_server_mods' ? (latestDiagnosis()?.path ?? null) : null,
+  );
+  let refusal = $state<ServerRefusal | null>(null);
+  let refusalError = $state<string | null>(null);
+  let refusalTicket = 0;
+  // An own server whose mods turned out to match: the headline must not say otherwise.
+  let sidesMatch = $state(false);
+  const ownServer = $derived(refusalPath === null ? null : (refusal?.own_server ?? null));
+
+  async function loadRefusal(id: string, path: string) {
+    const mine = ++refusalTicket;
+    refusal = null;
+    refusalError = null;
+    sidesMatch = false;
+    const res = await commands.readServerRefusal(id, path);
+    if (mine !== refusalTicket) return;
+    if (res.status === 'error') refusalError = formatError(res.error);
+    // No refusal in it any more: the log was rewritten since it was diagnosed.
+    else refusal = res.data ?? { own_server: null, mods: [] };
+  }
+
+  $effect(() => {
+    // The signature: the same file with another refusal in it is another list.
+    void signature;
+    const id = instanceId;
+    const path = refusalPath;
+    if (id === null || path === null) return;
+    untrack(() => void loadRefusal(id, path));
+  });
+
+  const title = $derived.by(() => {
+    if (ownServer !== null && !sidesMatch)
+      return $t('servers.compare.bannerTitle', { server: ownServer.name });
+    return copy ? $t(copy.title) : (diag?.title ?? '');
+  });
+
+  function dismiss() {
+    if (instanceId && signature) diagnosisDismiss.dismiss(`log:${instanceId}`, signature);
+  }
 
   let repairPlan = $state<RepairPlan | null>(null);
   let repairLoading = $state(false);
@@ -93,41 +149,68 @@
        (it renders conditionally after a run, not on mount) — matches the server
        banner. -->
   <Banner
-    title={copy ? $t(copy.title) : diag.title}
+    {title}
     icon="warning"
     role="alert"
     class="mb-3"
     dataTestid="log-diagnosis-banner"
     dataTourCtx="logs-diagnosis"
     dismissTestid="log-diagnosis-dismiss"
-    onDismiss={() =>
-      instanceId && signature && diagnosisDismiss.dismiss(`log:${instanceId}`, signature)}
+    onDismiss={dismiss}
   >
-    <p class="mt-1 text-sm">{copy ? $t(copy.explanation) : diag.explanation}</p>
-    <p class="mt-1 text-sm">
-      <span class="font-semibold">{$t('logs.diagnosis.whatToTry')}</span>
-      {copy ? $t(copy.recommendation) : diag.recommendation}
-    </p>
+    {#if ownServer === null}
+      <p class="mt-1 text-sm">{copy ? $t(copy.explanation) : diag.explanation}</p>
+    {:else if !sidesMatch}
+      <p class="mt-1 text-sm">{$t('servers.compare.bannerText')}</p>
+    {/if}
+    {#if refusalPath === null}
+      <p class="mt-1 text-sm">
+        <span class="font-semibold">{$t('logs.diagnosis.whatToTry')}</span>
+        {copy ? $t(copy.recommendation) : diag.recommendation}
+      </p>
+    {/if}
 
-    {#if status === 'actionable'}
-      {#if repairPlan && repairPlan.kind === 'install_missing_mods' && mcVersion && loader}
-        <MissingModsRepairCard
-          plan={repairPlan}
-          instanceId={instanceId ?? ''}
-          {mcVersion}
-          {loader}
-          onClose={() => (repairPlan = null)}
-        />
-      {:else if repairPlan && repairPlan.kind === 'disable_blocking_mods'}
-        <BlockingModsRepairCard
-          plan={repairPlan}
-          instanceId={instanceId ?? ''}
-          {mcVersion}
-          {loader}
-          {gameRunning}
-          onClose={() => (repairPlan = null)}
-        />
-      {:else if repairPlan && repairPlan.kind === 'install_fix_mod'}
+    {#if refusalPath !== null && instanceId && mcVersion && loader}
+      <div class="mt-2">
+        {#if refusalError !== null}
+          <StatusMessage
+            tone="danger"
+            message={$t('logs.repair.refusedMods.readFailed', { error: refusalError })}
+          />
+          <button
+            type="button"
+            class="btn-secondary btn-sm mt-2"
+            onclick={() => instanceId && refusalPath && void loadRefusal(instanceId, refusalPath)}
+          >
+            {$t('logs.repair.refusedMods.retry')}
+          </button>
+        {:else if refusal === null}
+          <p class="flex items-center gap-2 text-sm text-muted">
+            <Spinner size="sm" />{$t('logs.repair.refusedMods.checking')}
+          </p>
+        {:else if ownServer !== null}
+          <ServerCompare
+            {instanceId}
+            instanceName={instanceName ?? instanceId}
+            serverId={ownServer.id}
+            logPath={refusalPath}
+            onCancel={dismiss}
+            onCompared={(differs) => (sidesMatch = !differs)}
+            onApplied={() => void refreshDiagnosis(instanceId)}
+          />
+        {:else}
+          <RefusedModsCard
+            mods={refusal.mods}
+            {instanceId}
+            {mcVersion}
+            {loader}
+            {gameRunning}
+            onSearch={onSearchAddons}
+          />
+        {/if}
+      </div>
+    {:else if status === 'actionable'}
+      {#if repairPlan && repairPlan.kind === 'install_fix_mod'}
         <FixModRepairCard
           plan={repairPlan}
           busy={repairApplying}

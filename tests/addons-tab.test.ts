@@ -105,6 +105,7 @@ import AddonsTab from '$lib/mods/AddonsTab.svelte';
 import { resetAddonsViewMemory } from '$lib/mods/addons-view-memory.svelte';
 import { __resetShaderLoaderAvailabilityCache } from '$lib/mods/shader-loader-availability';
 import { markSeen } from '$lib/onboarding/contextual-tours';
+import { modBrowserNav } from '$lib/settings/state.svelte';
 
 beforeEach(() => markSeen('addons'));
 
@@ -257,6 +258,19 @@ describe('AddonsTab', () => {
     // The detail modal opened against the Iris project.
     expect(await screen.findByRole('dialog')).toBeTruthy();
     expect(await screen.findByText('Iris Shaders')).toBeTruthy();
+  });
+
+  it('a search asked for from elsewhere opens the mod catalogue with it, whatever kind was open', async () => {
+    render(AddonsTab, { props });
+    await fireEvent.click(screen.getByRole('tab', { name: 'Shaders' }));
+    modBrowserNav.value = { view: 'browse', query: 'superb_steeds' };
+    await waitFor(() =>
+      expect(JSON.stringify(vi.mocked(commands.modsSearch).mock.lastCall)).toContain(
+        'superb_steeds',
+      ),
+    );
+    expect(modBrowserNav.value).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Mods' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('clicking OptiFine opens the optifine.net downloads page externally', async () => {

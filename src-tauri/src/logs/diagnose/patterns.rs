@@ -18,6 +18,11 @@ pub struct Pattern {
     pub side: Side,
 }
 
+/// A server refused the player over mods it named.
+pub const SERVER_MOD_MISMATCH: &str = "server-mod-mismatch";
+/// A server hung up during the mod check; nobody was named.
+pub const SERVER_MOD_CHECK_DROPPED: &str = "server-mod-check-dropped";
+
 pub enum Matcher {
     /// Case-sensitive substring match. Cheapest; use unless a regex
     /// is genuinely needed for shape or capture.
@@ -110,27 +115,21 @@ static CORRUPT_JAR_RE: Lazy<Regex> = Lazy::new(|| {
         .expect("regex compiles — covered by `all_patterns_regexes_compile`")
 });
 
-// Two FML reject shapes (both confirmed in Phase 0) mean "the client is missing
-// mods the server requires": a `client side` channel-version mismatch and a
-// datapack-registry sync failure (`Missing required datapack registry: …`, from
-// library mods like Moonlight). `server_mods.rs` parses both.
-//
-// Anchored to `client side` (not a bare `mismatched mod list`): the inverse
-// `server side` reject — the client carrying enforced-channel mods the server
-// lacks — is the `client-extra-mods` case below, not a missing-mods one. Without
-// this anchor that reject would mis-raise an "install missing mods" advisory.
-static SERVER_MISSING_MODS_RE: Lazy<Regex> = Lazy::new(|| {
+// Every way a server turns a player away over mods, one per loader and era. The
+// shapes come from real refused joins; `server_mods.rs` reads the mods out of them
+// and `server_mods::tests` has the logs. A line that matches here and names no mod
+// (vanilla registries) is dropped by `apply_live_suppression`.
+static SERVER_MOD_MISMATCH_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(
-        r"rejected their client side version number|Missing required datapack registr|Missing registry data for impl connection",
+        r"rejected their (?:client|server) side version number|Missing required datapack registr|Missing registry data for impl connection|\]: Channel \[[^\]]+\] failed to connect: |The server sen[dt] registries with unknown keys|\) is missing from local registry|Disconnected due to mismatched protocols",
     )
     .expect("regex compiles — covered by `all_patterns_regexes_compile`")
 });
 
-// The inverse reject: a `server side` channel rejection in a client log means
-// the client carries enforced-channel mods the server lacks → mods to *disable*,
-// not install. `server_mods.rs::parse_blocking_client_mods` extracts them.
-static CLIENT_EXTRA_MODS_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"rejected their server side version number")
+// Forge 1.12.2: the server hung up during the mod check and the client log names
+// nobody.
+static SERVER_MOD_CHECK_DROPPED_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"Unexpected packet during modded negotiation.*Disconnect")
         .expect("regex compiles — covered by `all_patterns_regexes_compile`")
 });
 
@@ -284,42 +283,23 @@ pub const PATTERNS: &[Pattern] = &[
         side: Side::Client,
     },
     Pattern {
-        id: "server-missing-mods",
-        // Anchors confirmed in the Phase 0 spike against real modern-Forge
-        // (47.4.10) client logs: FML rejects a join either with a channel
-        // "mismatched mod list" or a "Missing required datapack registry" sync
-        // failure. server_mods.rs parses the mod-ids from whichever appears.
-        matcher: Matcher::Regex(&SERVER_MISSING_MODS_RE),
-        title: "The server needs mods you don't have",
-        explanation: "The server rejected the connection because your client is missing mods it \
-             requires, or has them at the wrong version. Minecraft listed them before \
-             disconnecting.",
-        recommendation:
-            "Open this log and use \"Install missing mods\" to add them to this instance, \
-             then reconnect. Mods the launcher can't identify automatically are listed so \
-             you can find them in the Add-ons browser.",
+        id: SERVER_MOD_MISMATCH,
+        matcher: Matcher::Regex(&SERVER_MOD_MISMATCH_RE),
+        title: "The server refused you over mods",
+        explanation: "The server named mods that don't match yours. Lucerna can't see its other \
+             mods, so after the fix it may name more.",
+        recommendation: "Open this log: every named mod has its own fix next to it.",
         source_hint: SourceHint::GameLog,
         side: Side::Client,
     },
     Pattern {
-        id: "client-extra-mods",
-        // A `server side` channel reject is ambiguous: the server may not have the
-        // mod at all (disable to join), OR it has a different version than the
-        // client (a version mismatch — disabling won't help; you need the server's
-        // version, which FML shows on the in-game disconnect screen but never
-        // logs). The log can't distinguish them, so the copy presents both cases
-        // rather than prescribing disable. Declared AFTER `server-missing-mods` —
-        // the engine matches first-in-declaration-order.
-        matcher: Matcher::Regex(&CLIENT_EXTRA_MODS_RE),
-        title: "The server rejected some of your mods",
-        explanation:
-            "The server refused the connection over these mods. Either the server doesn't \
-             have them, or your version differs from the server's — Minecraft can't tell \
-             the launcher which, but its disconnect screen shows any version it needs.",
-        recommendation:
-            "Open this log. If the server doesn't have a mod, disable it (reversible) and \
-             reconnect. If it's a version difference, install the version the server needs \
-             instead of disabling.",
+        id: SERVER_MOD_CHECK_DROPPED,
+        matcher: Matcher::Regex(&SERVER_MOD_CHECK_DROPPED_RE),
+        title: "The server hung up while checking mods",
+        explanation: "The mods here and on the server most likely differ. This version of the \
+             game doesn't write which ones to its log.",
+        recommendation: "The reason is on the game's disconnect screen: it names the mods the \
+             server wants.",
         source_hint: SourceHint::GameLog,
         side: Side::Client,
     },

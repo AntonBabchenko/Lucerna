@@ -228,6 +228,10 @@
     const nav = modBrowserNav.value;
     if (nav === null) return;
     untrack(() => {
+      if (nav.query !== undefined) {
+        selectKind('mod');
+        browseSeedQuery = nav.query;
+      }
       // Only a mod can be asked for, and another kind may be on screen.
       if (nav.locate) selectKind('mod');
       selectView(nav.view);

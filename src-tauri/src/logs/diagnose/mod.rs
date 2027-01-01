@@ -10,6 +10,7 @@ pub mod inline_patterns;
 pub mod patterns;
 pub mod repair;
 pub mod server;
+pub mod server_fix;
 pub mod server_mods;
 
 use crate::error::Result;

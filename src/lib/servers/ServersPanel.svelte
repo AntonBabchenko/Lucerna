@@ -348,7 +348,7 @@
       <!-- Tab body -->
       <div class="flex-1 overflow-y-auto p-4">
         {#if serversUi.activeTab === 'overview'}
-          <ServerOverviewTab serverId={server.id} />
+          <ServerOverviewTab serverId={server.id} {instances} />
         {:else if serversUi.activeTab === 'settings'}
           <ServerSettingsTab serverId={server.id} />
         {:else if serversUi.activeTab === 'addons'}

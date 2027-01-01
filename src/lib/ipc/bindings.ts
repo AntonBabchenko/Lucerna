@@ -235,7 +235,7 @@ export const commands = {
 	 *  clicks "Fix this", so the network swap-lookup for conflicts runs
 	 *  only on intent.
 	 */
-	buildRepairPlan: (instanceId: string, path: string) => typedError<{ kind: "raise_heap"; from_mb: number; to_mb: number } | { kind: "reinstall_loader"; loader: LoaderKind } | { kind: "redownload_mod"; old_sha1: string; filename: string; target: VersionRef } | { kind: "resolve_conflict"; candidates: ConflictCandidate[] } | { kind: "install_missing_mods"; mods: ResolvedMod[] } | { kind: "disable_blocking_mods"; mods: BlockingMod[] } | { kind: "install_fix_mod"; 
+	buildRepairPlan: (instanceId: string, path: string) => typedError<{ kind: "raise_heap"; from_mb: number; to_mb: number } | { kind: "reinstall_loader"; loader: LoaderKind } | { kind: "redownload_mod"; old_sha1: string; filename: string; target: VersionRef } | { kind: "resolve_conflict"; candidates: ConflictCandidate[] } | { kind: "install_fix_mod"; 
 /**  Human title for the suggested mod. */
 title: string; source: ModSource; 
 /**  Project slug — builds the degraded "open project page" link. */
@@ -256,6 +256,26 @@ install: VersionRef | null } |
 	 *  surfaces as a normal error toast in the caller.
 	 */
 	executeRepair: (instanceId: string, choice: RepairChoice) => typedError<null, Error>(__TAURI_INVOKE("execute_repair", { instanceId, choice })),
+	/**
+	 *  What the log at `path` says about a refused join and what is left to do about
+	 *  it now. `None` when it holds no refusal over mods.
+	 */
+	readServerRefusal: (instanceId: string, path: string) => typedError<{
+	/**  Set when the address is one of the user's own servers. */
+	own_server: OwnServer | null,
+	/**  The mods the server named that still need something done. */
+	mods: RefusedMod[],
+} | null, Error>(__TAURI_INVOKE("read_server_refusal", { instanceId, path })),
+	/**
+	 *  Look for the named mods on Modrinth and CurseForge, one answer per entry of
+	 *  `wanted`, in its order.
+	 */
+	resolveRefusedMods: (instanceId: string, wanted: WantedMod[]) => typedError<ResolveTier[], Error>(__TAURI_INVOKE("resolve_refused_mods", { instanceId, wanted })),
+	/**
+	 *  Compare the mods of a profile with the mods of an own server. `log_path` is the
+	 *  log of a refused join: the mods it names are marked and come first.
+	 */
+	serverCompareMods: (instanceId: string, serverId: string, logPath: string | null) => typedError<ServerComparison, Error>(__TAURI_INVOKE("server_compare_mods", { instanceId, serverId, logPath })),
 	/**
 	 *  Anonymise a log body and upload it to mclo.gs. Returns the
 	 *  shareable URL. Frontend caller is the Logs popover "Share"
@@ -3283,38 +3303,6 @@ export type BisectView = {
 	phase: BisectPhase,
 };
 
-/**
- *  One mod the server rejected during the FML channel handshake. The user can
- *  disable it (if the server simply lacks the mod) — but a `server side` reject
- *  can also mean a version mismatch, which disabling won't fix; the card
- *  surfaces both possibilities rather than prescribing disable.
- */
-export type BlockingMod = {
-	/**
-	 *  The cited mod-id from the reject (e.g. `sophisticatedbackpacks`) — the
-	 *  clearest label, matching what the server named. Preferred over `name`,
-	 *  which is filename-derived and unreliable for unenriched mods.
-	 */
-	mod_id: string,
-	sha1: string,
-	name: string,
-	/**
-	 *  Names of *kept* installed mods whose jar declares a mandatory dependency
-	 *  on this one (read via `local::read_jar_dependency_ids`). Disabling this
-	 *  would break them; a non-empty list is a warning, not a block.
-	 */
-	breaks: string[],
-	/**
-	 *  Source + project id of the matched installed mod, when known. Present ⇒
-	 *  the card can list versions and offer "Replace version" (the common
-	 *  version-mismatch fix); both `None` (a manually-added jar) ⇒ guidance +
-	 *  Disable only. The reject log carries no target version, so the user picks
-	 *  it from the server's "Server has" column.
-	 */
-	source: ModSource | null,
-	project_id: string | null,
-};
-
 export type BuildInfo = {
 	version: string,
 	build: BuildKind,
@@ -3422,19 +3410,6 @@ export type ChangelogSection = {
 	body_html: string,
 };
 
-export type CitedKind = "missing" | "version_mismatch";
-
-/**
- *  One mod the server said the client is missing or running at the wrong
- *  version. `id` is the raw mod-id from the log (e.g. "farmersdelight",
- *  "create") — NOT a Modrinth slug or platform id.
- */
-export type CitedMod = {
-	id: string,
-	version: string | null,
-	kind: CitedKind,
-};
-
 /**  What a cleanup removed. `f64` for the specta IPC boundary. */
 export type CleanupResult = {
 	deleted_count: number | null,
@@ -3537,6 +3512,13 @@ export type CloseLosses = {
 	operation: boolean,
 	unchecked: boolean,
 };
+
+export type CompareResult = 
+/**
+ *  Another Minecraft version or another family of loaders: a list of mods
+ *  would not help.
+ */
+{ kind: "other_platform"; server_mc: string; server_loader: ServerCore; profile_mc: string; profile_loader: LoaderKind } | { kind: "compared"; difference: ModDifference };
 
 /**
  *  Compatibility verdict for a local mod jar against a target instance.
@@ -4176,6 +4158,19 @@ export type DiagnosisStatus =
 /**  A fix was already applied for the current latest log. */
 "handled";
 
+/**
+ *  On both sides in different versions. When the versions cannot be told apart,
+ *  both are the file names.
+ */
+export type DifferentMod = {
+	name: string,
+	old_sha1: string,
+	server_sha1: string,
+	have: string,
+	want: string,
+	named: boolean,
+};
+
 /**  A disabled mod that must be switched on together with the ones being enabled. */
 export type DisabledRequirement = {
 	sha1: string,
@@ -4365,7 +4360,7 @@ export type Error =
  *  what differs and ask before installing it anyway — the fields are typed,
  *  never pre-formatted, so the sentence is built in the user's language.
  */
-{ kind: "mod_version_not_for_instance"; version_mc: string[]; version_loaders: LoaderKind[]; instance_mc: string; instance_loader: LoaderKind } | { kind: "mods_platform_unsupported"; source: ModSource } | { kind: "mods_decode"; source: string; details: string } | { kind: "changelog_unsupported" } | { kind: "mods_sha1_unavailable" } | { kind: "mods_sha1_mismatch"; expected: string; got: string } | { kind: "mods_dependency_unresolvable"; project_ref: string } | { kind: "mods_filename_conflict"; filename: string; existing_sha: string; incoming_sha: string } | 
+{ kind: "mod_version_not_for_instance"; version_mc: string[]; version_loaders: LoaderKind[]; instance_mc: string; instance_loader: LoaderKind } | { kind: "mods_platform_unsupported"; source: ModSource } | { kind: "mods_decode"; source: string; details: string } | { kind: "changelog_unsupported" } | { kind: "mods_sha1_unavailable" } | { kind: "mods_sha1_mismatch"; expected: string; got: string } | { kind: "mods_dependency_unresolvable"; project_ref: string } | { kind: "server_match_stale" } | { kind: "mods_filename_conflict"; filename: string; existing_sha: string; incoming_sha: string } | 
 /**
  *  The project is already in this instance, enabled or switched off: a
  *  second jar of one mod stops the game on the duplicate mod id, so the
@@ -4972,6 +4967,21 @@ export type ExportPreview = {
 	 *  unreadable folder.
 	 */
 	content: ContentEntry[],
+};
+
+/**  Switched on here, not on the server. */
+export type ExtraMod = {
+	name: string,
+	version: string | null,
+	sha1: string,
+	/**  Enabled mods that need this one. */
+	needed_by: string[],
+	named: boolean,
+	/**
+	 *  The server has this mod in another jar, which the profile has too or is
+	 *  offered: the game does not start with both.
+	 */
+	duplicate: boolean,
 };
 
 /**
@@ -6808,6 +6818,21 @@ export type ManualSupplied = {
 	verified: SupplyVerified,
 };
 
+/**  What to do, by SHA-1 as the comparison showed it. */
+export type MatchChange = {
+	/**  Jars of the server to copy in. */
+	add: string[],
+	replace: MatchReplace[],
+	/**  Mods of the profile. */
+	enable: string[],
+	disable: string[],
+};
+
+export type MatchReplace = {
+	old_sha1: string,
+	server_sha1: string,
+};
+
 /**
  *  Return value of `change_instance_mc`: the updated instance plus a
  *  description of what happened to the loader version.
@@ -7128,6 +7153,16 @@ export type MigrationProgress = {
 /**  Which side of a world migration an instance is on. */
 export type MigrationRole = "source" | "target";
 
+/**  On the server, not switched on here. */
+export type MissingMod = {
+	name: string,
+	version: string | null,
+	server_sha1: string,
+	/**  The profile's own switched-off copy: switched on instead of copied. */
+	switched_off: string | null,
+	named: boolean,
+};
+
 /**
  *  Reconciled state of a `PackOrigin.missing_mods` entry against the
  *  installed jars. Computed by `compute_status`.
@@ -7218,6 +7253,17 @@ export type ModDepLink = {
 	project_ref: DepProjectRef,
 };
 
+export type ModDifference = {
+	missing: MissingMod[],
+	different: DifferentMod[],
+	extra: ExtraMod[],
+	/**
+	 *  File names of jars that match nothing by bytes and say nothing of what they
+	 *  are: they would not read, or have no id and no project. In no list above.
+	 */
+	unread: string[],
+};
+
 export type ModFile = ModFile_Serialize | ModFile_Deserialize;
 
 export type ModFile_Deserialize = {
@@ -7247,6 +7293,22 @@ export type ModFile_Serialize = {
 	 */
 	sha256?: string | null,
 };
+
+export type ModFix = 
+/**  Not in the profile. */
+{ kind: "install" } | 
+/**  In the profile, switched off. */
+{ kind: "enable"; sha1: string } | 
+/**
+ *  Switched on here in a version the server does not take. `or_absent`: the
+ *  game did not say whether the server has the mod at all, so switching it
+ *  off is an answer too.
+ */
+{ kind: "other_version"; sha1: string; project: WantedProject | null; or_absent: boolean; 
+/**  Enabled mods that need this one. */
+needed_by: string[] } | 
+/**  The server does not have it. */
+{ kind: "disable"; sha1: string; needed_by: string[] };
 
 export type ModGroupView = {
 	id: string,
@@ -8253,6 +8315,11 @@ export type OtherPreview = {
 	refusal: Refusal | null,
 };
 
+export type OwnServer = {
+	id: string,
+	name: string,
+};
+
 /**
  *  Minecraft's own verdict on a pack's declared formats for this instance's
  *  version (`PackCompatibility`, §1 C3). Every kind except `WontLoad` is a
@@ -8835,6 +8902,19 @@ export type Refusal =
 /**  Both instances use the same folder. */
 { kind: "overlap"; rel: string };
 
+export type RefusedMod = {
+	/**  The mod id or registry namespace the game printed. */
+	id: string | null,
+	/**  The display name the game printed. */
+	title: string | null,
+	/**  What to call it: the game's name, else the profile's, else the id. */
+	name: string,
+	installed_version: string | null,
+	/**  `None`: the game did not print it. */
+	server_version: string | null,
+	fix: ModFix,
+};
+
 /**
  *  One downloadable release asset. `size` is `f64` because specta maps
  *  Rust integers wider than i53 to TS `number` via f64 (project-wide
@@ -8933,7 +9013,14 @@ export type RepairChoice = { kind: "raise_heap"; to_mb: number } | { kind: "rein
  *  both corrupt-redownload (same version) and conflict-swap (new
  *  version).
  */
-{ kind: "reinstall"; old_sha1: string; target: VersionRef } | { kind: "disable_mod"; sha1: string } | 
+{ kind: "reinstall"; old_sha1: string; target: VersionRef } | { kind: "disable_mod"; sha1: string } | { kind: "enable_mod"; sha1: string } | 
+/**
+ *  Put another version in the place of an installed one: nothing changes
+ *  when it cannot be fetched, unlike `Reinstall`.
+ */
+{ kind: "swap_version"; old_sha1: string; target: VersionRef } | 
+/**  Bring the profile's mods in line with an own server. */
+{ kind: "match_server"; server_id: string; change: MatchChange } | 
 /**  Install the curated, pinned fix mod the user confirmed. */
 { kind: "install_fix_mod"; source: ModSource; project_id: string; version_id: string } | { kind: "switch_to_opengl" };
 
@@ -8943,7 +9030,13 @@ export type RepairChoice = { kind: "raise_heap"; to_mb: number } | { kind: "rein
  *  input — no instance I/O. Real precondition gating happens later in
  *  `build_repair_plan`.
  */
-export type RepairKind = "raise_heap" | "reinstall_loader" | "redownload_mod" | "resolve_conflict" | "install_missing_mods" | "disable_blocking_mods" | 
+export type RepairKind = "raise_heap" | "reinstall_loader" | "redownload_mod" | "resolve_conflict" | 
+/**
+ *  A server refused the player over mods. The UI asks `read_server_refusal`
+ *  what to do about each; `build_repair_plan` has no one plan for it and
+ *  returns `Ok(None)`.
+ */
+"match_server_mods" | 
 /**
  *  A client-only mod crashed the dedicated server. Handled by the
  *  server-specific `server_remove_mods` command, not the instance repair
@@ -8967,7 +9060,7 @@ export type RepairKind = "raise_heap" | "reinstall_loader" | "redownload_mod" | 
  *  `build_repair_plan`. Every variant carries everything the executor
  *  needs — the executor itself does no resolution.
  */
-export type RepairPlan = { kind: "raise_heap"; from_mb: number; to_mb: number } | { kind: "reinstall_loader"; loader: LoaderKind } | { kind: "redownload_mod"; old_sha1: string; filename: string; target: VersionRef } | { kind: "resolve_conflict"; candidates: ConflictCandidate[] } | { kind: "install_missing_mods"; mods: ResolvedMod[] } | { kind: "disable_blocking_mods"; mods: BlockingMod[] } | { kind: "install_fix_mod"; 
+export type RepairPlan = { kind: "raise_heap"; from_mb: number; to_mb: number } | { kind: "reinstall_loader"; loader: LoaderKind } | { kind: "redownload_mod"; old_sha1: string; filename: string; target: VersionRef } | { kind: "resolve_conflict"; candidates: ConflictCandidate[] } | { kind: "install_fix_mod"; 
 /**  Human title for the suggested mod. */
 title: string; source: ModSource; 
 /**  Project slug — builds the degraded "open project page" link. */
@@ -9050,13 +9143,18 @@ export type ReplaceableRow_Serialize = {
 	target: ModVersion_Serialize,
 };
 
-export type ResolveTier = { tier: "exact"; candidate: ResolvedCandidate } | { tier: "fuzzy"; candidates: ResolvedCandidate[] } | { tier: "unresolved" };
+export type ResolveTier = { tier: "exact"; candidate: ResolvedCandidate } | { tier: "fuzzy"; candidates: ResolvedCandidate[] } | { tier: "unresolved" } | { tier: "unreachable" };
 
 export type ResolvedCandidate = {
 	target: VersionRef,
 	display: ModSummary,
 	/**  Human label, e.g. the version_number "0.5.3". */
 	version_label: string,
+	/**
+	 *  The version is the one the server has. `false` also when it is not known:
+	 *  then the newest one that fits is offered, and the UI says which.
+	 */
+	is_server_version: boolean,
 };
 
 export type ResolvedDep = ResolvedDep_Serialize | ResolvedDep_Deserialize;
@@ -9120,11 +9218,6 @@ export type ResolvedMissing = {
 	 *  to unresolved if this sha1 leaves the registry (self-healing).
 	 */
 	sha1: string,
-};
-
-export type ResolvedMod = {
-	cited: CitedMod,
-	tier: ResolveTier,
 };
 
 export type RestartBlock = "none" | 
@@ -9333,6 +9426,11 @@ export type SelectionReason =
 "range_constrained" | 
 /**  No pin and no range narrowed the choice — newest compatible build. */
 "newest_no_pin";
+
+export type ServerComparison = {
+	server_name: string,
+	result: CompareResult,
+};
 
 /**  Join info for a server: host LAN addresses + the server's port + online-mode. */
 export type ServerConnectivity = {
@@ -9666,6 +9764,13 @@ export type ServerPublicAddress = {
 	port: number,
 	/**  `online-mode` from `server.properties` (defaults true when unset). */
 	online_mode: boolean,
+};
+
+export type ServerRefusal = {
+	/**  Set when the address is one of the user's own servers. */
+	own_server: OwnServer | null,
+	/**  The mods the server named that still need something done. */
+	mods: RefusedMod[],
 };
 
 /**
@@ -10704,6 +10809,21 @@ export type WaitReason =
  *  version's): the game rewrites it the next time it saves its settings.
  */
 "game_save";
+
+/**  The mod to find. `id` or `title` is set, or `project` is. */
+export type WantedMod = {
+	id: string | null,
+	title: string | null,
+	/**  The version the server has, when it is known. */
+	version: string | null,
+	/**  Where an installed copy came from: then only its versions are asked for. */
+	project: WantedProject | null,
+};
+
+export type WantedProject = {
+	source: ModSource,
+	project_id: string,
+};
 
 /**  One `whitelist.json` entry. Minecraft matches whitelisted players by UUID. */
 export type WhitelistEntry = {

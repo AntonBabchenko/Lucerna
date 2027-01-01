@@ -2,6 +2,7 @@
 //! Сущность отдельная от инстанса; артефакты живут в `<app_data>/servers/<id>/`.
 
 pub mod backup;
+pub mod compare;
 pub mod core_api;
 pub mod create;
 pub mod datapacks;
@@ -13,8 +14,10 @@ pub mod installed;
 pub mod installed_loader;
 pub mod jar;
 pub mod maintenance;
+pub mod match_client;
 pub mod mc_version;
 pub mod mod_classify;
+pub mod own_address;
 pub mod paper;
 pub mod pid;
 pub mod plugins;
