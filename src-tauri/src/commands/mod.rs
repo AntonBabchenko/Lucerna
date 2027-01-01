@@ -64,6 +64,8 @@ mod data_location;
 pub use data_location::*;
 mod settings_sync;
 pub use settings_sync::*;
+mod bisect;
+pub use bisect::*;
 mod transfer;
 pub use transfer::*;
 mod update_recovery;

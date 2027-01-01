@@ -265,7 +265,7 @@ fn write_or_log(instance_root: &Path, entry: &JournalEntry) {
 /// Fallible, synchronous append of `event` stamped with the current time.
 /// Used by tests, which need the error and a deterministic completion.
 #[cfg(test)]
-fn append(instance_root: &Path, event: JournalEvent) -> Result<()> {
+pub(crate) fn append(instance_root: &Path, event: JournalEvent) -> Result<()> {
     let entry = JournalEntry {
         at_unix_ms: chrono::Utc::now().timestamp_millis() as f64,
         event,

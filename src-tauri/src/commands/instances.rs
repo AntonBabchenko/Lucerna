@@ -45,7 +45,38 @@ pub async fn launch_instance(
     quick_play: Option<crate::launch::QuickPlay>,
     options: Option<crate::launch::LaunchOptions>,
 ) -> Result<u32, crate::error::Error> {
-    crate::data_root::reject_if_root_unusable(&app)?;
+    let inputs = launch_gates(&app, &instance_id, quick_play.as_ref()).await?;
+    let pid = crate::launch::start(
+        &inputs.instance,
+        &inputs.effective_id,
+        &inputs.account,
+        &app,
+        quick_play.as_ref(),
+        &options.unwrap_or_default(),
+        None,
+    )
+    .await?;
+    tell_not_renewed(&app, &instance_id, &inputs.account, inputs.not_renewed);
+    Ok(pid)
+}
+
+/// What a launch needs, once every gate let it through.
+pub(super) struct LaunchInputs {
+    pub effective_id: String,
+    pub instance: crate::instances::schema::InstanceFile,
+    pub account: crate::accounts::Account,
+    /// Why the account's sign-in could not be renewed.
+    pub not_renewed: Option<crate::error::Error>,
+}
+
+/// Everything that can refuse a launch before the game is touched, for an
+/// ordinary launch and for a test launch of the mod search alike.
+pub(super) async fn launch_gates(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    quick_play: Option<&crate::launch::QuickPlay>,
+) -> Result<LaunchInputs, crate::error::Error> {
+    crate::data_root::reject_if_root_unusable(app)?;
     // Don't launch on top of a repair that's rewriting this instance's shared
     // library/client jars — the JVM could read a half-written file and crash.
     // Same reasoning for a datapack update mid-flight: it is a download plus
@@ -61,7 +92,7 @@ pub async fn launch_instance(
     // is checked, and `start` re-checks it after claiming.
     if crate::verify::repair_in_progress()
         || crate::datapacks::guard::update_in_progress()
-        || crate::instances::maintenance::maintenance_is_active(&instance_id)
+        || crate::instances::maintenance::maintenance_is_active(instance_id)
     {
         return Err(crate::error::Error::InstanceBusy);
     }
@@ -71,7 +102,7 @@ pub async fn launch_instance(
     // code page cannot express reaches java.exe with `?` substituted and the
     // game never starts. `pre_launch_check` is advisory by design and cannot
     // block; this is the gate.
-    match crate::instances::path_status(&app, &instance_id)? {
+    match crate::instances::path_status(app, instance_id)? {
         crate::instances::PathStatus::Ok => {}
         crate::instances::PathStatus::InstanceDir => {
             return Err(crate::error::Error::PathNotLaunchable { data_root: false })
@@ -82,46 +113,49 @@ pub async fn launch_instance(
     }
     // Boundary-validate the quick-play target (path segment / address) before
     // doing any launch work.
-    if let Some(qp) = &quick_play {
+    if let Some(qp) = quick_play {
         qp.validate()?;
     }
-    let effective_id = resolve_instance_effective_id(&app, &instance_id)?;
-    let json_path = crate::paths::instance_json(&app, &instance_id)
+    let effective_id = resolve_instance_effective_id(app, instance_id)?;
+    let json_path = crate::paths::instance_json(app, instance_id)
         .map_err(|e| crate::error::Error::io("<instance_json>", e))?;
     let instance = crate::instances::store::read_instance_json(&json_path)?;
     let account =
-        crate::accounts::get_active_account(&app)?.ok_or(crate::error::Error::AccountNotSet)?;
+        crate::accounts::get_active_account(app)?.ok_or(crate::error::Error::AccountNotSet)?;
     // If the active Microsoft account's MC token is at/near expiry, renew it
     // now so the JVM launches with a live token instead of one that expires
     // mid-session. Never blocks launch: if the refresh fails (offline, MS
     // down, the sign-in refused), we fall back to the stored token/account and
     // say so once the game has started.
-    let (account, not_renewed) = refresh_microsoft_if_expiring(&app, account).await;
+    let (account, not_renewed) = refresh_microsoft_if_expiring(app, account).await;
     // Gate accounts Minecraft can't actually play with (e.g. an offline name it
     // rejects, like Cyrillic) — see ensure_account_launchable for the rationale.
     crate::accounts::ops::ensure_account_launchable(&account)?;
-    let pid = crate::launch::start(
-        &instance,
-        &effective_id,
-        &account,
-        &app,
-        quick_play.as_ref(),
-        &options.unwrap_or_default(),
-    )
-    .await?;
-    // After the start, not before: a launch that then fails reports its own
-    // error, and the user reads one message at a time.
-    if let Some(error) = not_renewed {
-        let event = SignInNotRenewed {
-            instance_id: instance_id.clone(),
-            account_name: account.name.clone(),
-            error,
-        };
-        if let Err(e) = event.emit(&app) {
-            crate::diag!("launch: could not tell the UI the sign-in was not renewed: {e}");
-        }
+    Ok(LaunchInputs {
+        effective_id,
+        instance,
+        account,
+        not_renewed,
+    })
+}
+
+/// After the start, not before: a launch that then fails reports its own
+/// error, and the user reads one message at a time.
+pub(super) fn tell_not_renewed(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    account: &crate::accounts::Account,
+    not_renewed: Option<crate::error::Error>,
+) {
+    let Some(error) = not_renewed else { return };
+    let event = SignInNotRenewed {
+        instance_id: instance_id.to_string(),
+        account_name: account.name.clone(),
+        error,
+    };
+    if let Err(e) = event.emit(app) {
+        crate::diag!("launch: could not tell the UI the sign-in was not renewed: {e}");
     }
-    Ok(pid)
 }
 
 /// Seconds of headroom before token expiry at which we proactively refresh a
@@ -177,10 +211,17 @@ pub async fn instance_quick_play_support(
     instance_id: String,
 ) -> Result<bool, crate::error::Error> {
     let effective_id = resolve_instance_effective_id(&app, &instance_id)?;
-    let versions = crate::paths::versions_dir(&app)
+    quick_play_supported(&app, &effective_id)
+}
+
+pub(super) fn quick_play_supported(
+    app: &tauri::AppHandle,
+    effective_id: &str,
+) -> Result<bool, crate::error::Error> {
+    let versions = crate::paths::versions_dir(app)
         .map_err(|e| crate::error::Error::io("<versions_dir>", e))?;
     let json_path = versions
-        .join(&effective_id)
+        .join(effective_id)
         .join(format!("{effective_id}.json"));
     quick_play_support_at(&json_path)
 }

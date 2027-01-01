@@ -1,5 +1,6 @@
 pub mod accounts;
 mod atomic_file;
+pub mod bisect;
 pub mod cancel_registry;
 pub mod cli;
 pub mod close;
@@ -295,6 +296,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             // Mod-data transfer between instances (feedback #4 item 7):
             commands::transfer_scan,
             commands::transfer_mod_data,
+            // The search for the mod that breaks the game.
+            commands::bisect_state,
+            commands::bisect_preview,
+            commands::bisect_begin,
+            commands::bisect_launch,
+            commands::bisect_answer,
+            commands::bisect_undo,
+            commands::bisect_ask_partner,
+            commands::bisect_finish,
             commands::mod_data_scan,
             // Onboarding (v0.5.0 sub-feature 5):
             commands::app_settings_get,
@@ -501,6 +511,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::ModInstallFailed,
             commands::GpuPrefApplied,
             commands::SignInNotRenewed,
+            commands::BisectChanged,
             servers_runtime::runtime::ServerLogLine,
             servers_runtime::runtime::ServerSpawned,
             servers_runtime::runtime::ServerExited,
