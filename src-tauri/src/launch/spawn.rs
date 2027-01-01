@@ -369,18 +369,19 @@ async fn spawn_limited(
     (out, err): (std::fs::File, std::fs::File),
 ) -> Result<GameChild> {
     tokio::task::spawn_blocking(move || {
-        let token = crate::isolation::service::ready(&l, &java, named_files)?;
         let env = crate::isolation::env::environment(std::env::vars_os(), &added_env, &l);
         crate::diag!("launch: starting with limited file access");
-        crate::process::spawn_minecraft_limited(
-            &token,
-            &java,
-            &argv,
-            &l.minecraft(),
-            &env,
-            &out,
-            &err,
-        )
+        crate::isolation::service::start_proven(&l, &java, named_files, |token| {
+            crate::process::spawn_minecraft_limited(
+                token,
+                &java,
+                &argv,
+                &l.minecraft(),
+                &env,
+                &out,
+                &err,
+            )
+        })
         .map(GameChild::Limited)
     })
     .await

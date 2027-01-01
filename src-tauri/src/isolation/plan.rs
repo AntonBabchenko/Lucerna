@@ -189,6 +189,12 @@ pub fn still_wanted(entry: &super::record::Recorded, protected: &[Layout]) -> bo
         })
 }
 
+/// Instances whose file could not be read: nobody can say what they need.
+/// `known`: the identities of all that could be read, limited or not.
+pub fn may_be_wanted(entry: &super::record::Recorded, known: &[String]) -> bool {
+    entry.uid.as_ref().is_none_or(|uid| !known.contains(uid))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

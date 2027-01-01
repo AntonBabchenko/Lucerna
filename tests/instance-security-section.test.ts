@@ -13,9 +13,11 @@ const m = vi.hoisted(() => ({
   setFileAccessFolders: vi.fn(),
   open: vi.fn(),
   late: vi.fn(),
+  warn: vi.fn(),
 }));
 vi.mock('$lib/ipc/bindings', () => ({ commands: m }));
 vi.mock('@tauri-apps/plugin-dialog', () => ({ open: m.open }));
+vi.mock('$lib/toasts/toasts.svelte', () => ({ pushWarning: m.warn }));
 vi.mock('$lib/instances/settings/late-failure', () => ({ reportLateFailure: m.late }));
 
 const info = (over: Partial<FileAccessInfo> = {}): FileAccessInfo => ({
@@ -189,5 +191,19 @@ describe('the Security section', () => {
     await waitFor(() => expect(m.late).toHaveBeenCalledTimes(1));
     expect(m.late.mock.calls[0][0]).toBe('Name a');
     expect(screen.getByTestId('security-change-failed').textContent?.trim()).toBe('');
+  });
+
+  it('names what is left over also after another instance was opened', async () => {
+    m.fileAccessInfo.mockResolvedValue(ok(info({ folders: [] })));
+    let done: (v: unknown) => void = () => {};
+    m.setFileAccess.mockReturnValue(new Promise((r) => (done = r)));
+    const view = show();
+    await fireEvent.click(await box());
+    await fireEvent.click(screen.getByTestId('security-off-confirm'));
+    await view.rerender({ instance: inst('b') });
+    done(saved({}, ['C:/left']));
+    await waitFor(() => expect(m.warn).toHaveBeenCalledTimes(1));
+    expect(m.warn.mock.calls[0][0]).toContain('Name a');
+    expect(m.warn.mock.calls[0][1]).toEqual(['C:/left']);
   });
 });

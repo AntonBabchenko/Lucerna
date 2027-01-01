@@ -99,8 +99,9 @@ mod on_windows {
     use super::*;
     use crate::isolation::apply::{self, Leftover};
     use crate::isolation::folders::{judge, Places};
-    use crate::isolation::plan::{still_wanted, GrantKind};
+    use crate::isolation::plan::{may_be_wanted, still_wanted, GrantKind};
     use crate::isolation::problem::FolderRefusal;
+    use crate::isolation::record::Recorded;
     use crate::isolation::{proof, surroundings};
     use crate::platform::win_access::token::LimitedToken;
     use crate::platform::win_access::{procs, Sid};
@@ -151,16 +152,36 @@ mod on_windows {
         Ok(layout(&data_root, &launcher_dir, id, uid, folders))
     }
 
-    /// Every instance with the limit on. An instance that cannot be read is an
-    /// error: counted as "not limited", its entries would be removed.
-    pub(super) fn limited(data_root: &Path, launcher_dir: &Path) -> Result<Vec<Layout>> {
+    /// What the instances of the data folders need.
+    #[derive(Default)]
+    pub(super) struct Needs {
+        /// Every instance with the limit on.
+        pub limited: Vec<Layout>,
+        /// The identities of all instances that could be read.
+        pub known: Vec<String>,
+        /// One could not be read. Counted as "not limited", its entries would
+        /// be removed; what may be its own has to stay.
+        pub unreadable: bool,
+    }
+
+    impl Needs {
+        pub(super) fn wants(&self, entry: &Recorded) -> bool {
+            still_wanted(entry, &self.limited)
+                || (self.unreadable && may_be_wanted(entry, &self.known))
+        }
+    }
+
+    pub(super) fn add_needs(
+        needs: &mut Needs,
+        data_root: &Path,
+        launcher_dir: &Path,
+    ) -> Result<()> {
         let dir = data_root.join("instances");
         let entries = match std::fs::read_dir(&dir) {
             Ok(entries) => entries,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(Error::io(dir.display().to_string(), e)),
         };
-        let mut out = vec![];
         for entry in entries {
             let entry = entry.map_err(|e| Error::io(dir.display().to_string(), e))?;
             let json = entry.path().join("instance.json");
@@ -174,21 +195,31 @@ mod on_windows {
                 {
                     continue; // not an instance
                 }
-                Err(e) => return Err(Error::io(json.display().to_string(), e)),
+                Err(e) => {
+                    crate::diag!("file access: {}: {e}", json.display());
+                    needs.unreadable = true;
+                    continue;
+                }
             }
-            let file = crate::instances::store::read_instance_json(&json)?;
+            let file = match crate::instances::store::read_instance_json(&json) {
+                Ok(file) => file,
+                Err(e) => {
+                    crate::diag!("file access: {} cannot be read: {e}", json.display());
+                    needs.unreadable = true;
+                    continue;
+                }
+            };
             // Without a uid nothing was ever opened for it.
-            if let (Some(access), Some(uid)) = (file.file_access, file.uid) {
-                out.push(layout(
-                    data_root,
-                    launcher_dir,
-                    &file.id,
-                    uid,
-                    access.folders,
-                ));
+            let Some(uid) = file.uid else { continue };
+            needs.known.push(uid.clone());
+            if let Some(access) = file.file_access {
+                let folders = access.folders;
+                needs
+                    .limited
+                    .push(layout(data_root, launcher_dir, &file.id, uid, folders));
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Remove what no limited instance needs. The caller holds [`changing`].
@@ -196,11 +227,33 @@ mod on_windows {
         let data_root = paths::app_dir(app).map_err(|e| Error::io("<app_dir>", e))?;
         let launcher_dir =
             paths::default_app_data_dir(app).map_err(|e| Error::io("<default_app_data_dir>", e))?;
-        let on = limited(&data_root, &launcher_dir)?;
+        let record = record_path(app)?;
+        // The record is one for all copies of Lucerna this user has, and a
+        // portable one has a data folder of its own. Every data folder that was
+        // ever opened is in the record.
+        let mut roots = vec![data_root];
+        let recorded = Record::read(&record).map_err(|details| {
+            Error::from(IsolationProblem::RecordUnreadable {
+                path: record.display().to_string(),
+                details,
+            })
+        })?;
+        for e in recorded.entries {
+            let new = !roots
+                .iter()
+                .any(|r| crate::isolation::folders::same(r, &e.path));
+            if e.kind == GrantKind::DataRoot && new {
+                roots.push(e.path);
+            }
+        }
+        let mut needs = Needs::default();
+        for root in &roots {
+            add_needs(&mut needs, root, &launcher_dir)?;
+        }
         // A running game may need the names above its own Java.
         let running = any_running();
-        let left = apply::reconcile(&record_path(app)?, &|e| {
-            still_wanted(e, &on) || (running && e.kind == GrantKind::ListOnly)
+        let left = apply::reconcile(&record, &|e| {
+            needs.wants(e) || (running && e.kind == GrantKind::ListOnly)
         })?;
         for l in &left {
             crate::diag!(
@@ -240,7 +293,13 @@ mod on_windows {
     /// Refuse while this instance's limited game runs, also one Lucerna's own
     /// list does not know: it was restarted, or a mod restarted the game.
     pub fn refuse_if_running(app: &AppHandle, id: &str) -> Result<()> {
-        let instance = crate::instances::read_instance(app, id)?;
+        let instance = match crate::instances::read_instance(app, id) {
+            Ok(instance) => instance,
+            // Its folder is gone or its file is broken, and both may be
+            // deleted. Only a limited game that runs could be this one's.
+            Err(e) if any_running() => return Err(e),
+            Err(_) => return Ok(()),
+        };
         match (&instance.file_access, &instance.uid) {
             (Some(_), Some(uid)) if runs_as(&crate::isolation::sid::of_instance(uid)) => {
                 Err(Error::InstanceBusy)
@@ -257,6 +316,18 @@ mod on_windows {
         let Some(access) = instance.file_access else {
             return Ok(None);
         };
+        // The list was judged when it was made. Since then a folder may have
+        // become a link, or Lucerna may have been moved into it.
+        let places = places(app)?;
+        for f in &access.folders {
+            // One that is gone is named by the next step.
+            if let Ok(real) = std::fs::canonicalize(&f.path) {
+                judge(&real, &places).map_err(|reason| IsolationProblem::FolderRefused {
+                    path: f.path.clone(),
+                    reason,
+                })?;
+            }
+        }
         let uid = crate::instances::ensure_uid(app, id)?;
         if runs_as(&crate::isolation::sid::of_instance(&uid)) {
             return Err(Error::AlreadyRunning {
@@ -274,9 +345,20 @@ mod on_windows {
         Ok(Some(l))
     }
 
-    /// Last step before the process: bring the folders into order and prove
-    /// that the limits hold. `jvm` is the profile's JVM arguments.
-    pub fn ready(l: &Layout, java: &Path, jvm_files: Vec<PathBuf>) -> Result<LimitedToken> {
+    /// Last step: bring the folders into order, prove that the limits hold and
+    /// start the process. Nothing tidies up in between: a game that does not
+    /// run yet is not seen as running.
+    pub fn start_proven<T>(
+        l: &Layout,
+        java: &Path,
+        jvm_files: Vec<PathBuf>,
+        start: impl FnOnce(&LimitedToken) -> Result<T>,
+    ) -> Result<T> {
+        let _one = changing();
+        start(&ready(l, java, jvm_files)?)
+    }
+
+    fn ready(l: &Layout, java: &Path, jvm_files: Vec<PathBuf>) -> Result<LimitedToken> {
         let mut reads = jvm_files;
         reads.push(java.to_path_buf());
         for own in [l.jvm_args(), l.java_security()] {
@@ -457,9 +539,19 @@ mod on_windows {
             launcher: vec![
                 known("app_dir", paths::app_dir(app))?,
                 known("default_app_data_dir", paths::default_app_data_dir(app))?,
+                program_dir()?,
             ],
             profile,
         })
+    }
+
+    /// Where `Lucerna.exe` is: a mod that could replace it, or put a library
+    /// beside it, would run without limits at the next start.
+    fn program_dir() -> Result<PathBuf> {
+        let exe = std::env::current_exe()
+            .and_then(std::fs::canonicalize)
+            .map_err(|e| Error::io("<current_exe>", e))?;
+        Ok(exe.parent().map_or_else(|| exe.clone(), Path::to_path_buf))
     }
 
     fn saved(app: &AppHandle, id: &str, leftovers: Vec<String>) -> Result<FileAccessSaved> {
@@ -517,15 +609,18 @@ mod on_windows {
         Ok(())
     }
 
-    /// Everything Lucerna ever added, for the uninstaller.
+    /// Everything Lucerna ever added, for the uninstaller. The record goes with
+    /// the last entry, and stays as long as one is left.
     pub fn remove_everything(default_dir: &Path) -> std::result::Result<(), String> {
-        let left = apply::reconcile(
-            &default_dir.join(crate::isolation::plan::RECORD_FILE),
-            &|_| false,
-        )
-        .map_err(|p| format!("{p:?}"))?;
+        let record = default_dir.join(crate::isolation::plan::RECORD_FILE);
+        let left = apply::reconcile(&record, &|_| false).map_err(|p| format!("{p:?}"))?;
         if left.is_empty() {
-            return Ok(());
+            return match std::fs::remove_file(&record) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    Err(format!("{}: {e}", record.display()))
+                }
+                _ => Ok(()),
+            };
         }
         let named: Vec<String> = left
             .iter()
@@ -619,6 +714,32 @@ mod tests {
         );
     }
 
+    // Another name of the same place, on either side.
+    #[cfg(windows)]
+    #[test]
+    fn a_link_does_not_hide_that_the_game_may_change_a_java() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mc, link) = (dir.path().join(".minecraft"), dir.path().join("link"));
+        std::fs::create_dir_all(&mc).unwrap();
+        std::fs::write(mc.join("java.exe"), "").unwrap();
+        junction::create(&mc, &link).unwrap();
+        for (opened, asked) in [(&mc, &link), (&link, &mc)] {
+            let mut record = Record::default();
+            record.entries.push(Recorded {
+                path: opened.clone(),
+                kind: GrantKind::Writable,
+                uid: Some("u".into()),
+                original: None,
+                user_full: false,
+            });
+            assert_eq!(
+                java_refusal_in(Ok(&record), &asked.join("java.exe")),
+                Some(JavaUnusableReason::OpenToLimitedGame),
+                "opened {opened:?}, asked {asked:?}"
+            );
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn an_instance_that_cannot_be_read_is_not_counted_as_unlimited() {
@@ -626,10 +747,27 @@ mod tests {
         let instances = dir.path().join("instances");
         std::fs::create_dir_all(instances.join("no-instance")).unwrap();
         std::fs::write(instances.join("stray.txt"), "").unwrap();
-        let listed = || on_windows::limited(dir.path(), dir.path());
-        assert!(listed().unwrap().is_empty());
+        let needs = || {
+            let mut n = on_windows::Needs {
+                known: vec!["off".into()],
+                ..Default::default()
+            };
+            on_windows::add_needs(&mut n, dir.path(), dir.path()).unwrap();
+            n
+        };
+        let entry = |uid: Option<&str>| Recorded {
+            path: dir.path().join("x"),
+            kind: GrantKind::SharedRead,
+            uid: uid.map(str::to_string),
+            original: None,
+            user_full: false,
+        };
+        let wanted = |uid| needs().wants(&entry(uid));
+        assert!(!wanted(None) && !wanted(Some("off")) && !wanted(Some("?")));
         std::fs::create_dir_all(instances.join("broken")).unwrap();
         std::fs::write(instances.join("broken/instance.json"), "{").unwrap();
-        assert!(listed().is_err());
+        // What is shared, or may be its own, stays. Another instance's goes.
+        assert!(wanted(None) && wanted(Some("?")));
+        assert!(!wanted(Some("off")));
     }
 }

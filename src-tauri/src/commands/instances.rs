@@ -500,7 +500,19 @@ pub async fn delete_instance(app: tauri::AppHandle, id: String) -> Result<(), cr
 /// generates first for instances that predate the field.
 #[tauri::command]
 #[specta::specta]
-pub fn rename_instance_dir(
+pub async fn rename_instance_dir(
+    app: tauri::AppHandle,
+    id: String,
+    new_name: String,
+) -> Result<crate::instances::schema::InstanceWithStatus, crate::error::Error> {
+    // Off the main thread: with limited file access it may have to wait for
+    // another instance's access lists.
+    tokio::task::spawn_blocking(move || rename_instance_dir_blocking(app, id, new_name))
+        .await
+        .map_err(|e| crate::error::Error::io("<rename_instance_dir>", format!("join: {e}")))?
+}
+
+fn rename_instance_dir_blocking(
     app: tauri::AppHandle,
     id: String,
     new_name: String,

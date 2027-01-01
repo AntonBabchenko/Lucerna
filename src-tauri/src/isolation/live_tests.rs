@@ -510,3 +510,140 @@ fn mods_stay_closed_without_their_label() {
     })
     .unwrap();
 }
+
+/// What a folder on a second drive usually gives: "Modify", not full control.
+fn modify_only(w: &World) {
+    let me = crate::platform::win_access::token::current_user().unwrap();
+    // The label needs "take ownership", which an owner does not have as such.
+    let list = format!("D:PAI(A;OICI;0x1301bf;;;{me})(A;OICI;FA;;;SY)");
+    acl::restore_sddl(w.dir.path(), &list, Reach::Tree).unwrap();
+    assert!(!acl::may_label(&w.l.minecraft()).unwrap());
+}
+
+#[test]
+fn it_turns_off_without_a_trace_where_the_user_may_only_modify() {
+    let w = world();
+    modify_only(&w);
+    prepare(&w.l, &w.java, &[]).unwrap();
+    let before = w.lists();
+    enable(&w.l).unwrap();
+    w.start().unwrap();
+    w.off();
+    assert_eq!(before, w.lists());
+}
+
+#[test]
+fn full_control_on_a_shared_folder_goes_with_the_last_instance() {
+    let w = world();
+    let shared = w.dir.path().join("shared");
+    put(shared.join("f"), "f");
+    modify_only(&w);
+    let before = acl::read_sddl(&shared).unwrap();
+    let mut first = w.l.clone();
+    first.folders = vec![AllowedFolder {
+        path: shared.display().to_string(),
+        write: true,
+    }];
+    let mut second = first.clone();
+    second.uid = "second".into();
+    second.instance_dir = w.l.data_root.join("instances/second");
+    second.game_dir = second.instance_dir.join(".minecraft");
+    put(second.instance_dir.join("instance.json"), "{}");
+    enable(&first).unwrap();
+    enable(&second).unwrap();
+    for on in [vec![second.clone()], vec![]] {
+        let left = reconcile(&first.record(), &|e| still_wanted(e, &on)).unwrap();
+        assert!(left.is_empty(), "{left:?}");
+    }
+    assert_eq!(acl::read_sddl(&shared).unwrap(), before);
+}
+
+#[test]
+fn what_the_user_changed_on_mods_since_survives_turning_off() {
+    let w = world();
+    enable(&w.l).unwrap();
+    let guest = Entry {
+        sid: Sid::parse("S-1-5-32-546").unwrap(),
+        ..everyone(acl::READ, acl::ALL_BELOW)
+    };
+    acl::add(&w.l.mods(), std::slice::from_ref(&guest), Reach::Tree).unwrap();
+    w.off();
+    assert!(acl::holds(&w.l.mods(), &[guest]).unwrap());
+    // And it inherits again, with nothing doubled.
+    let list = acl::read_sddl(&w.l.mods()).unwrap();
+    let saves = acl::read_sddl(&w.l.minecraft().join("saves")).unwrap();
+    assert!(!list.starts_with("D:P"), "{list}");
+    assert_eq!(list.matches('(').count(), saves.matches('(').count() + 1);
+}
+
+#[test]
+fn a_link_put_in_the_place_of_mods_leaves_its_target_alone() {
+    let w = world();
+    enable(&w.l).unwrap();
+    let mine = w.dir.path().join("my-mods");
+    fs::create_dir_all(&mine).unwrap();
+    let own = everyone(acl::READ, acl::ALL_BELOW);
+    acl::add(&mine, &[own], Reach::Tree).unwrap();
+    let before = acl::read_sddl(&mine).unwrap();
+    fs::rename(w.l.mods(), w.dir.path().join("old-mods")).unwrap();
+    junction::create(&mine, w.l.mods()).unwrap();
+    let left = reconcile(&w.l.record(), &|_| false).unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].path, w.l.mods());
+    assert_eq!(acl::read_sddl(&mine).unwrap(), before);
+}
+
+// The start looks for strays near the top only.
+#[test]
+fn a_file_placed_deep_in_the_game_folder_opens_for_the_game() {
+    let w = world();
+    enable(&w.l).unwrap();
+    let staged = put(w.l.instance_dir.join("lucerna/transfer/1/stage/0"), "map");
+    let deep = w.l.minecraft().join("xaero/minimap/server/world/0_0.zip");
+    fs::create_dir_all(deep.parent().unwrap()).unwrap();
+    super::apply::place(&staged, &deep).unwrap();
+    w.start()
+        .unwrap()
+        .act_as(|| {
+            assert_eq!(fs::read(&deep).unwrap(), b"map");
+            fs::write(&deep, b"2").unwrap();
+        })
+        .unwrap();
+}
+
+// Only folders can be allowed.
+#[test]
+fn a_linked_file_names_the_folder_it_lies_in() {
+    let w = world();
+    let real = put(w.dir.path().join("cfg/servers.dat"), "s");
+    let link = w.l.minecraft().join("servers.dat");
+    // Needs Developer Mode or administrator rights.
+    if std::os::windows::fs::symlink_file(&real, &link).is_err() {
+        return;
+    }
+    match enable(&w.l) {
+        Err(IsolationProblem::LinkedFolder { folder, target }) => {
+            assert_eq!(folder, "servers.dat");
+            assert!(target.ends_with("cfg"), "{target}");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_uninstaller_keeps_the_record_only_while_something_is_left() {
+    let w = world();
+    enable(&w.l).unwrap();
+    let mut r = Record::read(&w.l.record()).unwrap();
+    let good = r.entries[0].path.clone();
+    r.entries[0].path = w.l.data_root.join("bad|name");
+    r.write(&w.l.record()).unwrap();
+    super::service::remove_everything(&w.l.launcher_dir).unwrap_err();
+    let mut r = Record::read(&w.l.record()).unwrap();
+    assert_eq!(r.entries.len(), 1);
+    r.entries[0].path = good;
+    r.write(&w.l.record()).unwrap();
+    super::service::remove_everything(&w.l.launcher_dir).unwrap();
+    assert!(!w.l.record().exists());
+    super::service::remove_everything(&w.l.launcher_dir).unwrap();
+}

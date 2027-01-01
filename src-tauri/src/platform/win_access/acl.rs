@@ -325,8 +325,7 @@ pub fn read_sddl(path: &Path) -> io::Result<String> {
     }
 }
 
-/// Put back a list read with [`read_sddl`].
-pub fn restore_sddl(path: &Path, sddl: &str, reach: Reach) -> io::Result<()> {
+fn parse_sddl(sddl: &str) -> io::Result<Dacl> {
     let mut sd: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
     // SAFETY: NUL-terminated text in, a LocalAlloc'ed descriptor out.
     check_bool(unsafe {
@@ -337,7 +336,13 @@ pub fn restore_sddl(path: &Path, sddl: &str, reach: Reach) -> io::Result<()> {
             std::ptr::null_mut(),
         )
     })?;
-    write(path, parse_dacl(&Descriptor(sd))?, reach)
+    parse_dacl(&Descriptor(sd))
+}
+
+/// Put back a list read with [`read_sddl`].
+#[cfg(test)]
+pub fn restore_sddl(path: &Path, sddl: &str, reach: Reach) -> io::Result<()> {
+    write(path, parse_sddl(sddl)?, reach)
 }
 
 /// Add `entries`, replacing what the same identities had here. Entries of
@@ -370,6 +375,29 @@ pub fn cut_inheritance(path: &Path) -> io::Result<()> {
         ace.0[1] &= !(INHERITED_ACE as u8);
     }
     dacl.protected = true;
+    write(path, dacl, Reach::Tree)
+}
+
+/// Undo [`cut_inheritance`]. `before` is the list from before it: what was
+/// inherited then is dropped and comes from the parent again. Entries anyone
+/// else added or removed since stay that way. Safe to repeat.
+pub fn restore_inheritance(path: &Path, before: &str) -> io::Result<()> {
+    let before = parse_sddl(before)?;
+    if before.protected {
+        return Ok(()); // it did not inherit, and the cut changed nothing
+    }
+    let own = |aces: &[Ace], ace: &Ace| aces.iter().filter(|a| *a == ace).count();
+    let mut dacl = read(path)?;
+    for mut ace in before.aces.iter().filter(|a| a.inherited()).cloned() {
+        ace.0[1] &= !(INHERITED_ACE as u8);
+        // An entry of the folder's own may have said the same.
+        if own(&dacl.aces, &ace) > own(&before.aces, &ace) {
+            if let Some(at) = dacl.aces.iter().position(|a| *a == ace) {
+                dacl.aces.remove(at);
+            }
+        }
+    }
+    dacl.protected = false;
     write(path, dacl, Reach::Tree)
 }
 

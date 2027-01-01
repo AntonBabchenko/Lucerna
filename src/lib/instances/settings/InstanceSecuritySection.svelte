@@ -29,6 +29,7 @@
   import Spinner from '$lib/ui/Spinner.svelte';
   import StatusMessage from '$lib/ui/StatusMessage.svelte';
   import { tooltip } from '$lib/ui/tooltip';
+  import { pushWarning } from '$lib/toasts/toasts.svelte';
   import { reportLateFailure } from './late-failure';
 
   let {
@@ -119,6 +120,8 @@
     }
     if (isStale(id)) {
       if (failure !== null) reportLateFailure(name, get(t)('instance.security.limit'), failure);
+      else if (saved && saved.leftovers.length > 0)
+        pushWarning(`${name}: ${get(t)('instance.security.leftovers')}`, saved.leftovers);
       return;
     }
     changing = null;

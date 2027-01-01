@@ -20,8 +20,8 @@ pub struct Recorded {
     /// The instance it was made for; `None` when all protected ones share it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uid: Option<String>,
-    /// The access list before the change, where removing entries is not enough
-    /// to get it back.
+    /// The access list before the change, where inheritance was cut: it says
+    /// which entries came from the parent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original: Option<String>,
     /// The user was given full control here so that the label could be set.
@@ -70,7 +70,10 @@ impl Record {
     pub fn game_may_change(&self, path: &Path) -> bool {
         self.entries.iter().any(|e| {
             matches!(e.kind, GrantKind::Writable | GrantKind::FolderWrite)
-                && super::folders::within(path, &e.path)
+                && (super::folders::within(path, &e.path)
+                    // The data folder may be reached through a link too.
+                    || std::fs::canonicalize(&e.path)
+                        .is_ok_and(|real| super::folders::within(path, &real)))
         })
     }
 

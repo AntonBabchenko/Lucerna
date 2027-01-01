@@ -3333,7 +3333,7 @@
       "cannotApply": "Lucerna couldn't limit file access here: {path}",
       "notEffective": "Lucerna limited file access, but its check showed that the game could still get past the limit.",
       "notEffectiveLinks": "Lucerna limited file access, but Windows lets programs create links to folders, and the game could get past the limit through them. This usually comes from Developer Mode: turn it off in Windows settings.",
-      "linkedFolder": "The folder {folder} of this instance leads to {target}, and the game has no access there. Add {target} to the allowed folders. A folder inside Lucerna's own data, such as another instance, can't be allowed.",
+      "linkedFolder": "{folder} in this instance is a link to a place the game has no access to: {target}. Add {target} to the allowed folders. A folder inside Lucerna's own data, such as another instance, can't be allowed.",
       "modsLinked": "This instance's mods folder is a link to {target}. File access can't be limited then: the game could replace the link. Keep the mods in the instance's own folder.",
       "javaUnreadable": "A game with limited file access can't read its Java ({path}). Add the folder with this Java to the allowed folders or choose another Java.",
       "recordUnreadable": "Lucerna can't read its list of changed access rights, so it couldn't put them back later ({path})",
@@ -3344,7 +3344,7 @@
         "profile": "It's your user folder with all your personal files. Choose a folder inside it.",
         "appData": "Programs keep passwords and sessions there. Choose one program's folder inside it.",
         "system": "It belongs to Windows or to installed programs.",
-        "launcherData": "It's inside Lucerna's own data.",
+        "launcherData": "It's inside Lucerna's own data or program folder.",
         "containsProtected": "It has your user folder, Windows or Lucerna's data inside. Choose a folder deeper in.",
         "alreadyListed": "It's already in the list."
       }

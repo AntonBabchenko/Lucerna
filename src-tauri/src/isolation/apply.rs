@@ -198,7 +198,11 @@ fn check_links(l: &Layout) -> Result<()> {
         if !is_link(&path).map_err(|e| cannot(&path, e))? {
             continue;
         }
-        let to = target(&path)?;
+        let mut to = target(&path)?;
+        // Folders can be allowed, files cannot: name the one it lies in.
+        if to.is_file() {
+            to.pop();
+        }
         let open = within(&to, &target(&mc)?)
             || l.folders
                 .iter()
@@ -371,6 +375,21 @@ fn repair_strays(l: &Layout, ids: &Ids, depth: usize) -> Result<()> {
     })
 }
 
+/// Put one staged file in its place in a limited instance. A rename keeps the
+/// access of where the file came from, and a start repairs only what lies near
+/// the top, so this is done here.
+pub fn place(from: &Path, to: &Path) -> io::Result<()> {
+    std::fs::rename(from, to)?;
+    let settled = acl::reinherit(to).and_then(|()| acl::clear_label(to));
+    settled.map_err(|e| match std::fs::rename(to, from) {
+        Ok(()) => e,
+        Err(back) => io::Error::new(
+            e.kind(),
+            format!("{e}; the file stays at {}: {back}", to.display()),
+        ),
+    })
+}
+
 /// Bring the instance's folders to the state the plan asks for. Cheap when
 /// they are in it already. `reads` is what the game will read besides (Java,
 /// the class path); the parents are opened for listing.
@@ -495,12 +514,22 @@ pub fn reconcile(record_path: &Path, wanted: &dyn Fn(&Recorded) -> bool) -> Resu
         let shared = kept
             .iter()
             .any(|k| k.kind == GrantKind::FolderWrite && same(&k.path, &entry.path));
-        if let Err(e) = undo(&entry, shared) {
-            leftovers.push(Leftover {
-                path: entry.path.clone(),
-                details: e.to_string(),
-            });
-            kept.push(entry);
+        match undo(&entry, shared) {
+            // The one who still uses the folder needs the label, and with it
+            // the user's full control. It goes when that one goes.
+            Ok(()) if shared && entry.user_full => {
+                for k in &mut kept {
+                    k.user_full |= k.kind == GrantKind::FolderWrite && same(&k.path, &entry.path);
+                }
+            }
+            Ok(()) => {}
+            Err(e) => {
+                leftovers.push(Leftover {
+                    path: entry.path.clone(),
+                    details: e.to_string(),
+                });
+                kept.push(entry);
+            }
         }
     }
     record.entries = kept;
@@ -514,6 +543,17 @@ pub fn reconcile(record_path: &Path, wanted: &dyn Fn(&Recorded) -> bool) -> Resu
 
 fn undo(e: &Recorded, label_stays: bool) -> io::Result<()> {
     match std::fs::symlink_metadata(&e.path) {
+        // None of these was a link when it was opened. Our entries are on the
+        // folder that was here, wherever it is now, not on what the link names.
+        Ok(m)
+            if m.file_type().is_symlink()
+                && matches!(
+                    e.kind,
+                    GrantKind::Mods | GrantKind::FolderRead | GrantKind::FolderWrite
+                ) =>
+        {
+            return Err(io::Error::other("the folder was replaced by a link"));
+        }
         Ok(_) => {}
         Err(gone) if gone.kind() == io::ErrorKind::NotFound => {
             // Gone with its drive is not gone: the entry is still on it.
@@ -526,8 +566,13 @@ fn undo(e: &Recorded, label_stays: bool) -> io::Result<()> {
     }
     let ids = Ids::of(e.uid.as_deref().unwrap_or_default())?;
     let r = rights(e.kind, &ids);
+    // The label first and the full control last: where the user has only
+    // "Modify", that full control is what allows changing the label.
+    if r.label.is_some() && !label_stays {
+        acl::clear_label(&e.path)?;
+    }
     if let Some(original) = &e.original {
-        acl::restore_sddl(&e.path, original, r.reach)?;
+        acl::restore_inheritance(&e.path, original)?;
     } else if e.kind == GrantKind::Mods {
         acl::reinherit(&e.path)?;
     }
@@ -535,9 +580,6 @@ fn undo(e: &Recorded, label_stays: bool) -> io::Result<()> {
     acl::remove(&e.path, &ours, r.reach)?;
     if label_stays {
         return Ok(());
-    }
-    if r.label.is_some() {
-        acl::clear_label(&e.path)?;
     }
     if e.kind == GrantKind::DataRoot {
         refresh_files(&e.path).map_err(|p| io::Error::other(format!("{p:?}")))?;
