@@ -84,9 +84,7 @@ export async function prepareLaunch(
     upsertProgress(taskId, {
       phase: p.step,
       progress:
-        p.files_total > 0
-          ? { current: p.files_done, total: p.files_total, unit: 'files' }
-          : null,
+        p.files_total > 0 ? { current: p.files_done, total: p.files_total, unit: 'files' } : null,
     });
     offerSkip(p.step);
   };
