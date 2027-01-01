@@ -539,11 +539,30 @@ pub async fn start(
     // Initial heap (-Xms, when set) + max heap (-Xmx). Built by a pure helper so
     // the clamp (Xms never exceeds Xmx, or the JVM refuses to start) is unit
     // tested. Both go BEFORE the manifest's JVM args so a manifest flag can
-    // still override.
-    let mut user_jvm: Vec<String> = crate::launch::args::heap_args(instance.min_heap_mb, heap_mb);
-    user_jvm.extend(crate::launch::args::sanitize_jvm_args(
-        &instance.extra_jvm_args,
+    // still override. Minecraft's own defaults for the version stand in front of
+    // both, so the player's memory and arguments win over them.
+    let extra = crate::launch::args::sanitize_jvm_args(&instance.extra_jvm_args);
+    // Lossy, not `env::var`: a value that is not Unicode is still read.
+    let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+    let mut players = crate::launch::jvm_defaults::from_environment(env);
+    players.extend(extra.iter().cloned());
+    let mut user_jvm = crate::launch::jvm_defaults::for_launch(
+        &versions,
+        &mc,
+        &crate::launch::jvm_defaults::Host {
+            os,
+            arch,
+            version: crate::platform::os_version::windows(),
+        },
+        (java.major, required),
+        &players,
+    )
+    .await;
+    user_jvm.extend(crate::launch::args::heap_args(
+        instance.min_heap_mb,
+        heap_mb,
     ));
+    user_jvm.extend(extra);
 
     // GPU preference: best-effort, never blocks launch. "Automatic" touches
     // nothing. An app.json that cannot be read applies nothing and SAYS so —
@@ -607,9 +626,7 @@ pub async fn start(
     let java_words = java
         .major
         .map_or_else(|| "unknown".to_string(), |m| m.to_string());
-    // Lossy, not `env::var`: a value that is not Unicode is still read.
-    let jdk_java_options =
-        std::env::var_os("JDK_JAVA_OPTIONS").map(|v| v.to_string_lossy().into_owned());
+    let jdk_java_options = env("JDK_JAVA_OPTIONS");
     let disabled = argfile::expansion_disabled(&user_jvm, jdk_java_options.as_deref());
     let profile_jvm = match argfile::route_for(os, java.major, disabled) {
         JvmArgsRoute::CommandLine => {

@@ -6,6 +6,7 @@ pub mod argfile;
 pub mod args;
 pub mod classpath;
 pub mod guardrail;
+pub mod jvm_defaults;
 pub mod natives;
 pub mod options;
 pub mod quick_play;
