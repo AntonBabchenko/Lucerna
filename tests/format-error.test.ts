@@ -485,6 +485,10 @@ describe('formatError', () => {
       mods_unsafe_filename: { kind: 'mods_unsafe_filename', filename: '../../evil.jar' },
       mods_cache_io: { kind: 'mods_cache_io', details: 'd' },
       mods_instance_path: { kind: 'mods_instance_path', path: 'p', details: 'd' },
+      mod_group_name_invalid: { kind: 'mod_group_name_invalid', name: 'Graphics', reason: 'taken' },
+      mod_group_not_found: { kind: 'mod_group_not_found' },
+      mod_group_mod_gone: { kind: 'mod_group_mod_gone' },
+      mod_groups_unusable: { kind: 'mod_groups_unusable', path: 'mod-groups.json', details: 'd' },
       link_target_missing: {
         kind: 'link_target_missing',
         path: 'p-link',

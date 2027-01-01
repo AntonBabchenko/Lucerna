@@ -1159,6 +1159,51 @@ impl ParsedInstance {
         }
     }
 
+    /// The jars another installed jar, switched on or off, declares as required:
+    /// "is it a library here" for the mod groups, so switching a mod never moves
+    /// it. Only a jar's own ids and their umbrella aliases answer. What it embeds
+    /// (Jar-in-Jar) does not: carrying a library does not make a mod one.
+    pub fn needed_by_others(&self) -> Vec<String> {
+        let own: Vec<HashSet<String>> = self
+            .rows
+            .iter()
+            .map(|r| {
+                r.parsed
+                    .manifest
+                    .provided
+                    .iter()
+                    .map(|p| canon_id(&p.mod_id))
+                    .collect()
+            })
+            .collect();
+        // Each wanted id once, with the row asking for it — or `None` when several do.
+        let mut wanted: HashMap<&str, Option<usize>> = HashMap::new();
+        for (at, r) in self.rows.iter().enumerate() {
+            for dep in active_deps_for(&r.parsed.manifest, self.loader, self.era)
+                .filter(|d| d.kind.is_required())
+            {
+                wanted
+                    .entry(dep.dep_id.as_str())
+                    .and_modify(|who| {
+                        if *who != Some(at) {
+                            *who = None;
+                        }
+                    })
+                    .or_insert(Some(at));
+            }
+        }
+        self.rows
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| {
+                wanted
+                    .iter()
+                    .any(|(id, who)| *who != Some(*at) && ids_provide(&own[*at], id))
+            })
+            .map(|(_, r)| r.parsed.sha1.clone())
+            .collect()
+    }
+
     /// Enabled rows the scan could not read — exactly the two skip sites (jar
     /// missing from disk, zip that would not parse). A disabled row is never
     /// judged, so it is never "unjudged" either.
@@ -2974,6 +3019,31 @@ mod tests {
     }
     fn set(ids: &[&str]) -> HashSet<String> {
         ids.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn a_jar_is_needed_when_another_one_requires_it_switched_on_or_off() {
+        let m = |sha: &str, deps: Vec<DeclaredDep>| modz(sha, vec![prov(sha, "1")], deps);
+        let needs = |id: &str| dep(id, "[1,)", RangeFamily::Maven);
+        let wants = |id: &str| dep_of(id, "[1,)", RangeFamily::Maven, DependencyKind::Optional);
+        let mut host = row(m("host", vec![needs("embedded_lib")]), true);
+        host.jij_provided = vec![prov("carried", "1")];
+        let inst = instance(vec![
+            row(m("used_by_off", vec![]), true),
+            row(m("off", vec![needs("used-by-off")]), false),
+            row(m("off_lib", vec![]), false),
+            row(
+                m(
+                    "user",
+                    vec![needs("off_lib"), wants("extra"), needs("carried")],
+                ),
+                true,
+            ),
+            row(m("extra", vec![]), true),
+            row(m("selfish", vec![needs("selfish")]), true),
+            host,
+        ]);
+        assert_eq!(inst.needed_by_others(), ["used_by_off", "off_lib"]);
     }
 
     /// The pre-split algorithm, kept as the oracle: enabled rows only, their JIJ

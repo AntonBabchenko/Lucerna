@@ -22,6 +22,8 @@ pub mod deps;
 pub mod enrich;
 pub mod fix_resolve;
 pub mod forge_descriptor;
+pub mod group_facts;
+pub mod groups;
 pub mod hangar;
 pub mod hash_cache;
 pub mod hash_probe;

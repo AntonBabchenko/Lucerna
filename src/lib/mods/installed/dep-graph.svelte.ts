@@ -43,8 +43,8 @@ export type DepGraphCtx = {
   getLoader: () => LoaderKind | null;
   refresh: () => Promise<void>;
   getFiltered: () => Row[];
-  setPage: (n: number) => void;
-  getPageSize: () => number;
+  /** Turn to the page that shows this jar of the filtered list, opening its section if closed. */
+  turnTo: (sha1: string) => void;
 };
 
 // Owns the dependency graph for the active instance. The graph loads in the
@@ -215,9 +215,9 @@ export function createDepGraph(
     expanded = new Set([...expanded, sha1]);
   }
 
-  // Turn to the page holding filtered row `idx` (keyed `key`) and scroll it into view.
-  async function showRow(idx: number, key: string): Promise<void> {
-    ctx.setPage(Math.floor(idx / ctx.getPageSize()));
+  // Turn to the page holding the row of this jar (keyed `key`) and scroll it into view.
+  async function showRow(sha1: string, key: string): Promise<void> {
+    ctx.turnTo(sha1);
     await tick();
     if (typeof document !== 'undefined') {
       const el = document.querySelector(`[data-mod-row="${key}"]`);
@@ -230,11 +230,9 @@ export function createDepGraph(
   // has no project). False = the row is not in the filtered list: the caller decides whether to
   // widen the view and try again, so a jump never silently does nothing.
   async function jumpToSha1(sha1: string): Promise<boolean> {
-    const filtered = ctx.getFiltered();
-    const idx = filtered.findIndex((r) => r.installed.sha1 === sha1);
-    const r = filtered[idx];
+    const r = ctx.getFiltered().find((r) => r.installed.sha1 === sha1);
     if (!r) return false;
-    await showRow(idx, modKey(r.installed.source, r.installed.project_id, sha1));
+    await showRow(sha1, modKey(r.installed.source, r.installed.project_id, sha1));
     return true;
   }
 
