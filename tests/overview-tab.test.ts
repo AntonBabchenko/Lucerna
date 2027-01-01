@@ -2,7 +2,15 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('$lib/ipc/bindings', () => ({ commands: { modpacksCheckUpdates: vi.fn() } }));
+vi.mock('$lib/ipc/bindings', () => ({
+  commands: {
+    modpacksCheckUpdates: vi.fn(),
+    friendStatus: vi.fn(async () => ({
+      status: 'ok',
+      data: { last: null, added: 0, removed: 0, updated: 0, version_changed: false },
+    })),
+  },
+}));
 
 import { whatsNewState } from '$lib/changelog/whats-new.svelte';
 import { locale } from '$lib/i18n';
@@ -77,6 +85,7 @@ const fabricInst = {
   },
   imported_from: null,
   created_from_server: null,
+  from_friend: false,
   java: null,
 };
 
@@ -878,5 +887,14 @@ describe('OverviewTab — Forge files not checked (spec 2026-10-18)', () => {
     expect(getByTestId('overview-integrity-notes').textContent).toMatch(
       /Forge's files not checked/,
     );
+  });
+});
+
+describe('OverviewTab — play with a friend', () => {
+  it('has its own card, which opens the window', async () => {
+    const onPlayWithFriend = vi.fn();
+    render(OverviewTab, { props: { ...baseProps, activeInstance: fabricInst, onPlayWithFriend } });
+    await fireEvent.click(await screen.findByTestId('overview-friend-open'));
+    expect(onPlayWithFriend).toHaveBeenCalledTimes(1);
   });
 });

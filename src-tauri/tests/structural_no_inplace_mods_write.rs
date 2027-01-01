@@ -1,16 +1,17 @@
-//! Structural guard: no raw file-write primitive under the three
-//! hardlink-bearing trees — `src/mods/`, `src/datapacks/`, `src/worlds/` —
-//! outside the modules that own writing there.
+//! Structural guard: no raw file-write primitive under the four
+//! hardlink-bearing trees — `src/mods/`, `src/datapacks/`, `src/worlds/`,
+//! `src/bisect/` — outside the modules that own writing there.
 //!
-//! ## Why these three trees, and no others
+//! ## Why these four trees, and no others
 //!
 //! Instance mod jars in `<instance>/.minecraft/mods/` are HARDLINKS to one
 //! shared physical file in the mod cache; a world's datapack in
 //! `saves/<world>/datapacks/` is a hardlink into the instance's datapack
 //! library (see `datapacks::library`'s module doc); `src/worlds/` is the
 //! module that writes into the very `saves/` tree those datapack links live
-//! in (backup/restore/import). These three trees are the ones that write
-//! hardlink-bearing content; every byte that lands there goes through
+//! in (backup/restore/import); `src/bisect/` builds the temporary copy of a mod
+//! search, whose mod jars are links to the same shared files. These four
+//! trees are the ones that write hardlink-bearing content; every byte that lands there goes through
 //! `mods::store` (temp file + rename, link or copy) or `mods::cache`
 //! (temp file + rename, SHA-keyed).
 //!
@@ -19,7 +20,7 @@
 //! legitimately write files no other instance or world shares, so a
 //! whole-tree scan would need a sprawling allowlist and the guard would stop
 //! meaning anything. The guard's subject is hardlink-bearing instance
-//! content, and exactly these three trees write there.
+//! content, and exactly these four trees write there.
 //!
 //! `src/l10n/` was evaluated as a candidate fourth tree and rejected on the
 //! same grounds. It writes into instance content (a generated translation
@@ -70,9 +71,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The three trees scanned, relative to `src/`. See the module doc for why
-/// exactly these three and no others.
-const ROOTS: &[&str] = &["mods", "datapacks", "worlds"];
+/// The four trees scanned, relative to `src/`. See the module doc for why
+/// exactly these four and no others.
+const ROOTS: &[&str] = &["mods", "datapacks", "worlds", "bisect"];
 
 /// Files allowed to call write primitives directly, with the class of path
 /// each one writes, relative to `src/`.
@@ -95,6 +96,10 @@ const ALLOWLIST: &[&str] = &[
     // protects. Same class, same temp-then-rename shape, and the same per-write
     // sequence number as `mods/installed.rs` above.
     "mods/hash_cache.rs",
+    // `{instance}/lucerna/share.json` and its temp sibling: what a host remembers
+    // about the file it saved for a friend. The instance's METADATA directory, as
+    // above; temp, then rename.
+    "mods/modpack/friend/state.rs",
     // `{instance}/lucerna/trash/<token>/record.json` and its `json.tmp.<pid>.<seq>`
     // sibling — the undo record of a user-facing uninstall. Writes no content
     // bytes: the path is built from `installed::registry_dir(instance_root)`, the
@@ -180,6 +185,8 @@ const ALLOWLIST: &[&str] = &[
     // third caller must keep the same discipline — a destination it created
     // itself — or this entry is no longer justified.
     "worlds/import.rs",
+    // A test module in a file of its own: its fixtures, in a temp dir.
+    "bisect/tests.rs",
 ];
 
 const PRIMITIVES: &[&str] = &[
@@ -230,7 +237,9 @@ fn test_region_mask(lines: &[&str]) -> Vec<bool> {
                 .get(i + 1)
                 .map(|n| {
                     let n = n.trim_start();
-                    n.starts_with("mod ") || n.starts_with("pub mod ")
+                    ["mod ", "pub mod ", "pub(crate) mod "]
+                        .iter()
+                        .any(|m| n.starts_with(m))
                 })
                 .unwrap_or(false);
         if !is_pair {
@@ -319,7 +328,7 @@ fn no_raw_write_primitive_under_mods_datapacks_worlds_outside_the_owners() {
     assert!(
         violations.is_empty(),
         "raw write primitive under a hardlink-bearing tree (src/mods, src/datapacks, \
-         src/worlds) outside mods::store / mods::cache.\n\
+         src/worlds, src/bisect) outside mods::store / mods::cache.\n\
          Instance mod jars and world datapack links are hardlinks to ONE shared physical \
          file — writing such a path in place corrupts every instance or world sharing it, \
          and truncates it to zero before the first byte lands. Route the write through \
@@ -362,4 +371,16 @@ fn the_test_region_mask_survives_the_shapes_that_break_naive_detectors() {
         !mask[5],
         "production after the test module must stay scanned"
     );
+
+    // A test module other test modules borrow fixtures from.
+    let shared = [
+        "#[cfg(test)]",
+        "pub(crate) mod tests {",
+        "    fn t() { fs::write(p, b\"x\").unwrap(); }",
+        "}",
+        "pub fn production() {}",
+    ];
+    let mask = test_region_mask(&shared);
+    assert!(mask[2], "code inside the shared test module is exempt");
+    assert!(!mask[4], "production after it must stay scanned");
 }

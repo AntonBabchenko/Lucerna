@@ -3529,6 +3529,10 @@ pub async fn mods_plan_mc_migration(
                 &mc,
                 loader.modrinth_slug(),
             ));
+        } else if has_pack_row
+            && crate::mods::modpack::friend::view::is_from_friend(&inst_root, &inst)
+        {
+            plan.pack = Some(crate::mods::migration::PackVerdict::FromFriend);
         }
 
         Ok(plan)

@@ -15,8 +15,8 @@ import DataMoveHost from '$lib/settings/DataMoveHost.svelte';
 // read fails (data-move-host.test.ts always seeds it with a successful read before mounting).
 const FINAL = {
   kind: 'restart_required',
-  old_root: 'C:\Old',
-  new_root: 'D:\New',
+  old_root: 'C:Old',
+  new_root: 'D:New',
   leftovers: [],
   old_root_intact: false,
   old_root_is_default: false,
@@ -25,10 +25,10 @@ const FINAL = {
 const ok = (relocation: unknown) => ({
   status: 'ok',
   data: {
-    effective: 'D:\New',
-    configured: 'D:\New',
+    effective: 'D:New',
+    configured: 'D:New',
     fell_back: false,
-    default_dir: 'C:\Default',
+    default_dir: 'C:Default',
     relocation,
   },
 });

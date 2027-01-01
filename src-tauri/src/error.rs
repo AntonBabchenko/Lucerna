@@ -515,6 +515,33 @@ pub enum Error {
         is_file: bool,
     },
 
+    /// The temporary copy of a mod search is still used by a program: the game
+    /// of the last test, or a window it left behind.
+    #[error("a program from the last test launch is still open")]
+    BisectProgramOpen,
+
+    /// The search for the mod that breaks the game is not where this step
+    /// belongs: no search, its end, or a test launch still running.
+    #[error("the mod search has no such step now")]
+    BisectNothingToDo,
+    /// The game of the last test launch is still running.
+    #[error("the game of the last test launch is still running")]
+    BisectGameRunning,
+    /// Lucerna was restarted during a test launch and cannot tell whether that
+    /// game is closed.
+    #[error("the game of the last test launch may still be running")]
+    BisectAskGameClosed,
+    /// The instance has another Minecraft or loader than when the search began.
+    #[error("the instance's Minecraft or loader changed since the search began")]
+    BisectInstanceChanged,
+    /// The record of the search cannot be read: damaged, or written by a later
+    /// Lucerna.
+    #[error("the record of the mod search cannot be read")]
+    BisectUnreadable,
+    /// Not enough room for the temporary copy.
+    #[error("not enough disk space for the temporary copy")]
+    BisectNoSpace { needed: f64, free: f64 },
+
     /// An entry of a resource-pack or shader folder is a link (a symlink, or a
     /// junction on Windows): the launcher neither deletes nor recycles through
     /// one — the user removes it in the file manager.
@@ -551,6 +578,37 @@ pub enum Error {
     /// files a newer update placed.
     #[error("An earlier update is still pending in {folder}")]
     ContentUpdateUnfinished { folder: String },
+
+    /// A file a friend sent carries something a host's Lucerna never writes, or its
+    /// own entry is broken. Refused whole: read as a plain pack, it would lose
+    /// mods without a word.
+    #[error("The friend's file is invalid at {entry}: {details}")]
+    FriendFileInvalid { entry: String, details: String },
+
+    /// Made by a newer Lucerna, in a format this one does not know.
+    #[error("The friend's file has format version {version}, which needs a newer Lucerna")]
+    FriendFileTooNew { version: u32 },
+
+    /// The file on disk is not the one the user was shown.
+    #[error("The friend's file changed after it was opened")]
+    FriendFileChanged,
+
+    /// A file of the host's that a friend's Lucerna would refuse to take.
+    #[error("{file} is larger than 200 MB and cannot go into a friend's file")]
+    FriendFilePartTooBig { file: String },
+
+    /// The same, for everything that would lie in the file together.
+    #[error("The files for the friend come to more than 2 GB")]
+    FriendFileTooBig,
+
+    /// A folder of the instance leads out of it, so nothing is written there.
+    #[error("The folder {folder} of the instance is a link to another place")]
+    FriendFolderLinked { folder: String },
+
+    /// The friend's own, different file holds a name the new set needs. Nothing
+    /// was changed.
+    #[error("{filename} in the instance is another file than the one the new set brings")]
+    FriendNameTaken { filename: String },
 
     #[error("Modpack archive is invalid: {details}")]
     ModpackInvalidArchive { details: String },

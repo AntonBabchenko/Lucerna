@@ -258,7 +258,7 @@
         {#if !isDone(m) && !isQueued(m)}
           {#each actions as a (a.kind)}
             {#if a.kind === 'choose'}
-              <ul class="pb-1 pl-3">
+              <ul class="space-y-1 pb-1 pl-3">
                 {#each a.candidates as c (c.target.source + c.target.project_id)}
                   <li class="flex min-h-7 items-center gap-2">
                     <span class="min-w-0 break-words text-primary">{c.display.name}</span>

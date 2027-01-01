@@ -40,6 +40,7 @@ const report = (path: string, major: number) => ({
   arch: 'x64',
   verdict: { kind: 'matches' as const },
   gpu_choice_ignored: true,
+  base64_guard: { flag: false, may_be_exposed: false },
 });
 
 function setup(needed: number[] | 'fails', saved: { major: number; path: string }[] = []) {

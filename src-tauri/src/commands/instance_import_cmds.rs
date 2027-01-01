@@ -117,7 +117,9 @@ pub async fn launcher_import_run(
     let ready = crate::instances::status::ready_status(&versions_dir, &instance);
     // A freshly imported instance directory cannot already contain icon.png.
     Ok(LauncherImportOutcome {
-        instance: crate::instances::schema::InstanceWithStatus::from_file(&instance, ready, false),
+        instance: crate::instances::schema::InstanceWithStatus::from_file(
+            &instance, ready, false, false,
+        ),
         untracked_mods,
     })
 }
@@ -149,7 +151,7 @@ pub async fn open_imported_source_folder(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let file = crate::instances::read_instance(&app, &instance_id)?;
     let dir = resolve_source_dir(&file)?;
     app.opener()

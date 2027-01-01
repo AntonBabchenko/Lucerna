@@ -50,6 +50,7 @@ src-tauri/src/instances/            Instance model, storage, import
 src-tauri/src/servers_runtime/      Own-server lifecycle: cores, plugins, backups, properties
 src-tauri/src/themes/               Imported theme files: format, validation, storage
 src-tauri/src/verify/               Instance integrity scan + repair
+src-tauri/src/bisect/               Search for the mod that breaks the game: test launches in a temporary copy
 src-tauri/src/data_root/            Relocatable data root (resolve, migrate, fallback)
 src-tauri/src/network/              HTTP chokepoint + host allowlist
 src-tauri/src/process/              Subprocess chokepoint
@@ -62,6 +63,7 @@ src/lib/i18n/                       Locales (en, ru) + generated key union
 src/lib/changelog/locales/          Changelog translations: one Keep-a-Changelog mirror of CHANGELOG.md per locale (ru complete, parity-tested)
 src/lib/theme/                      Light/dark mode, styles, imported themes (tokens, contrast, painting)
 src/lib/ui/                         Shared design-system primitives
+src/lib/bisect/                     The mod search's window and its rules
 src/lib/window/                     The launcher's own window buttons and drag areas (Windows)
 src/app.css                         Tailwind imports + minimal global CSS
 src/app.html                        SvelteKit HTML shell (page title lives here)
@@ -69,7 +71,7 @@ static/                             Static assets served at root
 tools/                              Small CI/dev helper scripts (Node, .mjs)
 tests/                              Vitest unit tests
 tests-e2e/                          Playwright e2e tests
-docs/                               Public docs: PRINCIPLES, SECURITY, DESIGN, BUILDING, TESTING, UI-TESTING, THEMES, TRANSLATING, MACOS-BETA-TESTING (superpowers/ is gitignored, local-only)
+docs/                               Public docs: PRINCIPLES, SECURITY, CODE-SIGNING, DESIGN, BUILDING, TESTING, UI-TESTING, THEMES, TRANSLATING, MACOS-BETA-TESTING (superpowers/ is gitignored, local-only)
 .github/workflows/ci.yml            CI: rust-ubuntu/windows/macos, linux-bundle, frontend, e2e, lint, coverage-frontend/rust, cargo-deny, ci-gate (SHA-pinned)
 ```
 

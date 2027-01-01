@@ -15,7 +15,7 @@
 //!
 //!   - LAUNCH must not refuse on `is_running` at command entry (a second
 //!     launch of the SAME id is refused inside `launch::start` by
-//!     `claim_start`), so `launch_instance` checks `maintenance_is_active`
+//!     `claim_start`), so `launch_gates` checks `maintenance_is_active`
 //!     alone — and `start` checks it again right after `claim_start`,
 //!     Dekker-paired with the migration's claim-then-check.
 //!   - `delete_backup` only touches `<instance>/backups/`, never the world
@@ -290,6 +290,20 @@ const GATED: &[(&str, &str, &str, &str)] = &[
          dialog's platform restore all run through it",
     ),
     (
+        "commands/friend_cmds.rs",
+        "friend_apply_update",
+        CLAIM_WRITE_GATE,
+        "swaps mods, packs and settings and rewrites pack_origin and instance.json, \
+         like modpack_apply_update",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_save",
+        SHARED_WRITE_GATE,
+        "reads the whole set into a file and records it in lucerna/share.json; a pack \
+         update in between would save half of each set",
+    ),
+    (
         "commands/mods.rs",
         "mods_apply_mc_migration",
         CLAIM_WRITE_GATE,
@@ -499,10 +513,29 @@ const GATED: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "commands/instances.rs",
-        "launch_instance",
+        "launch_gates",
         ACTIVE_GATE,
-        "must not refuse on is_running (claim_start refuses a same-id relaunch inside \
-         start); the maintenance claim alone is checked at command entry",
+        "the checks `launch_instance` and `bisect_launch` open with; must not refuse on \
+         is_running (claim_start refuses a same-id relaunch inside start); the maintenance \
+         claim alone is checked at command entry",
+    ),
+    (
+        "commands/bisect.rs",
+        "bisect_begin",
+        CLAIM_WRITE_GATE,
+        "copies the instance for a mod search: nothing may change what is being copied",
+    ),
+    (
+        "commands/bisect.rs",
+        "prepare_launch_folder",
+        CLAIM_WRITE_GATE,
+        "reads the instance's world and links its mods into the copy before a test launch",
+    ),
+    (
+        "commands/bisect.rs",
+        "bisect_finish",
+        CLAIM_WRITE_GATE,
+        "deletes the copy a test launch may be running from",
     ),
     (
         "launch/spawn.rs",
@@ -817,6 +850,32 @@ const READ_ONLY: &[(&str, &str, &str)] = &[
         "reads the instance into an archive outside it — unclaimed, so a concurrent \
          writer can tear the export (a named gap; the instance itself is untouched)",
     ),
+    // commands/friend_cmds.rs
+    (
+        "commands/friend_cmds.rs",
+        "friend_status",
+        "reads the registry and lucerna/share.json",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_preview",
+        "reads the registry and asks the sites; writes nothing",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_find_targets",
+        "reads the picked file and every instance's pack record",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_compute_update",
+        "compares the instance with the picked file; downloads only into the shared cache",
+    ),
+    (
+        "commands/friend_cmds.rs",
+        "friend_connect_build",
+        "network query for one project",
+    ),
     // commands/assets.rs
     (
         "commands/assets.rs",
@@ -834,6 +893,7 @@ const RATCHETED: &[&str] = &[
     "commands/mods.rs",
     "commands/mod_groups.rs",
     "commands/modpack_cmds.rs",
+    "commands/friend_cmds.rs",
     "commands/assets.rs",
 ];
 

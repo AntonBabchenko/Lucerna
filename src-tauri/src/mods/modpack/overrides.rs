@@ -9,10 +9,11 @@ use sha1::{Digest, Sha1};
 use tokio::fs;
 
 use crate::error::Error;
+use crate::mods::modpack::friend;
 use crate::mods::modpack::schema::{SkipReason, SkippedOverride};
 
-const PER_FILE_CAP: u64 = 200 * 1024 * 1024;
-const AGGREGATE_CAP: u64 = 2 * 1024 * 1024 * 1024;
+pub(crate) const PER_FILE_CAP: u64 = 200 * 1024 * 1024;
+pub(crate) const AGGREGATE_CAP: u64 = 2 * 1024 * 1024 * 1024;
 
 /// What `extract` produced: the bundled assets it wrote to disk, plus any
 /// `overrides/` entries it deliberately skipped for exceeding the per-file
@@ -62,7 +63,7 @@ pub struct ExtractedAsset {
 /// dirs (e.g. a `.rar`/`.7z`/`.txt` download note an author bundled) is
 /// extracted to disk but not itemised as that asset type. Folder-form
 /// resourcepacks and bulk config trees are intentionally not itemised.
-fn is_tracked_bundled_path(rel: &str) -> bool {
+pub(crate) fn is_tracked_bundled_path(rel: &str) -> bool {
     if rel.starts_with("mods/") && (rel.ends_with(".jar") || rel.ends_with(".jar.disabled")) {
         return true;
     }
@@ -183,7 +184,7 @@ impl SyncedFiles {
         Self(files)
     }
 
-    fn covers(&self, rel: &str) -> bool {
+    pub(crate) fn covers(&self, rel: &str) -> bool {
         self.0.iter().any(|f| f.eq_ignore_ascii_case(rel))
     }
 }
@@ -203,7 +204,7 @@ fn holds_something(path: &Path) -> std::io::Result<bool> {
     Ok(std::fs::read_dir(path)?.next().is_some())
 }
 
-fn open_archive(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, Error> {
+pub(crate) fn open_archive(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, Error> {
     zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| Error::ModpackInvalidArchive {
         details: e.to_string(),
     })
@@ -212,7 +213,9 @@ fn open_archive(bytes: &[u8]) -> Result<zip::ZipArchive<Cursor<&[u8]>>, Error> {
 /// Every `client-overrides/` then `overrides/` entry, as `(index, path
 /// relative to .minecraft)`. An `overrides/` entry that a `client-overrides/`
 /// entry also names is dropped, so the client one wins.
-fn work_list(zip: &mut zip::ZipArchive<Cursor<&[u8]>>) -> Result<Vec<(usize, String)>, Error> {
+pub(crate) fn work_list(
+    zip: &mut zip::ZipArchive<Cursor<&[u8]>>,
+) -> Result<Vec<(usize, String)>, Error> {
     let mut work: Vec<(usize, String)> = vec![];
     let mut client_paths: HashSet<String> = Default::default();
     for i in 0..zip.len() {
@@ -266,7 +269,12 @@ pub async fn extract<F: FnMut(u32, u32)>(
     })?;
 
     let mut zip = open_archive(bytes)?;
-    let work = work_list(&mut zip)?;
+    let mut work = work_list(&mut zip)?;
+    // A friend's own Lucerna leaves these out; a file made otherwise could
+    // still carry somebody's invite codes and passwords.
+    if crate::zip_entry::names(&zip).any(|n| n == friend::format::ENTRY_NAME) {
+        work.retain(|(_, rel)| !friend::is_connection_config(rel));
+    }
 
     let total = work.len() as u32;
     on_progress(0, total);
@@ -446,6 +454,32 @@ mod tests {
             w.finish().unwrap();
         }
         buf
+    }
+
+    #[tokio::test]
+    async fn a_friends_invite_codes_and_profiles_are_never_taken() {
+        for (is_friends, taken) in [(true, false), (false, true)] {
+            let mut files: Vec<(&str, &[u8])> = vec![
+                ("overrides/config/E4all/profiles.json", b"secret"),
+                ("overrides/config/foo.toml", b"k=v"),
+            ];
+            if is_friends {
+                files.push(("lucerna-share.json", b"{}"));
+            }
+            let inst = TempDir::new().unwrap();
+            extract(
+                &make_zip(&files),
+                inst.path(),
+                &ProtectedWorlds::default(),
+                &SyncedFiles::default(),
+                |_, _| {},
+            )
+            .await
+            .unwrap();
+            let config = inst.path().join(".minecraft/config");
+            assert!(config.join("foo.toml").exists());
+            assert_eq!(config.join("E4all/profiles.json").exists(), taken);
+        }
     }
 
     #[tokio::test]

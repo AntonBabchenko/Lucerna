@@ -1,6 +1,6 @@
 # Lucerna Privacy Policy
 
-_Last updated: 2026-08-05_
+_Last updated: 2027-01-01_
 
 ## 1. Summary
 
@@ -102,6 +102,14 @@ deliberately. It is described in
   client jar. `textures.minecraft.net` also serves the skin and cape
   images shown in the account panel and the 3D preview; those are
   cached locally so they aren't re-fetched every time.
+- **Mojang, for the picture next to a Microsoft account.**
+  `sessionserver.mojang.com` — the launcher asks for the account's
+  skin by its public player UUID, on startup too, and draws the head
+  from it. A skin it found is kept for six hours; it is asked for
+  again sooner when you sign in, when the sign-in is renewed and when
+  you change your skin. Nothing is asked for an offline account: that
+  UUID is made on your computer from the nickname, and Mojang has no
+  profile for it.
 - **Microsoft sign-in chain.** `login.microsoftonline.com`,
   `login.live.com`, `user.auth.xboxlive.com`,
   `xsts.auth.xboxlive.com`, `api.minecraftservices.com` — when you
@@ -117,7 +125,7 @@ deliberately. It is described in
   modpack browse and download.
 - **CurseForge.** `api.curseforge.com`, `edge.forgecdn.net`,
   `mediafilez.forgecdn.net` — same purpose. Uses a CurseForge API
-  key: release builds embed one at compile time so most users need
+  key, sent to the first two only: release builds embed one at compile time so most users need
   nothing, but you can supply your own key (stored in the OS keyring),
   which takes precedence when present.
 - **FTB (Feed The Beast) modpacks.** `api.modpacks.ch` (pack

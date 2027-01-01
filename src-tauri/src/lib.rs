@@ -1,5 +1,6 @@
 pub mod accounts;
 mod atomic_file;
+pub mod bisect;
 pub mod cancel_registry;
 pub mod cli;
 pub mod close;
@@ -13,6 +14,7 @@ pub mod error;
 pub mod file_identity;
 pub mod forge;
 pub mod gpu_pref;
+pub mod graphics_backend;
 pub mod instances;
 pub mod java;
 pub mod journal;
@@ -100,6 +102,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_versions,
             commands::install_version,
             commands::install_instance,
+            commands::prepare_launch,
+            commands::skip_launch_preparation,
             commands::launch_instance,
             commands::instance_quick_play_support,
             commands::stop_instance,
@@ -287,6 +291,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             // Modpack export (v0.6.0):
             commands::export_preview,
             commands::export_modpack,
+            commands::friend_status,
+            commands::friend_preview,
+            commands::friend_save,
+            commands::friend_find_targets,
+            commands::friend_compute_update,
+            commands::friend_apply_update,
+            commands::friend_connect_build,
             // Launcher instance import (Phase 1):
             commands::launcher_import_discover,
             commands::launcher_import_inspect_folder,
@@ -304,6 +315,15 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             // Mod-data transfer between instances (feedback #4 item 7):
             commands::transfer_scan,
             commands::transfer_mod_data,
+            // The search for the mod that breaks the game.
+            commands::bisect_state,
+            commands::bisect_preview,
+            commands::bisect_begin,
+            commands::bisect_launch,
+            commands::bisect_answer,
+            commands::bisect_undo,
+            commands::bisect_ask_partner,
+            commands::bisect_finish,
             commands::mod_data_scan,
             // Onboarding (v0.5.0 sub-feature 5):
             commands::app_settings_get,
@@ -510,6 +530,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::ModInstallFailed,
             commands::GpuPrefApplied,
             commands::SignInNotRenewed,
+            commands::JavaNoticed,
+            commands::BisectChanged,
             servers_runtime::runtime::ServerLogLine,
             servers_runtime::runtime::ServerSpawned,
             servers_runtime::runtime::ServerExited,
@@ -576,6 +598,11 @@ fn maybe_export_bindings_from_args(builder: &Builder<tauri::Wry>) -> Option<i32>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First of all: it changes the environment, which is only sound while there
+    // is one thread, and WebKit reads it when it starts.
+    #[cfg(target_os = "linux")]
+    platform::webview_env::prepare();
+
     let context = tauri::generate_context!();
 
     // Headless uninstall cleanup: `lucerna.exe --uninstall-cleanup [--list]`,
@@ -638,7 +665,7 @@ pub fn run() {
                 }
             }
         }))
-        .plugin(tauri_plugin_opener::init())
+        .plugin(platform::opener::plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(builder.invoke_handler())

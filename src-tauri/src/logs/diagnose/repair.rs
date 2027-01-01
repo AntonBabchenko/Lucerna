@@ -28,6 +28,10 @@ pub enum RepairKind {
     /// A known mod bug has a curated third-party fix mod. `build_repair_plan`
     /// resolves the pinned version and emits `RepairPlan::InstallFixMod`.
     InstallFixMod,
+    /// The game crashed while it drew with Vulkan, and its own setting can move
+    /// it to OpenGL. Offered only when that setting can take effect
+    /// (`graphics_backend::offer`).
+    SwitchToOpengl,
 }
 
 /// Map a diagnoser `pattern_id` to its repair kind, or `None` for the
@@ -43,6 +47,7 @@ pub fn repair_kind_for(pattern_id: &str) -> Option<RepairKind> {
         // actionable only for an own server (`commands::logs`).
         super::patterns::SERVER_MOD_MISMATCH => Some(RepairKind::MatchServerMods),
         "create-goggle-overlay-crash" => Some(RepairKind::InstallFixMod),
+        "mod-needs-opengl" | "vulkan-device-lost" => Some(RepairKind::SwitchToOpengl),
         _ => None,
     }
 }
@@ -172,6 +177,8 @@ pub enum RepairPlan {
         /// version / no CF key / distribution disabled) ⇒ UI shows a project link.
         install: Option<VersionRef>,
     },
+    /// Set this instance's graphics API to OpenGL in its `options.txt`.
+    SwitchToOpengl,
 }
 
 /// One side of a mod conflict the user can act on.
@@ -228,6 +235,7 @@ pub enum RepairChoice {
         project_id: String,
         version_id: String,
     },
+    SwitchToOpengl,
 }
 
 /// Map the conflict-cited mod ids to *installed* mods. An id matches an

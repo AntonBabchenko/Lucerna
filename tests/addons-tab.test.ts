@@ -104,8 +104,8 @@ import { commands } from '$lib/ipc/bindings';
 import AddonsTab from '$lib/mods/AddonsTab.svelte';
 import { resetAddonsViewMemory } from '$lib/mods/addons-view-memory.svelte';
 import { __resetShaderLoaderAvailabilityCache } from '$lib/mods/shader-loader-availability';
-import { modBrowserNav } from '$lib/settings/state.svelte';
 import { markSeen } from '$lib/onboarding/contextual-tours';
+import { modBrowserNav } from '$lib/settings/state.svelte';
 
 beforeEach(() => markSeen('addons'));
 

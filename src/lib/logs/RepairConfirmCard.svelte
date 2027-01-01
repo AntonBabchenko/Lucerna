@@ -43,6 +43,8 @@
       onConfirm({ kind: 'reinstall_loader' });
     } else if (plan.kind === 'redownload_mod') {
       onConfirm({ kind: 'reinstall', old_sha1: plan.old_sha1, target: plan.target });
+    } else if (plan.kind === 'switch_to_opengl') {
+      onConfirm({ kind: 'switch_to_opengl' });
     } else if (plan.kind === 'resolve_conflict' && selected) {
       const cand = plan.candidates.find((c) => c.sha1 === selected!.sha1);
       if (!cand) return;
@@ -66,6 +68,8 @@
     </p>
   {:else if plan.kind === 'redownload_mod'}
     <p class="text-sm">{$t('logs.repair.redownloadMod', { file: plan.filename })}</p>
+  {:else if plan.kind === 'switch_to_opengl'}
+    <p class="text-sm">{$t('logs.repair.switchToOpengl')}</p>
   {:else if plan.kind === 'resolve_conflict'}
     <p id="repair-conflict-prompt" class="text-sm font-semibold">
       {$t('logs.repair.conflictPrompt')}

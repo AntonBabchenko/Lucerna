@@ -113,6 +113,16 @@ pub(crate) fn transport(initiator: &str, action: &str, url: &str, e: reqwest::Er
     }
 }
 
+/// The caller's own limit ran out before the site answered.
+pub(crate) fn timed_out(url: &str) -> Error {
+    crate::diag!("network: {url}: no answer within the time set for it");
+    Error::Network {
+        url: url.to_string(),
+        failure: NetworkFailure::Timeout,
+        details: "no answer within the time set for it".into(),
+    }
+}
+
 /// The site answered 2xx, but the body could not be read as what was asked
 /// for (JSON, UTF-8).
 pub(crate) fn bad_response(initiator: &str, url: &str, details: String) -> Error {

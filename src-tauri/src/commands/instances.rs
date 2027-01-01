@@ -29,6 +29,31 @@ pub async fn install_instance(
     .await
 }
 
+/// Bring Lucerna's Java and the version's files up to date before a launch.
+/// Never a reason not to launch: the caller launches whatever this answers.
+#[tauri::command]
+#[specta::specta]
+pub async fn prepare_launch(
+    app: tauri::AppHandle,
+    instance_id: String,
+    on_progress: tauri::ipc::Channel<crate::launch::prepare::PrepareProgress>,
+) -> Result<crate::launch::prepare::LaunchPreparation, crate::error::Error> {
+    crate::data_root::reject_if_root_unusable(&app)?;
+    crate::launch::prepare::prepare(&instance_id, &app, move |progress| {
+        // Nobody listens any more: the numbers are of no use then.
+        let _ = on_progress.send(progress);
+    })
+    .await
+}
+
+/// Start with what is installed instead of waiting for `prepare_launch`.
+#[tauri::command]
+#[specta::specta]
+pub async fn skip_launch_preparation(instance_id: String) -> Result<(), crate::error::Error> {
+    crate::launch::prepare::skip(&instance_id);
+    Ok(())
+}
+
 /// Launch the given instance. Assumes it is already installed (the UI
 /// only enables Play when `instance.ready == true`, which checks the
 /// effective version's profile JSON + parent MC client jar). Does NOT
@@ -45,7 +70,39 @@ pub async fn launch_instance(
     quick_play: Option<crate::launch::QuickPlay>,
     options: Option<crate::launch::LaunchOptions>,
 ) -> Result<u32, crate::error::Error> {
-    crate::data_root::reject_if_root_unusable(&app)?;
+    let inputs = launch_gates(&app, &instance_id, quick_play.as_ref()).await?;
+    let crate::launch::Started { pid, java_notice } = crate::launch::start(
+        &inputs.instance,
+        &inputs.effective_id,
+        &inputs.account,
+        &app,
+        quick_play.as_ref(),
+        &options.unwrap_or_default(),
+        None,
+    )
+    .await?;
+    tell_java_notice(&app, &instance_id, java_notice);
+    tell_not_renewed(&app, &instance_id, &inputs.account, inputs.not_renewed);
+    Ok(pid)
+}
+
+/// What a launch needs, once every gate let it through.
+pub(super) struct LaunchInputs {
+    pub effective_id: String,
+    pub instance: crate::instances::schema::InstanceFile,
+    pub account: crate::accounts::Account,
+    /// Why the account's sign-in could not be renewed.
+    pub not_renewed: Option<crate::error::Error>,
+}
+
+/// Everything that can refuse a launch before the game is touched, for an
+/// ordinary launch and for a test launch of the mod search alike.
+pub(super) async fn launch_gates(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    quick_play: Option<&crate::launch::QuickPlay>,
+) -> Result<LaunchInputs, crate::error::Error> {
+    crate::data_root::reject_if_root_unusable(app)?;
     // Don't launch on top of a repair that's rewriting this instance's shared
     // library/client jars — the JVM could read a half-written file and crash.
     // Same reasoning for a datapack update mid-flight: it is a download plus
@@ -61,7 +118,7 @@ pub async fn launch_instance(
     // is checked, and `start` re-checks it after claiming.
     if crate::verify::repair_in_progress()
         || crate::datapacks::guard::update_in_progress()
-        || crate::instances::maintenance::maintenance_is_active(&instance_id)
+        || crate::instances::maintenance::maintenance_is_active(instance_id)
     {
         return Err(crate::error::Error::InstanceBusy);
     }
@@ -71,7 +128,7 @@ pub async fn launch_instance(
     // code page cannot express reaches java.exe with `?` substituted and the
     // game never starts. `pre_launch_check` is advisory by design and cannot
     // block; this is the gate.
-    match crate::instances::path_status(&app, &instance_id)? {
+    match crate::instances::path_status(app, instance_id)? {
         crate::instances::PathStatus::Ok => {}
         crate::instances::PathStatus::InstanceDir => {
             return Err(crate::error::Error::PathNotLaunchable { data_root: false })
@@ -82,46 +139,67 @@ pub async fn launch_instance(
     }
     // Boundary-validate the quick-play target (path segment / address) before
     // doing any launch work.
-    if let Some(qp) = &quick_play {
+    if let Some(qp) = quick_play {
         qp.validate()?;
     }
-    let effective_id = resolve_instance_effective_id(&app, &instance_id)?;
-    let json_path = crate::paths::instance_json(&app, &instance_id)
+    let effective_id = resolve_instance_effective_id(app, instance_id)?;
+    let json_path = crate::paths::instance_json(app, instance_id)
         .map_err(|e| crate::error::Error::io("<instance_json>", e))?;
     let instance = crate::instances::store::read_instance_json(&json_path)?;
     let account =
-        crate::accounts::get_active_account(&app)?.ok_or(crate::error::Error::AccountNotSet)?;
+        crate::accounts::get_active_account(app)?.ok_or(crate::error::Error::AccountNotSet)?;
     // If the active Microsoft account's MC token is at/near expiry, renew it
     // now so the JVM launches with a live token instead of one that expires
     // mid-session. Never blocks launch: if the refresh fails (offline, MS
     // down, the sign-in refused), we fall back to the stored token/account and
     // say so once the game has started.
-    let (account, not_renewed) = refresh_microsoft_if_expiring(&app, account).await;
+    let (account, not_renewed) = refresh_microsoft_if_expiring(app, account).await;
     // Gate accounts Minecraft can't actually play with (e.g. an offline name it
     // rejects, like Cyrillic) — see ensure_account_launchable for the rationale.
     crate::accounts::ops::ensure_account_launchable(&account)?;
-    let pid = crate::launch::start(
-        &instance,
-        &effective_id,
-        &account,
-        &app,
-        quick_play.as_ref(),
-        &options.unwrap_or_default(),
-    )
-    .await?;
-    // After the start, not before: a launch that then fails reports its own
-    // error, and the user reads one message at a time.
-    if let Some(error) = not_renewed {
-        let event = SignInNotRenewed {
-            instance_id: instance_id.clone(),
-            account_name: account.name.clone(),
-            error,
-        };
-        if let Err(e) = event.emit(&app) {
-            crate::diag!("launch: could not tell the UI the sign-in was not renewed: {e}");
-        }
+    Ok(LaunchInputs {
+        effective_id,
+        instance,
+        account,
+        not_renewed,
+    })
+}
+
+/// After the start, not before: a launch that then fails reports its own
+/// error, and the user reads one message at a time.
+pub(super) fn tell_java_notice(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    notice: Option<crate::java::notice::JavaNotice>,
+) {
+    let Some(notice) = notice else { return };
+    let event = super::JavaNoticed {
+        owner: super::JavaNoticeOwner::Instance {
+            id: instance_id.to_string(),
+        },
+        notice,
+    };
+    if let Err(e) = event.emit(app) {
+        crate::diag!("launch: could not announce the Java notice: {e}");
     }
-    Ok(pid)
+}
+
+/// After the start too, for the same reason.
+pub(super) fn tell_not_renewed(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    account: &crate::accounts::Account,
+    not_renewed: Option<crate::error::Error>,
+) {
+    let Some(error) = not_renewed else { return };
+    let event = SignInNotRenewed {
+        instance_id: instance_id.to_string(),
+        account_name: account.name.clone(),
+        error,
+    };
+    if let Err(e) = event.emit(app) {
+        crate::diag!("launch: could not tell the UI the sign-in was not renewed: {e}");
+    }
 }
 
 /// Seconds of headroom before token expiry at which we proactively refresh a
@@ -177,10 +255,17 @@ pub async fn instance_quick_play_support(
     instance_id: String,
 ) -> Result<bool, crate::error::Error> {
     let effective_id = resolve_instance_effective_id(&app, &instance_id)?;
-    let versions = crate::paths::versions_dir(&app)
+    quick_play_supported(&app, &effective_id)
+}
+
+pub(super) fn quick_play_supported(
+    app: &tauri::AppHandle,
+    effective_id: &str,
+) -> Result<bool, crate::error::Error> {
+    let versions = crate::paths::versions_dir(app)
         .map_err(|e| crate::error::Error::io("<versions_dir>", e))?;
     let json_path = versions
-        .join(&effective_id)
+        .join(effective_id)
         .join(format!("{effective_id}.json"));
     quick_play_support_at(&json_path)
 }
@@ -236,15 +321,17 @@ pub async fn repair_instance(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<crate::verify::VerifyReport, crate::error::Error> {
-    // gates on ANY running instance: repair/verify touch SHARED libraries/versions dirs, not per-instance files
-    if crate::launch::spawn::is_any_running() {
-        return Err(crate::error::Error::InstanceBusy);
-    }
     // Mark repair-in-progress for the whole rewrite so a concurrent launch is
-    // rejected (closes the TOCTOU between the is_running() check above and the
-    // minutes-long file rewrite below). Also rejects a second concurrent repair.
+    // rejected. Also rejects a second concurrent repair.
     let _repair_guard =
         crate::verify::RepairGuard::acquire().ok_or(crate::error::Error::InstanceBusy)?;
+    // Gates on ANY instance: repair touches SHARED libraries/versions dirs, not
+    // per-instance files. Checked after the guard is up, while a launch and its
+    // preparation claim first and then look at the guard: one of the two always
+    // sees the other.
+    if crate::launch::spawn::is_any_running() || crate::launch::spawn::is_any_starting() {
+        return Err(crate::error::Error::InstanceBusy);
+    }
     let effective_id = resolve_instance_effective_id(&app, &instance_id)?;
     let (report, fixed) =
         crate::verify::repair_instance_report(&instance_id, &effective_id, &app).await?;
@@ -763,7 +850,7 @@ pub async fn open_kept_folder(
     instance_id: String,
     name: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let dir = crate::instances::transfer::kept_folder(&instance_root(&app, &instance_id)?, &name)?;
     app.opener()
         .open_path(dir.to_string_lossy().to_string(), None::<&str>)
@@ -777,7 +864,7 @@ async fn open_dir(
     app: &tauri::AppHandle,
     dir: &std::path::Path,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|e| crate::error::Error::io(dir.display().to_string(), e))?;
@@ -803,7 +890,7 @@ pub async fn mods_reveal_file(
     instance_id: String,
     sha1: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let inst_root = instance_root(&app, &instance_id)?;
     let path = crate::mods::installed::jar_path(&inst_root, &sha1).await?;
     app.opener()

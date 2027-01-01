@@ -14,8 +14,8 @@ import { dataLocation } from '$lib/settings/data-location.svelte';
 const IO_ERROR = { status: 'error', error: { kind: 'io', path: 'x', details: 'ipc down' } };
 const FINAL = {
   kind: 'restart_required',
-  old_root: 'C:\Old',
-  new_root: 'D:\New',
+  old_root: 'C:Old',
+  new_root: 'D:New',
   leftovers: [],
   old_root_intact: false,
   old_root_is_default: false,
@@ -24,10 +24,10 @@ const FINAL = {
 const ok = (relocation: unknown) => ({
   status: 'ok',
   data: {
-    effective: 'C:\Old',
+    effective: 'C:Old',
     configured: null,
     fell_back: false,
-    default_dir: 'C:\Default',
+    default_dir: 'C:Default',
     relocation,
   },
 });

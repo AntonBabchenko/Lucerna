@@ -29,6 +29,13 @@ pub enum Matcher {
     Substring(&'static str),
     /// Pre-compiled regex via `once_cell::sync::Lazy`.
     Regex(&'static Lazy<Regex>),
+    /// `then`, somewhere below the first `first`: for a failure whose meaning
+    /// depends on how the session began. Never matches a single line, so the
+    /// inline annotator skips it.
+    Following {
+        first: &'static str,
+        then: &'static str,
+    },
 }
 
 impl Matcher {
@@ -37,6 +44,10 @@ impl Matcher {
         match self {
             Matcher::Substring(needle) => haystack.find(needle),
             Matcher::Regex(re) => re.find(haystack).map(|m| m.start()),
+            Matcher::Following { first, then } => {
+                let from = haystack.find(first)? + first.len();
+                haystack[from..].find(then).map(|at| from + at)
+            }
         }
     }
 }
@@ -133,10 +144,90 @@ static JAVAFML_LANGUAGE_PROVIDER_RE: Lazy<Regex> = Lazy::new(|| {
         .expect("regex compiles — covered by `all_patterns_regexes_compile`")
 });
 
+// Minecraft 26.2+ can draw with OpenGL or Vulkan, tries one and then the other,
+// and logs each step. A mod that calls OpenGL itself while the game is on Vulkan
+// makes LWJGL abort the JVM: no crash report, only this line on stderr.
+// Seen in Iris #3357, #3365, #3379, #3460, #3467 (OpenGL had failed) and in
+// Tweak-My-Client #92, minecraft-mod-mcp #41 (Vulkan was chosen).
+pub(crate) const OPENGL_FAILED: &str = "Failed to create backend OpenGL";
+/// The game started on Vulkan.
+pub(crate) const ON_VULKAN: &str = "Using graphics backend Vulkan";
+const NO_GL_CONTEXT: &str = "No context is current or a function that is not available in the \
+     current context was called";
+/// A launch argument names the backend, and the game ignores its own setting.
+pub(crate) const BACKEND_FORCED: &str = "Graphics backend forced to ";
+
+// The game has no way back from a lost device: it always ends the session.
+// Iris #3520, Polydium #415, vitrail #414 and #544, vframegen #190,
+// fabric-api #5733 (where OpenGL is shown to avoid it).
+static VULKAN_DEVICE_LOST_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"GpuDeviceLossException|VK_ERROR_DEVICE_LOST")
+        .expect("regex compiles — covered by `all_patterns_regexes_compile`")
+});
+
 // --- The knowledge base --------------------------------------------
 
 // NOTE: the inline annotator (annotate.rs) scans this table too and MUST side-filter it.
 pub const PATTERNS: &[Pattern] = &[
+    Pattern {
+        id: "no-graphics-backend",
+        matcher: Matcher::Substring("No supported graphics backend was found"),
+        title: "Minecraft couldn't start any graphics",
+        explanation: "Neither OpenGL nor Vulkan started, so the game had nothing to draw with. \
+             Usually the graphics driver is missing or too old, or the game ran on \
+             the wrong graphics chip. Some mods also refuse one of the two.",
+        recommendation: "Install the latest graphics driver. On Windows, take it from NVIDIA, AMD \
+             or Intel, not only from Windows Update. On a laptop with two graphics \
+             chips, make the game use the faster one. If that doesn't help, disable \
+             mods that change graphics and try again.",
+        source_hint: SourceHint::Any,
+        side: Side::Client,
+    },
+    Pattern {
+        id: "opengl-failed-mod-needs-it",
+        matcher: Matcher::Following {
+            first: OPENGL_FAILED,
+            then: NO_GL_CONTEXT,
+        },
+        title: "OpenGL didn't start, and a mod needs it",
+        explanation: "Minecraft couldn't start OpenGL and went on with Vulkan. Then a mod \
+             called OpenGL directly, and that closes the game at once.",
+        recommendation: "Update the graphics driver so that OpenGL starts again. If it keeps \
+             happening, disable the mod named in the lines below the error, often a \
+             shader or graphics mod.",
+        source_hint: SourceHint::Any,
+        side: Side::Client,
+    },
+    Pattern {
+        id: "mod-needs-opengl",
+        matcher: Matcher::Following {
+            first: ON_VULKAN,
+            then: NO_GL_CONTEXT,
+        },
+        title: "A mod needs OpenGL, but the game ran on Vulkan",
+        explanation: "A mod called OpenGL directly while Minecraft was drawing with Vulkan, \
+             and that closes the game at once. Minecraft 26.4 and newer choose Vulkan \
+             unless told otherwise.",
+        recommendation: "Switch this instance to OpenGL in the game: Video Settings → Graphics \
+             API. If a launch argument chooses Vulkan, remove it first. Or look for \
+             an update of the mod named in the lines below the error: a newer version \
+             may work with Vulkan.",
+        source_hint: SourceHint::Any,
+        side: Side::Client,
+    },
+    Pattern {
+        id: "vulkan-device-lost",
+        matcher: Matcher::Regex(&VULKAN_DEVICE_LOST_RE),
+        title: "The graphics card stopped responding under Vulkan",
+        explanation: "Minecraft lost the graphics card while drawing with Vulkan, and the game \
+             can't continue after that. The cause is usually the driver or a mod that \
+             draws with Vulkan itself.",
+        recommendation: "Update the graphics driver and the mods that change graphics. On \
+             Minecraft 26.2 and newer, OpenGL can help too, if it works on this \
+             computer: Video Settings → Graphics API in the game.",
+        source_hint: SourceHint::Any,
+        side: Side::Client,
+    },
     Pattern {
         id: "java-version-too-old",
         matcher: Matcher::Regex(&JAVA_VERSION_RE),
@@ -339,10 +430,11 @@ mod tests {
     }
 
     #[test]
-    fn ships_exactly_eleven_patterns() {
+    fn ships_exactly_fifteen_patterns() {
         // 9 → 10 for `create-goggle-overlay-crash` (first fix-mod-backed pattern).
         // 10 → 11 for `javafml-language-provider` (FML pre-load language-provider refusal).
-        assert_eq!(PATTERNS.len(), 11);
+        // 11 → 15 for the four Vulkan / OpenGL start and crash patterns (26.2+).
+        assert_eq!(PATTERNS.len(), 15);
     }
 
     #[test]

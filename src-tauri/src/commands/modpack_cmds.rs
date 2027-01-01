@@ -635,6 +635,76 @@ pub async fn modpack_compute_update(
     ))
 }
 
+/// The per-file progress of a pack update, sent over its channel.
+pub(super) fn install_progress_to(
+    channel: &Channel<crate::mods::install::ProgressTick>,
+) -> crate::mods::install::ProgressFn {
+    let ch = channel.clone();
+    Box::new(move |phase, current, total| {
+        let _ = ch.send(crate::mods::install::ProgressTick {
+            phase,
+            current: current as f64,
+            total: total.map(|t| t as f64),
+        });
+    })
+}
+
+/// Download every file of a pack update into the shared cache. The instance is
+/// not touched, so a failure here changes nothing.
+pub(super) async fn download_all(
+    dd: &std::path::Path,
+    to_fetch: &[&crate::mods::modpack::schema::ModpackFile],
+    on_progress: &Channel<ModpackProgress>,
+    install_progress: &crate::mods::install::ProgressFn,
+) -> crate::error::Result<()> {
+    // Concurrent pre-warm (same 8-way fan-out as fresh import). A major pack
+    // bump changes hundreds of files; fetching them one-by-one was the single
+    // largest wall-clock cost of an update. The serial loop below stays the
+    // source of truth for per-file success/failure — it just hits warm cache.
+    crate::mods::modpack::import::prewarm_cache(dd, to_fetch, install_progress).await;
+    let total = to_fetch.len() as u32;
+    for (idx, f) in to_fetch.iter().enumerate() {
+        let _ = on_progress.send(ModpackProgress::InstallingFile {
+            current: idx as u32 + 1,
+            total,
+            file_name: f.name.clone(),
+        });
+        crate::mods::install::fetch_to_cache(
+            dd,
+            &f.url,
+            &f.sha1.to_ascii_lowercase(),
+            f.size,
+            "modpacks",
+            install_progress,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Back up every world of the instance, as a pack update offers to.
+pub(super) async fn back_up_all_worlds(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    on_progress: &Channel<ModpackProgress>,
+) -> crate::error::Result<()> {
+    // The domain function, not the `backup_world` command: that one opens
+    // with `write_allowed`, which refuses under this command's own claim.
+    // `list_world_names` is the list the confirm dialog counted, so what is
+    // backed up is what the user was told about.
+    let worlds = crate::worlds::list_world_names(app, instance_id)?;
+    let total = worlds.len() as u32;
+    for (idx, world) in worlds.iter().enumerate() {
+        let _ = on_progress.send(ModpackProgress::BackingUpWorld {
+            current: idx as u32 + 1,
+            total,
+            world_name: world.folder_name.clone(),
+        });
+        crate::worlds::backup::backup_world(app, instance_id, &world.folder_name).await?;
+    }
+    Ok(())
+}
+
 /// Apply a modpack update in place. Phase 1 downloads every new/changed
 /// file into the shared cache (the instance is NOT touched — a failure
 /// here aborts cleanly). With `backup_worlds`, every world is then zipped
@@ -714,16 +784,7 @@ pub async fn modpack_apply_update(
     let carry_disabled =
         crate::mods::modpack::import::carry_disabled_shas(&installed_before, &diff);
 
-    let install_progress: crate::mods::install::ProgressFn = {
-        let ch = on_install_progress.clone();
-        Box::new(move |phase, current, total| {
-            let _ = ch.send(crate::mods::install::ProgressTick {
-                phase,
-                current: current as f64,
-                total: total.map(|t| t as f64),
-            });
-        })
-    };
+    let install_progress = install_progress_to(&on_install_progress);
 
     // ---- Phase 1: download every new/changed file into the cache. ----
     let to_fetch: Vec<&crate::mods::modpack::schema::ModpackFile> = diff
@@ -731,45 +792,11 @@ pub async fn modpack_apply_update(
         .iter()
         .chain(diff.updated.iter().map(|e| &e.new))
         .collect();
-    // Concurrent pre-warm (same 8-way fan-out as fresh import). A major pack
-    // bump changes hundreds of files; fetching them one-by-one was the single
-    // largest wall-clock cost of an update. The serial loop below stays the
-    // source of truth for per-file success/failure — it just hits warm cache.
-    crate::mods::modpack::import::prewarm_cache(&dd, &to_fetch, &install_progress).await;
-    let total = to_fetch.len() as u32;
-    for (idx, f) in to_fetch.iter().enumerate() {
-        let _ = on_progress.send(ModpackProgress::InstallingFile {
-            current: idx as u32 + 1,
-            total,
-            file_name: f.name.clone(),
-        });
-        crate::mods::install::fetch_to_cache(
-            &dd,
-            &f.url,
-            &f.sha1.to_ascii_lowercase(),
-            f.size,
-            "modpacks",
-            &install_progress,
-        )
-        .await?;
-    }
+    download_all(&dd, &to_fetch, &on_progress, &install_progress).await?;
 
     // ---- Worlds, before anything changes. ----
     if backup_worlds {
-        // The domain function, not the `backup_world` command: that one opens
-        // with `write_allowed`, which refuses under this command's own claim.
-        // `list_world_names` is the list the confirm dialog counted, so what is
-        // backed up is what the user was told about.
-        let worlds = crate::worlds::list_world_names(&app, &instance_id)?;
-        let total = worlds.len() as u32;
-        for (idx, world) in worlds.iter().enumerate() {
-            let _ = on_progress.send(ModpackProgress::BackingUpWorld {
-                current: idx as u32 + 1,
-                total,
-                world_name: world.folder_name.clone(),
-            });
-            crate::worlds::backup::backup_world(&app, &instance_id, &world.folder_name).await?;
-        }
+        back_up_all_worlds(&app, &instance_id, &on_progress).await?;
     }
 
     // ---- Phase 2: all or nothing (cache is warm). On `Err` every step was

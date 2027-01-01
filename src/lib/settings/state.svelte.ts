@@ -96,6 +96,8 @@ export type ModBrowserNav = {
   view: 'browse' | 'installed';
   filter?: 'issues';
   query?: string;
+  /** Installed: show this mod's row (the result of a mod search). */
+  locate?: { sha1: string; name: string };
 };
 export const modBrowserNav = $state<{ value: ModBrowserNav | null }>({ value: null });
 

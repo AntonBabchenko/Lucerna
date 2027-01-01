@@ -122,6 +122,13 @@ export const commands = {
 	 */
 	installInstance: (instanceId: string) => typedError<TaskDetail[], Error>(__TAURI_INVOKE("install_instance", { instanceId })),
 	/**
+	 *  Bring Lucerna's Java and the version's files up to date before a launch.
+	 *  Never a reason not to launch: the caller launches whatever this answers.
+	 */
+	prepareLaunch: (instanceId: string, onProgress: Channel<PrepareProgress>) => typedError<LaunchPreparation, Error>(__TAURI_INVOKE("prepare_launch", { instanceId, onProgress })),
+	/**  Start with what is installed instead of waiting for `prepare_launch`. */
+	skipLaunchPreparation: (instanceId: string) => typedError<null, Error>(__TAURI_INVOKE("skip_launch_preparation", { instanceId })),
+	/**
 	 *  Launch the given instance. Assumes it is already installed (the UI
 	 *  only enables Play when `instance.ready == true`, which checks the
 	 *  effective version's profile JSON + parent MC client jar). Does NOT
@@ -239,7 +246,9 @@ version_label: string | null;
  *  `Some` ⇒ one-click install; `None` ⇒ degraded (no compatible pinned
  *  version / no CF key / distribution disabled) ⇒ UI shows a project link.
  */
-install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", { instanceId, path })),
+install: VersionRef | null } | 
+/**  Set this instance's graphics API to OpenGL in its `options.txt`. */
+{ kind: "switch_to_opengl" } | null, Error>(__TAURI_INVOKE("build_repair_plan", { instanceId, path })),
 	/**
 	 *  Apply a user-confirmed repair choice by dispatching to the existing
 	 *  mutation commands. No resolution happens here — `build_repair_plan`
@@ -606,6 +615,11 @@ install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", 
 	integrity: IntegrityStatus | null,
 	imported_from: ImportProvenance | null,
 	created_from_server: string | null,
+	/**
+	 *  Made from a file a friend saved in Lucerna: updated by the next such file,
+	 *  never from a catalogue.
+	 */
+	from_friend: boolean,
 } | null, Error>(__TAURI_INVOKE("get_active_instance")),
 	/**  Set the active instance by id. Errors `InstanceNotFound` if id is unknown. */
 	setActiveInstance: (id: string) => typedError<null, Error>(__TAURI_INVOKE("set_active_instance", { id })),
@@ -1602,6 +1616,39 @@ install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", 
 	 *  the archive write truncates whatever is already at that path.
 	 */
 	exportModpack: (instanceId: string, options: ExportOptions, destPath: string, onProgress: Channel<ModpackExportProgress>) => typedError<null, Error>(__TAURI_INVOKE("export_modpack", { instanceId, options, destPath, onProgress })),
+	/**  What the card says: when the last file was saved and what changed since. */
+	friendStatus: (instanceId: string) => typedError<FriendStatus, Error>(__TAURI_INVOKE("friend_status", { instanceId })),
+	/**  Asks the sites, so that `inside` is true; offline it is an error. */
+	friendPreview: (instanceId: string) => typedError<FriendPreview, Error>(__TAURI_INVOKE("friend_preview", { instanceId })),
+	/**
+	 *  Save the file for a friend at `dest_path`. Under the shared claim, so that an
+	 *  update cannot change the set while it is being read.
+	 */
+	friendSave: (instanceId: string, options: FriendSaveOptions, destPath: string, onProgress: Channel<ModpackExportProgress>) => typedError<FriendSaveOutcome, Error>(__TAURI_INVOKE("friend_save", { instanceId, options, destPath, onProgress })),
+	/**  The instances made from an earlier file of the same set as the one at `path`. */
+	friendFindTargets: (path: string) => typedError<FriendTargets, Error>(__TAURI_INVOKE("friend_find_targets", { path })),
+	/**
+	 *  What the file at `path` would change in the instance. Writes nothing into it;
+	 *  it may download new mods into the shared cache to tell what they are.
+	 */
+	friendComputeUpdate: (instanceId: string, path: string) => typedError<FriendDiff, Error>(__TAURI_INVOKE("friend_compute_update", { instanceId, path })),
+	/**
+	 *  Bring the instance to the file at `path`, all or nothing. `expected_sha256` is
+	 *  the one `friend_compute_update` returned: another file is refused, because the
+	 *  user agreed to what that one changes. Runs under the exclusive maintenance
+	 *  claim from the first read to the journal row, like `modpack_apply_update`.
+	 */
+	friendApplyUpdate: (instanceId: string, path: string, expectedSha256: string, backupWorlds: boolean, takeSenderSettings: boolean, onProgress: Channel<ModpackProgress>, onInstallProgress: Channel<ProgressTick>) => typedError<FriendUpdateOutcome, Error>(__TAURI_INVOKE("friend_apply_update", { instanceId, path, expectedSha256, backupWorlds, takeSenderSettings, onProgress, onInstallProgress })),
+	/**
+	 *  The build of a connecting mod for this instance's Minecraft and loader.
+	 *  `None`: Modrinth answered and has none.
+	 */
+	friendConnectBuild: (instanceId: string, projectId: string) => typedError<{
+	version_id: string,
+	version_number: string,
+	/**  The author calls it a beta or an alpha, and has no release that fits. */
+	beta: boolean,
+} | null, Error>(__TAURI_INVOKE("friend_connect_build", { instanceId, projectId })),
 	/**
 	 *  Auto-discover importable instances across known launcher install paths,
 	 *  plus launchers found-but-empty (for the empty-state message).
@@ -1707,6 +1754,25 @@ install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", 
 	 *  or written while files are read from one and placed into the other.
 	 */
 	transferModData: (sourceId: string, targetId: string, selection: TransferSelection, onConflict: OnConflict, onProgress: Channel<TransferProgress>) => typedError<TransferOutcome, Error>(__TAURI_INVOKE("transfer_mod_data", { sourceId, targetId, selection, onConflict, onProgress })),
+	bisectState: (instanceId: string) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_state", { instanceId })),
+	bisectPreview: (instanceId: string, world: string | null) => typedError<BisectPreview, Error>(__TAURI_INVOKE("bisect_preview", { instanceId, world })),
+	/**
+	 *  Copies the instance and starts a search. Holds the instance's write claim:
+	 *  nothing may change what is being copied.
+	 */
+	bisectBegin: (instanceId: string, symptom: Symptom, world: string | null, onProgress: Channel<BisectProgress>) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_begin", { instanceId, symptom, world, onProgress })),
+	/**  Starts the game with the next set of mods, in the temporary copy. */
+	bisectLaunch: (instanceId: string, gameClosedConfirmed: boolean, onProgress: Channel<BisectProgress>) => typedError<null, Error>(__TAURI_INVOKE("bisect_launch", { instanceId, gameClosedConfirmed, onProgress })),
+	bisectAnswer: (instanceId: string, said: Said) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_answer", { instanceId, said })),
+	/**  Takes the last answer back: its question is asked again. */
+	bisectUndo: (instanceId: string) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_undo", { instanceId })),
+	/**  Goes on to find what the cause conflicts with. */
+	bisectAskPartner: (instanceId: string) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_ask_partner", { instanceId })),
+	/**
+	 *  Ends the search and deletes the temporary copy. Returns the folder that
+	 *  could not be removed; the next start of Lucerna tries again.
+	 */
+	bisectFinish: (instanceId: string) => typedError<string | null, Error>(__TAURI_INVOKE("bisect_finish", { instanceId })),
 	/**  Mod data `id` has, for the clone dialog's "Mod data" row. Read-only. */
 	modDataScan: (id: string) => typedError<ModDataSummary, Error>(__TAURI_INVOKE("mod_data_scan", { id })),
 	/**
@@ -2788,11 +2854,13 @@ install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", 
 
 /** Events */
 export const events = {
+	bisectChanged: makeEvent<BisectChanged>("bisect-changed"),
 	closeConfirmNeeded: makeEvent<CloseConfirmNeeded>("close-confirm-needed"),
 	dataMigrationProgress: makeEvent<DataMigrationProgress>("data-migration-progress"),
 	downloadProgress: makeEvent<DownloadProgress>("download-progress"),
 	gpuPrefApplied: makeEvent<GpuPrefApplied>("gpu-pref-applied"),
 	installProgress: makeEvent<InstallProgress>("install-progress"),
+	javaNoticed: makeEvent<JavaNoticed>("java-noticed"),
 	modInstallFailed: makeEvent<ModInstallFailed>("mod-install-failed"),
 	modInstallProgress: makeEvent<ModInstallProgress>("mod-install-progress"),
 	modInstalled: makeEvent<ModInstalled>("mod-installed"),
@@ -2893,6 +2961,16 @@ export type AnnotatedPatternCopy = {
 	title: string,
 	explanation: string,
 	recommendation: string,
+};
+
+export type AnswerView = {
+	step: StepKind,
+	/**  Mods that were on. */
+	on: number,
+	said: Said,
+	/**  Counted by Lucerna itself. */
+	auto: boolean,
+	crash: string | null,
 };
 
 export type AppFile = AppFile_Serialize | AppFile_Deserialize;
@@ -3143,6 +3221,71 @@ export type BackupPolicy = {
 	 *  `0.0` = never run, so the first check after enabling is immediately due.
 	 */
 	last_run_unix_ms?: number | null,
+};
+
+/**  A test launch ended: the state is worth reading again. */
+export type BisectChanged = {
+	instance_id: string,
+};
+
+export type BisectMod = {
+	sha1: string,
+	filename: string,
+	name: string,
+	version: string | null,
+};
+
+export type BisectPhase = { kind: "ready"; launch: LaunchView; 
+/**  The launch was started before, and Lucerna was closed meanwhile. */
+interrupted: boolean } | 
+/**  The launch folder is being built, or the game is starting. */
+{ kind: "preparing"; launch: LaunchView } | { kind: "running"; launch: LaunchView } | { kind: "question"; launch: LaunchView; question: Question; crash: string | null } | { kind: "end"; end: EndView } | 
+/**
+ *  The instance has another Minecraft or loader now: the search can only
+ *  be ended.
+ */
+{ kind: "instance_changed" };
+
+/**  What the start screen says before anything is copied. */
+export type BisectPreview = {
+	mods: number,
+	suspects: number,
+	/**  Launches it takes at least; an estimate. */
+	launches: number,
+	/**  What the copy takes, the world included. */
+	copy_bytes: number | null,
+	needed_bytes: number | null,
+	/**  `null`: could not be told. */
+	free_bytes: number | null,
+	/**  Files in the mods folder Lucerna does not list: on in every launch. */
+	always_on: number | null,
+	/**  Links inside the copied folders, which are not followed. */
+	skipped: number | null,
+};
+
+/**  Progress of a copy, in bytes. */
+export type BisectProgress = {
+	done: number | null,
+	total: number | null,
+};
+
+export type BisectState = { kind: "none" } | 
+/**
+ *  There is a record, and it cannot be read: all that is left is to delete
+ *  the copy.
+ */
+{ kind: "unreadable" } | { kind: "search"; search: BisectView };
+
+export type BisectView = {
+	symptom: Symptom,
+	world: string | null,
+	mods: number,
+	always_on: number | null,
+	skipped: number | null,
+	answers: AnswerView[],
+	/**  The answer that was given last can be taken back now. */
+	can_undo: boolean,
+	phase: BisectPhase,
 };
 
 export type BuildInfo = {
@@ -3420,6 +3563,13 @@ export type ConflictCandidate = {
 
 export type ConflictPolicy = "keep_mine" | "take_file";
 
+export type ConnectBuild = {
+	version_id: string,
+	version_number: string,
+	/**  The author calls it a beta or an alpha, and has no release that fits. */
+	beta: boolean,
+};
+
 /**
  *  The content-change vocabulary. Adding a variant costs one entry here, one
  *  icon/tone/copy row on the frontend, and two locale keys — the frontend
@@ -3537,6 +3687,15 @@ export type CrossIdsOutcome = {
 	 */
 	learned: number,
 };
+
+export type CulpritView = {
+	mods: BisectMod[],
+	/**  The cause is among these; they could not be told apart. */
+	group: boolean,
+	partner: PartnerView,
+};
+
+export type CureView = "confirmed" | "unchecked" | "still_there";
 
 /**  A classified data-location change for a user-picked directory. */
 export type DataLocationPlan = 
@@ -4056,6 +4215,15 @@ export type EnableImpact = {
 	order: string[],
 };
 
+export type EndView = { kind: "not_reproduced" } | { kind: "not_mods" } | { kind: "could_not_tell" } | { kind: "found"; culprits: CulpritView[]; cure: CureView; 
+/**  Turning this one off alone is enough for all of them. */
+shared_partner: BisectMod[] | null; 
+/**
+ *  What it would take to look for the other half of a conflict, when
+ *  that can be asked.
+ */
+partner_launches: number | null };
+
 export type EnvSupport = "required" | "optional" | "unsupported";
 
 export type Error = 
@@ -4199,6 +4367,32 @@ export type Error =
  */
 { kind: "link_target_missing"; path: string; target: string; is_file: boolean } | 
 /**
+ *  The temporary copy of a mod search is still used by a program: the game
+ *  of the last test, or a window it left behind.
+ */
+{ kind: "bisect_program_open" } | 
+/**
+ *  The search for the mod that breaks the game is not where this step
+ *  belongs: no search, its end, or a test launch still running.
+ */
+{ kind: "bisect_nothing_to_do" } | 
+/**  The game of the last test launch is still running. */
+{ kind: "bisect_game_running" } | 
+/**
+ *  Lucerna was restarted during a test launch and cannot tell whether that
+ *  game is closed.
+ */
+{ kind: "bisect_ask_game_closed" } | 
+/**  The instance has another Minecraft or loader than when the search began. */
+{ kind: "bisect_instance_changed" } | 
+/**
+ *  The record of the search cannot be read: damaged, or written by a later
+ *  Lucerna.
+ */
+{ kind: "bisect_unreadable" } | 
+/**  Not enough room for the temporary copy. */
+{ kind: "bisect_no_space"; needed: number | null; free: number | null } | 
+/**
  *  An entry of a resource-pack or shader folder is a link (a symlink, or a
  *  junction on Windows): the launcher neither deletes nor recycles through
  *  one — the user removes it in the file manager.
@@ -4227,7 +4421,28 @@ export type Error =
  *  undoing it: acting on top of it could let that stale record later remove
  *  files a newer update placed.
  */
-{ kind: "content_update_unfinished"; folder: string } | { kind: "modpack_invalid_archive"; details: string } | { kind: "import_url_invalid"; reason: string } | { kind: "import_url_unsupported_source"; platform: string } | { kind: "modpack_format_unknown" } | { kind: "modpack_manifest_invalid"; format: string; details: string } | { kind: "modpack_unsupported_manifest_version"; format: string; version: number } | { kind: "modpack_unsupported_loader"; format: string; loader_id: string } | { kind: "modpack_download_host_not_allowed"; host: string; file_path: string } | { kind: "modpack_sha1_unavailable"; mod_name: string } | { kind: "modpack_mod_distribution_disabled"; mod_name: string; project_url: string } | { kind: "modpack_overrides_path_escape"; entry: string } | { kind: "modpack_overrides_too_large"; entry: string; size: number | null; cap: number | null } | { kind: "modpack_no_files_selected" } | { kind: "modpack_instance_creation_failed"; details: string } | 
+{ kind: "content_update_unfinished"; folder: string } | 
+/**
+ *  A file a friend sent carries something a host's Lucerna never writes, or its
+ *  own entry is broken. Refused whole: read as a plain pack, it would lose
+ *  mods without a word.
+ */
+{ kind: "friend_file_invalid"; entry: string; details: string } | 
+/**  Made by a newer Lucerna, in a format this one does not know. */
+{ kind: "friend_file_too_new"; version: number } | 
+/**  The file on disk is not the one the user was shown. */
+{ kind: "friend_file_changed" } | 
+/**  A file of the host's that a friend's Lucerna would refuse to take. */
+{ kind: "friend_file_part_too_big"; file: string } | 
+/**  The same, for everything that would lie in the file together. */
+{ kind: "friend_file_too_big" } | 
+/**  A folder of the instance leads out of it, so nothing is written there. */
+{ kind: "friend_folder_linked"; folder: string } | 
+/**
+ *  The friend's own, different file holds a name the new set needs. Nothing
+ *  was changed.
+ */
+{ kind: "friend_name_taken"; filename: string } | { kind: "modpack_invalid_archive"; details: string } | { kind: "import_url_invalid"; reason: string } | { kind: "import_url_unsupported_source"; platform: string } | { kind: "modpack_format_unknown" } | { kind: "modpack_manifest_invalid"; format: string; details: string } | { kind: "modpack_unsupported_manifest_version"; format: string; version: number } | { kind: "modpack_unsupported_loader"; format: string; loader_id: string } | { kind: "modpack_download_host_not_allowed"; host: string; file_path: string } | { kind: "modpack_sha1_unavailable"; mod_name: string } | { kind: "modpack_mod_distribution_disabled"; mod_name: string; project_url: string } | { kind: "modpack_overrides_path_escape"; entry: string } | { kind: "modpack_overrides_too_large"; entry: string; size: number | null; cap: number | null } | { kind: "modpack_no_files_selected" } | { kind: "modpack_instance_creation_failed"; details: string } | 
 /**
  *  A pack import failed after it had created the instance, and removing
  *  that unfinished instance failed too: `path` is the folder left on disk,
@@ -4742,6 +4957,11 @@ export type ExtraMod = {
 	/**  Enabled mods that need this one. */
 	needed_by: string[],
 	named: boolean,
+	/**
+	 *  The server has this mod in another jar, which the profile has too or is
+	 *  offered: the game does not start with both.
+	 */
+	duplicate: boolean,
 };
 
 /**
@@ -4899,6 +5119,99 @@ export type FormatError =
  *  valid index, independent of `available`.
  */
 { kind: "index_out_of_range"; index: number; available: number };
+
+/**  The friend's window: what the newer file would change. */
+export type FriendDiff = {
+	added: string[],
+	updated: string[],
+	removed: string[],
+	/**  The user's own files that make room; they go to the Recycle Bin. */
+	replaces_own: string[],
+	/**  Jars this update takes from the file itself: no site has checked them. */
+	inside: string[],
+	settings_taken: number,
+	/**  Settings that differ on both sides and stay unless the user says so. */
+	settings_conflicts: number,
+	version_bump: ModpackVersionBump | null,
+	/**  The file was saved before the one this instance is on. */
+	older: boolean,
+	/**  This very file is already in place. */
+	same: boolean,
+	created_unix_ms: number | null,
+	/**  Of the file that was read; the update refuses any other. */
+	sha256: string,
+};
+
+/**  What a friend's file says about itself. */
+export type FriendFileInfo = {
+	share_id: string,
+	revision: number,
+	created_unix_ms: number | null,
+	/**  Names of the jars that lie in the file itself: no site has checked them. */
+	inside: string[],
+};
+
+/**  What a file saved now would hold. */
+export type FriendPreview = {
+	mods: number,
+	/**  Mods no site gives out: their jars would lie in the file itself. */
+	inside: string[],
+	has_resourcepacks: boolean,
+	has_shaderpacks: boolean,
+};
+
+export type FriendSaveOptions = {
+	include_resourcepacks: boolean,
+	include_shaderpacks: boolean,
+};
+
+export type FriendSaveOutcome = {
+	path: string,
+	/**  Mods whose jars lie in the file itself, by name. */
+	inside: string[],
+	/**
+	 *  `false`: the file is good, but Lucerna will not be able to say what
+	 *  changed since.
+	 */
+	remembered: boolean,
+};
+
+/**  The card: what changed in the host's instance since the last file. */
+export type FriendStatus = {
+	last: LastSaved | null,
+	added: number,
+	removed: number,
+	updated: number,
+	/**  Another Minecraft, loader or loader version. */
+	version_changed: boolean,
+};
+
+/**  An instance made from an earlier file of the same set. */
+export type FriendTarget = {
+	instance_id: string,
+	name: string,
+	revision: number,
+	/**  When the file it was last brought to was saved. */
+	created_unix_ms: number | null,
+};
+
+export type FriendTargets = {
+	/**  Most recently brought up to date first. */
+	targets: FriendTarget[],
+	/**  Instances whose record could not be read: one of them may be a match. */
+	unreadable: string[],
+};
+
+export type FriendUpdateOutcome = {
+	instance: InstanceWithStatus,
+	inert_loader_jars: InertLoaderJar[],
+	details: TaskDetail[],
+	/**
+	 *  The folder with the user's own replaced files, when the Recycle Bin did
+	 *  not take them.
+	 */
+	left_in: string | null,
+};
 
 /**  One screenshot/gallery image for a mod or modpack detail view. */
 export type GalleryImage = {
@@ -5362,6 +5675,17 @@ export type GroupNameProblem = "empty" | "too_long" | "control_character" | "tak
 /**  Where `assign` puts the mods. */
 export type GroupTarget = { kind: "none" } | { kind: "existing"; id: string } | { kind: "new"; name: string };
 
+/**  What a launch does about a Java, and what the user is told about it. */
+export type Guard = {
+	/**  Start it with [`JVM_ARGS`]. */
+	flag: boolean,
+	/**
+	 *  Its version is in the affected range and this processor runs the code.
+	 *  "May": a distribution can ship the fix under an old version number.
+	 */
+	may_be_exposed: boolean,
+};
+
 export type HeadingFont = "system" | "pixel";
 
 export type HeldProject = {
@@ -5719,6 +6043,11 @@ export type InstanceWithStatus = {
 	integrity: IntegrityStatus | null,
 	imported_from: ImportProvenance | null,
 	created_from_server: string | null,
+	/**
+	 *  Made from a file a friend saved in Lucerna: updated by the next such file,
+	 *  never from a catalogue.
+	 */
+	from_friend: boolean,
 };
 
 /**
@@ -5796,6 +6125,27 @@ export type JavaDefaultSaved_Serialize = {
 	report: JavaReport | null,
 };
 
+export type JavaNotice = 
+/**
+ *  A Java the user chose may be open to CVE-2026-114938 on this computer.
+ *  Lucerna switches the affected part off; only the user can update it.
+ */
+{ kind: "custom"; path: string; version: string } | 
+/**  Lucerna's runtime could not be brought up to date. */
+{ kind: "kept"; java: KeptJava; may_be_exposed: boolean };
+
+/**  Who started on the Java a [`JavaNoticed`] is about. */
+export type JavaNoticeOwner = { kind: "instance"; id: string } | { kind: "server"; id: string };
+
+/**
+ *  Emitted once a game or an own server has started on a Java the user should
+ *  know about. Nothing was held back for it.
+ */
+export type JavaNoticed = {
+	owner: JavaNoticeOwner,
+	notice: JavaNotice,
+};
+
 /**  Where a chosen Java came from — so a refusal can say which setting to fix. */
 export type JavaOrigin = 
 /**  The instance's own choice. */
@@ -5820,6 +6170,8 @@ export type JavaReport = {
 	 *  writes it only for its own runtime (spec §8.3).
 	 */
 	gpu_choice_ignored: boolean,
+	/**  What CVE-2026-114938 asks of this Java ([`java4shell`]). */
+	base64_guard: Guard,
 };
 
 export type JavaSaved = {
@@ -6028,6 +6380,25 @@ export type JreUnavailableReason =
 /**  Mojang's runtime list has no such component for this system. */
 { kind: "unknown_component"; id: string };
 
+/**  A working runtime that could not be brought up to date. */
+export type KeptJava = {
+	component: string,
+	/**  The build that stays, as Mojang names it (`21.0.7`). */
+	installed: string,
+	/**  The build it should have become; `None` when that is not known. */
+	available: string | null,
+	reason: KeptReason,
+};
+
+/**  Why an installed runtime was left as it is. */
+export type KeptReason = 
+/**  Mojang did not say which build is current. */
+{ kind: "check_failed"; cause: Error } | 
+/**  The newer build could not be downloaded or put in place. */
+{ kind: "update_failed"; cause: Error } | 
+/**  A game, a server or an installer runs from it. */
+{ kind: "in_use" };
+
 /**
  *  One key's editor row: what the mod ships (English + its own target-language
  *  translation, if any), what the user overrode (if anything), and the
@@ -6126,6 +6497,11 @@ export type KnownMod = {
 	version_id: string | null,
 };
 
+export type LastSaved = {
+	at_unix_ms: number | null,
+	version: string,
+};
+
 /**
  *  Record of the most recent successful SFTP upload for a server, shown on the
  *  Hosting tab ("Последняя заливка: <when> → host:/path"). `unix_ms` is an
@@ -6187,6 +6563,26 @@ export type LaunchOutcome =
 "crashed" | 
 /**  The user pressed Stop. */
 "stopped";
+
+export type LaunchPreparation = {
+	/**  To be said once the game has started. */
+	java: JavaNotice | null,
+	/**  The user chose not to wait. */
+	skipped: boolean,
+	/**  Something newer exists and could not be fetched. */
+	incomplete: boolean,
+};
+
+export type LaunchView = {
+	/**  From 1. */
+	number: number,
+	step: StepKind,
+	/**  Launches left, this one included: an estimate. */
+	left: number,
+	on: number,
+	/**  Mods the cause is still among. */
+	suspicion: number,
+};
 
 /**
  *  What `launcher_import_run` returns.
@@ -6779,8 +7175,8 @@ export type ModDifference = {
 	different: DifferentMod[],
 	extra: ExtraMod[],
 	/**
-	 *  File names of jars that would not read and match nothing by bytes or by
-	 *  project: what they are is unknown, so they are in no list above.
+	 *  File names of jars that match nothing by bytes and say nothing of what they
+	 *  are: they would not read, or have no id and no project. In no list above.
 	 */
 	unread: string[],
 };
@@ -7428,6 +7824,8 @@ export type ModpackSummary = {
 	has_overrides: boolean,
 	has_client_overrides: boolean,
 	has_saves_in_overrides: boolean,
+	/**  Set when a friend made this file (`modpack::friend`). */
+	share?: FriendFileInfo | null,
 };
 
 export type ModpackUnresolvable = {
@@ -7916,6 +8314,12 @@ export type PackOrigin = {
 	 *  so pre-feature registry files load with an empty list.
 	 */
 	inert_loader_jars?: InertLoaderJar[],
+	/**
+	 *  Which friend's file this instance was made from; `None` for every other
+	 *  pack. Kept here, and not in a file of its own, because a content
+	 *  transaction restores this record when an update is undone.
+	 */
+	share?: ShareReceived | null,
 };
 
 export type PackOriginFile = {
@@ -8006,7 +8410,21 @@ alternatives_by_loader: boolean } |
  *  The version list could not be fetched, or does not contain the
  *  installed version. Never read as "matches" or as "differs".
  */
-{ kind: "unavailable"; pack_name: string };
+{ kind: "unavailable"; pack_name: string } | 
+/**
+ *  A friend's set (`friend`): no catalogue has another version of it, only
+ *  the friend's next file does.
+ */
+{ kind: "from_friend" };
+
+export type PartnerModView = {
+	mods: BisectMod[],
+	group: boolean,
+	/**  Turning it off alone is enough. `null`: not known. */
+	enough: boolean | null,
+};
+
+export type PartnerView = { kind: "not_asked" } | { kind: "alone" } | { kind: "with"; mods: PartnerModView[] } | { kind: "unknown" };
 
 /**
  *  Whether this instance can be handed to the JVM at all, and if not, which
@@ -8201,6 +8619,19 @@ export type PreflightReport = {
 	manual_pending?: ManualPending[],
 };
 
+/**
+ *  Sent only when something is downloaded. `files_total` is 0 until the number
+ *  of files is known.
+ */
+export type PrepareProgress = {
+	step: PrepareStep,
+	files_done: number,
+	files_total: number,
+	bytes_done: number | null,
+};
+
+export type PrepareStep = "game_files" | "java";
+
 export type ProblemArtifact = {
 	category: VerifyCategory,
 	rel_path: string,
@@ -8223,12 +8654,16 @@ export type ProcessExited = {
 	user_requested: boolean,
 	/**  Absolute path to the launch log file for this run. */
 	log_path: string,
+	/**  A test launch of the mod search: nothing about the instance itself. */
+	trial: boolean,
 };
 
 export type ProcessSpawned = {
 	instance_id: string,
 	version_id: string,
 	pid: number,
+	/**  A test launch of the mod search, in its temporary copy. */
+	trial: boolean,
 };
 
 /**
@@ -8280,6 +8715,20 @@ export type QuarantineReport = {
 	/**  Client-flagged mods that were kept because another kept mod requires them. */
 	kept_because_required: string[],
 };
+
+/**  What the user is asked after a test launch. */
+export type Question = 
+/**  The game was closed normally. */
+"closed" | 
+/**
+ *  It crashed like the crash being searched for. Asked only when the user
+ *  took back an answer Lucerna had given.
+ */
+"same_crash" | "different_crash" | 
+/**  It crashed, and there is nothing to compare by. */
+"unknown_crash" | 
+/**  It crashed while the search is for something else. */
+"crash_instead";
 
 /**
  *  A direct-launch target. Singleplayer carries the world's save-folder
@@ -8490,7 +8939,7 @@ export type RepairChoice = { kind: "raise_heap"; to_mb: number } | { kind: "rein
 /**  Bring the profile's mods in line with an own server. */
 { kind: "match_server"; server_id: string; change: MatchChange } | 
 /**  Install the curated, pinned fix mod the user confirmed. */
-{ kind: "install_fix_mod"; source: ModSource; project_id: string; version_id: string };
+{ kind: "install_fix_mod"; source: ModSource; project_id: string; version_id: string } | { kind: "switch_to_opengl" };
 
 /**
  *  Static tag attached to a `Diagnosis` so the UI knows whether to
@@ -8515,7 +8964,13 @@ export type RepairKind = "raise_heap" | "reinstall_loader" | "redownload_mod" | 
  *  A known mod bug has a curated third-party fix mod. `build_repair_plan`
  *  resolves the pinned version and emits `RepairPlan::InstallFixMod`.
  */
-"install_fix_mod";
+"install_fix_mod" | 
+/**
+ *  The game crashed while it drew with Vulkan, and its own setting can move
+ *  it to OpenGL. Offered only when that setting can take effect
+ *  (`graphics_backend::offer`).
+ */
+"switch_to_opengl";
 
 /**
  *  The concrete, parameterised fix proposal returned by
@@ -8533,7 +8988,9 @@ version_label: string | null;
  *  `Some` ⇒ one-click install; `None` ⇒ degraded (no compatible pinned
  *  version / no CF key / distribution disabled) ⇒ UI shows a project link.
  */
-install: VersionRef | null };
+install: VersionRef | null } | 
+/**  Set this instance's graphics API to OpenGL in its `options.txt`. */
+{ kind: "switch_to_opengl" };
 
 export type ReplaceOutcome = {
 	row: SupplyRow,
@@ -8798,6 +9255,9 @@ export type RunningInstanceInfo = {
 	 */
 	started_unix_ms: number | null,
 };
+
+/**  The user's answer to "is the problem there?". */
+export type Said = "problem" | "no_problem" | "dont_count";
 
 /**  One saved server, surfaced to the UI. `address` mirrors the NBT `ip` field. */
 export type SavedServer = {
@@ -9351,6 +9811,26 @@ export type Shape = {
 };
 
 /**
+ *  What an instance made from a friend's file remembers about it
+ *  (`mods::modpack::friend`).
+ */
+export type ShareReceived = {
+	share_id: string,
+	revision: number,
+	created_unix_ms: number | null,
+	/**
+	 *  Path under `.minecraft/` → `friend::settings::content_hash` of every
+	 *  shipped file `PackOrigin::files` does not list (settings, scripts).
+	 */
+	baseline: { [key in string]: string },
+	/**
+	 *  SHA-1s in `PackOrigin::files` of mods the player had before the friend
+	 *  did. They stay when the friend drops them.
+	 */
+	friend_owned: string[],
+};
+
+/**
  *  What a shortcut launches. World/Server ride on the existing Quick Play
  *  support, so they need MC 1.20+ — the UI gates on
  *  `instance_quick_play_support` before offering them.
@@ -9459,6 +9939,20 @@ export type SourceCaps = {
  *  toast sentence.
  */
 export type SourceState = { kind: "untouched" } | { kind: "removed" } | { kind: "left_intact"; reason: string } | { kind: "left_partial"; reason: string };
+
+export type StepKind = 
+/**  Every mod on: does the problem show in the copy at all? */
+"all" | 
+/**  No mods: is it a mod at all? */
+"none" | "halve" | 
+/**  Everything but what was found (and what needs it). */
+"cure" | 
+/**  With several causes: is this one needed? */
+"needed" | 
+/**  The same set once more: too much rests on that one answer. */
+"recheck" | 
+/**  What does the cause conflict with? */
+"partner";
 
 export type StoredUpdateCheck = StoredUpdateCheck_Serialize | StoredUpdateCheck_Deserialize;
 
@@ -9644,6 +10138,13 @@ export type SupplyVerified =
 "md5" | 
 /**  The entry published no hash; the user chose this file (spec D8). */
 "user";
+
+/**  What the user is looking for. */
+export type Symptom = 
+/**  The game crashes. */
+"crash" | 
+/**  It runs, but something in it is wrong. */
+"misbehaves";
 
 /**
  *  Why a sync did not happen, as the UI says it: the kind that was syncing

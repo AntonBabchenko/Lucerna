@@ -9,6 +9,7 @@ pub mod cf_api;
 pub mod curseforge;
 pub mod detect;
 pub mod export;
+pub mod friend;
 pub mod ftb_api;
 pub mod ftb_map;
 pub mod import;
