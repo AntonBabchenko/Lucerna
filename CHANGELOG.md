@@ -27,6 +27,12 @@ behaviour is worth knowing, it is stated as a property of the feature under
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
 
+### Security
+
+- Bumped `zbus` 5.19.2 → 5.19.3 for RUSTSEC-2026-0752, a deadlock in Linux
+  programs that add or remove D-Bus objects while they answer calls. Lucerna
+  adds its only one at startup, so it was not affected.
+
 ## [0.30.0] — 2026-12-31
 
 ### Added
