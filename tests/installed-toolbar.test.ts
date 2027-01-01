@@ -22,6 +22,7 @@ const base = () => ({
   onCheckUpdates: vi.fn(),
   onUpdateAll: vi.fn(),
   onRecheckAll: vi.fn(),
+  onFindBreaking: vi.fn(),
 });
 
 describe('InstalledToolbar view filter (single mutually-exclusive group)', () => {

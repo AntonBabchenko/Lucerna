@@ -23,6 +23,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ### Added
 
+- **Find the mod that breaks the game.** Lucerna starts the game a few times with
+  different mods on, each time in a temporary copy, and names the mod, or the two
+  that only break together. Your instance and worlds stay untouched; start it after
+  a crash on the Overview or in the logs, or from the ⋯ menu of the mod list.
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
@@ -54,6 +58,16 @@ behaviour is worth knowing, it is stated as a property of the feature under
   world's name no longer breaks a shortcut either.
 - **An empty window with an NVIDIA card on Linux is less likely.** Lucerna sets
   the switch WebKitGTK needs there, unless you set one yourself.
+- **Updated game files reach versions you already installed.** Mojang re-issued
+  282 versions on 2026-12-28; Lucerna now fetches such changes before the game
+  starts, without touching mods or worlds.
+- **CurseForge downloads follow the new key rule.** Lucerna sends the CurseForge
+  key with each download, and says so when a download needs a key and there is
+  none.
+- **Java is no longer lost to an interrupted update.** A new build replaces the
+  old one only once it is complete, and never while a game or server uses it.
+- **Your own server starts while Mojang is down,** if the Java it needs is already
+  there.
 
 ### Security
 
@@ -66,19 +80,6 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - Bumped `zbus` 5.19.2 → 5.19.3 for RUSTSEC-2026-0752, a deadlock in Linux
   programs that add or remove D-Bus objects while they answer calls. Lucerna
   adds its only one at startup, so it was not affected.
-
-### Fixed
-
-- **Updated game files reach versions you already installed.** Mojang re-issued
-  282 versions on 2026-12-28; Lucerna now fetches such changes before the game
-  starts, without touching mods or worlds.
-- **CurseForge downloads follow the new key rule.** Lucerna sends the CurseForge
-  key with each download, and says so when a download needs a key and there is
-  none.
-- **Java is no longer lost to an interrupted update.** A new build replaces the
-  old one only once it is complete, and never while a game or server uses it.
-- **Your own server starts while Mojang is down,** if the Java it needs is already
-  there.
 
 ## [0.30.0] — 2026-12-31
 

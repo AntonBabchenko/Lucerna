@@ -33,6 +33,8 @@ pub struct ProcessSpawned {
     pub instance_id: String,
     pub version_id: String,
     pub pid: u32,
+    /// A test launch of the mod search, in its temporary copy.
+    pub trial: bool,
 }
 
 /// The settings sync after a game exited failed (spec 2026-10-15 §B3).
@@ -54,6 +56,8 @@ pub struct ProcessExited {
     pub user_requested: bool,
     /// Absolute path to the launch log file for this run.
     pub log_path: String,
+    /// A test launch of the mod search: nothing about the instance itself.
+    pub trial: bool,
 }
 
 /// Per-running-instance data. `pid` lives in the registry entry; this carries
@@ -74,6 +78,11 @@ fn registry() -> &'static ProcessRegistry<ClientRun> {
 /// True iff `instance_id` currently has a running process.
 pub fn is_running(instance_id: &str) -> bool {
     registry().is_running(instance_id)
+}
+
+/// The process that runs under `instance_id`, if any.
+pub fn running_pid(instance_id: &str) -> Option<u32> {
+    registry().pid_of(instance_id)
 }
 
 /// True iff `instance_id` is mid-launch — claimed by [`start`] but not yet
@@ -153,6 +162,14 @@ fn mark_stop_requested(instance_id: &str) {
         .lock()
         .expect("stop-requested set poisoned")
         .insert(instance_id.to_string());
+}
+
+/// Whether a stop was requested, without taking the request.
+fn is_stop_requested(instance_id: &str) -> bool {
+    stop_requested()
+        .lock()
+        .expect("stop-requested set poisoned")
+        .contains(instance_id)
 }
 
 /// Read and clear the stop request for `instance_id` — true iff a stop was
@@ -343,6 +360,9 @@ pub struct Started {
 /// vanilla, `"fabric-loader-0.16.5-1.20.4"` for Fabric). Returns the
 /// OS PID and what there is to say about a Java the user chose. Emits `ProcessSpawned` immediately and `ProcessExited` when
 /// the child terminates.
+///
+/// With `trial` the game runs in the mod search's temporary copy: no playtime,
+/// no journal row, no log cleanup, and its end is recorded in the search.
 pub async fn start(
     instance: &InstanceFile,
     effective_version_id: &str,
@@ -350,6 +370,7 @@ pub async fn start(
     app: &AppHandle,
     quick_play: Option<&QuickPlay>,
     options: &crate::launch::LaunchOptions,
+    trial: Option<&crate::bisect::TrialRun>,
 ) -> Result<Started> {
     // Reserve THIS instance's id across the whole spawn. `claim_start` returns
     // None if the id is already running OR already starting — closing the TOCTOU
@@ -408,12 +429,17 @@ pub async fn start(
         .map_err(|e| Error::io("<instance_natives_dir>", e))?;
     let logs_dir =
         instance_logs_dir(app, &instance.id).map_err(|e| Error::io("<instance_logs_dir>", e))?;
+    let is_trial = trial.is_some();
+    let (game_dir, logs_dir) = match trial {
+        Some(t) => (t.game_dir.clone(), t.logs_dir.clone()),
+        None => (game_dir, logs_dir),
+    };
 
     // Settings sync (spec 2026-10-15 §B3), before natives: this instance
     // counts as starting, so no other writer can touch its files. A failure
     // stops the launch here, and the claim's `Drop` releases `starting`.
     let sync_root = instance_dir(app, &instance.id).map_err(|e| Error::io("<instance_dir>", e))?;
-    let synced = if options.skip_settings_sync {
+    let synced = if options.skip_settings_sync || is_trial {
         None
     } else {
         let data_root = crate::paths::app_dir(app).map_err(|e| Error::io("<app_dir>", e))?;
@@ -728,14 +754,24 @@ pub async fn start(
         }
     }
 
+    if is_trial {
+        // Before the exit watcher exists: an end cannot be overwritten.
+        crate::bisect::mark_running(&inst_root, pid);
+    }
+    let trial_root = is_trial.then(|| inst_root.clone());
+
     let _ = ProcessSpawned {
         instance_id: instance.id.clone(),
         version_id: version_id_owned.clone(),
         pid,
+        trial: is_trial,
     }
     .emit(app);
 
-    note_session_start(&instance.id, inst_root);
+    // Without a session there is no playtime and no journal row at the end.
+    if !is_trial {
+        note_session_start(&instance.id, inst_root);
+    }
     maybe_schedule_start_window_action(app, &instance.id, pid, was_any_running_before);
 
     let instance_id_for_retention = instance.id.to_string();
@@ -788,6 +824,21 @@ pub async fn start(
                 }
             }
         }
+        // A test launch: what it left is read while the instance still counts
+        // as running, so nothing can rebuild its folder meanwhile.
+        if let Some(root) = trial_root {
+            if registry().pid_of(&instance_id_for_event) == Some(pid) {
+                let stopped = is_stop_requested(&instance_id_for_event);
+                let log = log_path_owned.clone();
+                let done = tokio::task::spawn_blocking(move || {
+                    crate::bisect::record_exit(&root, exit_code, stopped, &log);
+                })
+                .await;
+                if let Err(e) = done {
+                    crate::diag!("[bisect] the end of a test launch was not recorded ({e})");
+                }
+            }
+        }
         // ABA-safe: only clear/announce if this map entry is still OUR pid. A
         // stop()+relaunch could have inserted a NEW pid under this id before
         // this stale watcher woke; `remove_if_pid` refuses to evict it.
@@ -804,8 +855,18 @@ pub async fn start(
             code: exit_code,
             user_requested,
             log_path: log_path_for_journal.clone(),
+            trial: is_trial,
         }
         .emit(&app_clone);
+        if is_trial {
+            if let Err(e) = (crate::commands::BisectChanged {
+                instance_id: instance_id_for_event.clone(),
+            })
+            .emit(&app_clone)
+            {
+                crate::diag!("[bisect] could not announce the end of a test launch ({e})");
+            }
+        }
         // Record session end. Fires for both clean (code 0) and crash
         // (non-zero / -1) exits — the spec requires we always persist
         // the duration regardless of exit reason.
@@ -829,10 +890,12 @@ pub async fn start(
         // settled (MC rotates latest.log at START, so the full set is
         // complete at exit). Non-fatal: a cleanup failure must never
         // block process teardown or tray restore.
-        if let Err(e) =
-            crate::logs::retention::apply_from_settings(&app_clone, &instance_id_for_retention)
-        {
-            crate::diag!("log-retention: cleanup failed for {instance_id_for_retention}: {e}");
+        if !is_trial {
+            if let Err(e) =
+                crate::logs::retention::apply_from_settings(&app_clone, &instance_id_for_retention)
+            {
+                crate::diag!("log-retention: cleanup failed for {instance_id_for_retention}: {e}");
+            }
         }
         // Bring the window back on ANY exit — from the tray, or un-minimised.
         // Idempotent: shows / un-minimises / focuses a window that never moved.
