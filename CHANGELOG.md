@@ -23,6 +23,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ### Added
 
+- **Find the mod that breaks the game.** Lucerna starts the game a few times with
+  different mods on, each time in a temporary copy, and names the mod, or the two
+  that only break together. Your instance and worlds stay untouched; start it after
+  a crash on the Overview or in the logs, or from the ⋯ menu of the mod list.
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.

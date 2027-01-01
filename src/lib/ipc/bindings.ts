@@ -1670,6 +1670,25 @@ install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", 
 	 *  or written while files are read from one and placed into the other.
 	 */
 	transferModData: (sourceId: string, targetId: string, selection: TransferSelection, onConflict: OnConflict, onProgress: Channel<TransferProgress>) => typedError<TransferOutcome, Error>(__TAURI_INVOKE("transfer_mod_data", { sourceId, targetId, selection, onConflict, onProgress })),
+	bisectState: (instanceId: string) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_state", { instanceId })),
+	bisectPreview: (instanceId: string, world: string | null) => typedError<BisectPreview, Error>(__TAURI_INVOKE("bisect_preview", { instanceId, world })),
+	/**
+	 *  Copies the instance and starts a search. Holds the instance's write claim:
+	 *  nothing may change what is being copied.
+	 */
+	bisectBegin: (instanceId: string, symptom: Symptom, world: string | null, onProgress: Channel<BisectProgress>) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_begin", { instanceId, symptom, world, onProgress })),
+	/**  Starts the game with the next set of mods, in the temporary copy. */
+	bisectLaunch: (instanceId: string, gameClosedConfirmed: boolean, onProgress: Channel<BisectProgress>) => typedError<null, Error>(__TAURI_INVOKE("bisect_launch", { instanceId, gameClosedConfirmed, onProgress })),
+	bisectAnswer: (instanceId: string, said: Said) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_answer", { instanceId, said })),
+	/**  Takes the last answer back: its question is asked again. */
+	bisectUndo: (instanceId: string) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_undo", { instanceId })),
+	/**  Goes on to find what the cause conflicts with. */
+	bisectAskPartner: (instanceId: string) => typedError<BisectState, Error>(__TAURI_INVOKE("bisect_ask_partner", { instanceId })),
+	/**
+	 *  Ends the search and deletes the temporary copy. Returns the folder that
+	 *  could not be removed; the next start of Lucerna tries again.
+	 */
+	bisectFinish: (instanceId: string) => typedError<string | null, Error>(__TAURI_INVOKE("bisect_finish", { instanceId })),
 	/**  Mod data `id` has, for the clone dialog's "Mod data" row. Read-only. */
 	modDataScan: (id: string) => typedError<ModDataSummary, Error>(__TAURI_INVOKE("mod_data_scan", { id })),
 	/**
@@ -2751,6 +2770,7 @@ install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", 
 
 /** Events */
 export const events = {
+	bisectChanged: makeEvent<BisectChanged>("bisect-changed"),
 	closeConfirmNeeded: makeEvent<CloseConfirmNeeded>("close-confirm-needed"),
 	dataMigrationProgress: makeEvent<DataMigrationProgress>("data-migration-progress"),
 	downloadProgress: makeEvent<DownloadProgress>("download-progress"),
@@ -2856,6 +2876,16 @@ export type AnnotatedPatternCopy = {
 	title: string,
 	explanation: string,
 	recommendation: string,
+};
+
+export type AnswerView = {
+	step: StepKind,
+	/**  Mods that were on. */
+	on: number,
+	said: Said,
+	/**  Counted by Lucerna itself. */
+	auto: boolean,
+	crash: string | null,
 };
 
 export type AppFile = AppFile_Serialize | AppFile_Deserialize;
@@ -3106,6 +3136,71 @@ export type BackupPolicy = {
 	 *  `0.0` = never run, so the first check after enabling is immediately due.
 	 */
 	last_run_unix_ms?: number | null,
+};
+
+/**  A test launch ended: the state is worth reading again. */
+export type BisectChanged = {
+	instance_id: string,
+};
+
+export type BisectMod = {
+	sha1: string,
+	filename: string,
+	name: string,
+	version: string | null,
+};
+
+export type BisectPhase = { kind: "ready"; launch: LaunchView; 
+/**  The launch was started before, and Lucerna was closed meanwhile. */
+interrupted: boolean } | 
+/**  The launch folder is being built, or the game is starting. */
+{ kind: "preparing"; launch: LaunchView } | { kind: "running"; launch: LaunchView } | { kind: "question"; launch: LaunchView; question: Question; crash: string | null } | { kind: "end"; end: EndView } | 
+/**
+ *  The instance has another Minecraft or loader now: the search can only
+ *  be ended.
+ */
+{ kind: "instance_changed" };
+
+/**  What the start screen says before anything is copied. */
+export type BisectPreview = {
+	mods: number,
+	suspects: number,
+	/**  Launches it takes at least; an estimate. */
+	launches: number,
+	/**  What the copy takes, the world included. */
+	copy_bytes: number | null,
+	needed_bytes: number | null,
+	/**  `null`: could not be told. */
+	free_bytes: number | null,
+	/**  Files in the mods folder Lucerna does not list: on in every launch. */
+	always_on: number | null,
+	/**  Links inside the copied folders, which are not followed. */
+	skipped: number | null,
+};
+
+/**  Progress of a copy, in bytes. */
+export type BisectProgress = {
+	done: number | null,
+	total: number | null,
+};
+
+export type BisectState = { kind: "none" } | 
+/**
+ *  There is a record, and it cannot be read: all that is left is to delete
+ *  the copy.
+ */
+{ kind: "unreadable" } | { kind: "search"; search: BisectView };
+
+export type BisectView = {
+	symptom: Symptom,
+	world: string | null,
+	mods: number,
+	always_on: number | null,
+	skipped: number | null,
+	answers: AnswerView[],
+	/**  The answer that was given last can be taken back now. */
+	can_undo: boolean,
+	phase: BisectPhase,
 };
 
 /**
@@ -3538,6 +3633,15 @@ export type CrossIdsOutcome = {
 	 */
 	learned: number,
 };
+
+export type CulpritView = {
+	mods: BisectMod[],
+	/**  The cause is among these; they could not be told apart. */
+	group: boolean,
+	partner: PartnerView,
+};
+
+export type CureView = "confirmed" | "unchecked" | "still_there";
 
 /**  A classified data-location change for a user-picked directory. */
 export type DataLocationPlan = 
@@ -4044,6 +4148,15 @@ export type EnableImpact = {
 	order: string[],
 };
 
+export type EndView = { kind: "not_reproduced" } | { kind: "not_mods" } | { kind: "could_not_tell" } | { kind: "found"; culprits: CulpritView[]; cure: CureView; 
+/**  Turning this one off alone is enough for all of them. */
+shared_partner: BisectMod[] | null; 
+/**
+ *  What it would take to look for the other half of a conflict, when
+ *  that can be asked.
+ */
+partner_launches: number | null };
+
 export type EnvSupport = "required" | "optional" | "unsupported";
 
 export type Error = 
@@ -4177,6 +4290,32 @@ export type Error =
  *  when the root is a file (`options.txt`, a registry), not a folder.
  */
 { kind: "link_target_missing"; path: string; target: string; is_file: boolean } | 
+/**
+ *  The temporary copy of a mod search is still used by a program: the game
+ *  of the last test, or a window it left behind.
+ */
+{ kind: "bisect_program_open" } | 
+/**
+ *  The search for the mod that breaks the game is not where this step
+ *  belongs: no search, its end, or a test launch still running.
+ */
+{ kind: "bisect_nothing_to_do" } | 
+/**  The game of the last test launch is still running. */
+{ kind: "bisect_game_running" } | 
+/**
+ *  Lucerna was restarted during a test launch and cannot tell whether that
+ *  game is closed.
+ */
+{ kind: "bisect_ask_game_closed" } | 
+/**  The instance has another Minecraft or loader than when the search began. */
+{ kind: "bisect_instance_changed" } | 
+/**
+ *  The record of the search cannot be read: damaged, or written by a later
+ *  Lucerna.
+ */
+{ kind: "bisect_unreadable" } | 
+/**  Not enough room for the temporary copy. */
+{ kind: "bisect_no_space"; needed: number | null; free: number | null } | 
 /**
  *  An entry of a resource-pack or shader folder is a link (a symlink, or a
  *  junction on Windows): the launcher neither deletes nor recycles through
@@ -6151,6 +6290,17 @@ export type LaunchOutcome =
 /**  The user pressed Stop. */
 "stopped";
 
+export type LaunchView = {
+	/**  From 1. */
+	number: number,
+	step: StepKind,
+	/**  Launches left, this one included: an estimate. */
+	left: number,
+	on: number,
+	/**  Mods the cause is still among. */
+	suspicion: number,
+};
+
 /**
  *  What `launcher_import_run` returns.
  * 
@@ -7895,6 +8045,15 @@ alternatives_by_loader: boolean } |
  */
 { kind: "unavailable"; pack_name: string };
 
+export type PartnerModView = {
+	mods: BisectMod[],
+	group: boolean,
+	/**  Turning it off alone is enough. `null`: not known. */
+	enough: boolean | null,
+};
+
+export type PartnerView = { kind: "not_asked" } | { kind: "alone" } | { kind: "with"; mods: PartnerModView[] } | { kind: "unknown" };
+
 /**
  *  Whether this instance can be handed to the JVM at all, and if not, which
  *  part of the path is at fault — the two cases have different remedies.
@@ -8110,12 +8269,16 @@ export type ProcessExited = {
 	user_requested: boolean,
 	/**  Absolute path to the launch log file for this run. */
 	log_path: string,
+	/**  A test launch of the mod search: nothing about the instance itself. */
+	trial: boolean,
 };
 
 export type ProcessSpawned = {
 	instance_id: string,
 	version_id: string,
 	pid: number,
+	/**  A test launch of the mod search, in its temporary copy. */
+	trial: boolean,
 };
 
 /**
@@ -8167,6 +8330,20 @@ export type QuarantineReport = {
 	/**  Client-flagged mods that were kept because another kept mod requires them. */
 	kept_because_required: string[],
 };
+
+/**  What the user is asked after a test launch. */
+export type Question = 
+/**  The game was closed normally. */
+"closed" | 
+/**
+ *  It crashed like the crash being searched for. Asked only when the user
+ *  took back an answer Lucerna had given.
+ */
+"same_crash" | "different_crash" | 
+/**  It crashed, and there is nothing to compare by. */
+"unknown_crash" | 
+/**  It crashed while the search is for something else. */
+"crash_instead";
 
 /**
  *  A direct-launch target. Singleplayer carries the world's save-folder
@@ -8659,6 +8836,9 @@ export type RunningInstanceInfo = {
 	 */
 	started_unix_ms: number | null,
 };
+
+/**  The user's answer to "is the problem there?". */
+export type Said = "problem" | "no_problem" | "dont_count";
 
 /**  One saved server, surfaced to the UI. `address` mirrors the NBT `ip` field. */
 export type SavedServer = {
@@ -9309,6 +9489,20 @@ export type SourceCaps = {
  */
 export type SourceState = { kind: "untouched" } | { kind: "removed" } | { kind: "left_intact"; reason: string } | { kind: "left_partial"; reason: string };
 
+export type StepKind = 
+/**  Every mod on: does the problem show in the copy at all? */
+"all" | 
+/**  No mods: is it a mod at all? */
+"none" | "halve" | 
+/**  Everything but what was found (and what needs it). */
+"cure" | 
+/**  With several causes: is this one needed? */
+"needed" | 
+/**  The same set once more: too much rests on that one answer. */
+"recheck" | 
+/**  What does the cause conflict with? */
+"partner";
+
 export type StoredUpdateCheck = StoredUpdateCheck_Serialize | StoredUpdateCheck_Deserialize;
 
 export type StoredUpdateCheck_Deserialize = {
@@ -9493,6 +9687,13 @@ export type SupplyVerified =
 "md5" | 
 /**  The entry published no hash; the user chose this file (spec D8). */
 "user";
+
+/**  What the user is looking for. */
+export type Symptom = 
+/**  The game crashes. */
+"crash" | 
+/**  It runs, but something in it is wrong. */
+"misbehaves";
 
 /**
  *  Why a sync did not happen, as the UI says it: the kind that was syncing

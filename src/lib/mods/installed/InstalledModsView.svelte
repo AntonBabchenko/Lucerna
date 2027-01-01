@@ -14,6 +14,7 @@
   import { pushInfo, pushSuccess, pushWarning } from '$lib/toasts/toasts.svelte';
   import { get } from 'svelte/store';
   import { onDestroy, type Snippet, tick, untrack } from 'svelte';
+  import { openBisect } from '$lib/bisect/bisect.svelte';
   import { listenUntilDestroyed } from '$lib/ipc/listen';
   import { debounceTrailing } from '$lib/ui/debounce';
   import CurseForgeKeyBanner from '../CurseForgeKeyBanner.svelte';
@@ -103,6 +104,8 @@
     loader,
     requestedFilter = null,
     onFilterApplied = () => {},
+    requestedMod = null,
+    onModShown = () => {},
     onBrowseFor = (_q: string) => {},
     emptyDropzone,
     onEmptyChange = () => {},
@@ -118,6 +121,9 @@
     // parent so an in-tab click is never hijacked afterwards.
     requestedFilter?: 'issues' | null;
     onFilterApplied?: () => void;
+    // One mod to show in the list, asked for from elsewhere. Waits for this profile's list.
+    requestedMod?: { sha1: string; name: string } | null;
+    onModShown?: () => void;
     onBrowseFor?: (query: string) => void;
     /** The host's full drop area, rendered in the empty list (passed only while it shows). */
     emptyDropzone?: Snippet;
@@ -850,6 +856,13 @@
     onFilterApplied();
   });
 
+  $effect(() => {
+    if (requestedMod === null || data.loading || data.loadedFor !== instanceId) return;
+    const { sha1, name } = requestedMod;
+    onModShown();
+    void untrack(() => jumpToJar(sha1, name));
+  });
+
   // Single-row ops (toggle/uninstall/detail install) live in the shell, so they
   // need their own busy flag folded into the aggregate — otherwise the toolbar
   // and bulk bar stay clickable mid-IPC (the monolith gated them via `busy`).
@@ -1297,6 +1310,9 @@
     onCheckUpdates={updates.checkUpdates}
     onUpdateAll={openUpdateReview}
     onRecheckAll={() => void recheckAll()}
+    onFindBreaking={() => {
+      if (instanceId) openBisect(instanceId);
+    }}
     issuesTone={anyBlocking ? 'danger' : 'warning'}
   />
 

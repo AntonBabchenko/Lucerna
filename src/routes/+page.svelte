@@ -169,6 +169,7 @@
   import DataMoveHost from '$lib/settings/DataMoveHost.svelte';
   import ModOpsHost from '$lib/mods/ops/ModOpsHost.svelte';
   import ManualDownloadsHost from '$lib/modpacks/manual/ManualDownloadsHost.svelte';
+  import BisectHost from '$lib/bisect/BisectHost.svelte';
   import CloseConfirmHost from '$lib/close/CloseConfirmHost.svelte';
   import { nativeCloseLabels } from '$lib/close/close-copy';
   import { trayLabels, trayRefusalKey } from '$lib/tray/tray-copy';
@@ -1171,8 +1172,9 @@
       .listen((event) => {
         const id = event.payload.instance_id;
         running.set(id, { pid: event.payload.pid, version_id: event.payload.version_id });
-        // A fresh spawn supersedes any prior exit status for THIS instance.
-        exited.delete(id);
+        // A fresh spawn supersedes any prior exit status for THIS instance. A test launch
+        // of a mod search is not one: the crash it looks into stays on screen.
+        if (!event.payload.trial) exited.delete(id);
       })
       .then((u) => {
         spawnUnlisten = u;
@@ -1258,6 +1260,13 @@
       .listen(async (event) => {
         const id = event.payload.instance_id;
         running.delete(id);
+        // The end of a test launch says nothing about the instance: no status, no
+        // crash, no new log. Only what waited for the files to be free goes on.
+        if (event.payload.trial) {
+          void drainDeferredRepairs();
+          void refreshInstances();
+          return;
+        }
         exited.set(id, {
           code: event.payload.code,
           user_requested: event.payload.user_requested,
@@ -2216,6 +2225,8 @@
     mcVersion={activeInstance?.mc_version ?? null}
     loader={activeInstance?.loader ?? null}
     gameRunning={selectedRunning}
+    crashed={selectedExited !== undefined && classifyExit(selectedExited).kind === 'crashed'}
+    hasEnabledMods={(stats.installedStatsFor(activeInstance?.id ?? null)?.enabled ?? 0) > 0}
   />
 
   {#if createInstanceOpen}
@@ -2509,6 +2520,15 @@
   open={msSigningIn}
   onCancel={() => {
     msSigningIn = false;
+  }}
+/>
+<!-- The mod search: before ModOpsHost, whose question «Turn off» on a result asks. -->
+<BisectHost
+  activeInstanceId={activeInstance?.id ?? null}
+  instanceNameOf={(id) => instances.find((i) => i.id === id)?.name ?? null}
+  onOpenLogs={() => {
+    logsInitialPath = null;
+    logsOpen = true;
   }}
 />
 <!-- Guarded mod operations (dependents / requirements / unneeded-libraries questions). After

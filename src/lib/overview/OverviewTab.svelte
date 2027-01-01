@@ -28,6 +28,8 @@
   import { buildAttentionItems, type AttentionKind } from './attention';
   import { attentionCollapse } from './attention-collapse.svelte';
   import { classifyExit } from './exit-status';
+  import { bisectState, openBisect } from '$lib/bisect/bisect.svelte';
+  import { lineFor } from '$lib/bisect/bisect-view';
   import Landscape from '$lib/theme/Landscape.svelte';
 
   type ErrorKey = 'listAccounts' | 'remove' | 'instances' | 'versions';
@@ -203,6 +205,8 @@
     activeInstance ? attentionCollapse.isCollapsed(activeInstance.id) : false,
   );
 
+  const searchLine = $derived(activeInstance ? lineFor(bisectState(activeInstance.id)) : null);
+
   function onAttention(kind: AttentionKind) {
     if (kind === 'log_issue' || kind === 'log_fix') onOpenLogs();
     else if (kind === 'missing_mods') {
@@ -272,6 +276,21 @@
         onAction={onAttention}
         onDismiss={() => activeInstance && attentionCollapse.setCollapsed(activeInstance.id, true)}
       />
+    {/if}
+
+    {#if activeInstance && searchLine}
+      {@const id = activeInstance.id}
+      <!-- A mod search that is not ended: it holds a copy of the instance, and is easy to forget. -->
+      <div
+        class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-accent bg-accent-soft px-4 py-2.5 text-sm text-primary"
+        data-testid="overview-bisect"
+      >
+        <Icon name="search" class="shrink-0 text-accent" />
+        <span class="min-w-0 flex-1">{$t(searchLine)}</span>
+        <button type="button" class="btn-secondary btn-xs" onclick={() => openBisect(id)}>
+          {$t('bisect.entry.continue')}
+        </button>
+      </div>
     {/if}
 
     <div class="grid gap-3" style="grid-template-columns:repeat(2,minmax(0,1fr));">
@@ -656,6 +675,15 @@
               {$t('page.overview.statusExited', { code: status.code })}
             {/if}
           </span>
+          {#if status.kind === 'crashed' && activeInstance && !searchLine && (installedStats?.enabled ?? 0) > 0}
+            {@const id = activeInstance.id}
+            <button
+              type="button"
+              class="btn-secondary btn-xs self-start"
+              data-testid="overview-find-breaking"
+              onclick={() => openBisect(id)}>{$t('bisect.entry.find')}</button
+            >
+          {/if}
         {/if}
       </div>
     {/if}

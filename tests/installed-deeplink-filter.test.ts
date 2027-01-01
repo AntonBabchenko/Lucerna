@@ -138,3 +138,24 @@ describe('Overview deep-link into the issues view', () => {
     });
   });
 });
+
+describe('a deep link to one mod', () => {
+  beforeEach(() => {
+    mocks.scanInstanceModCompat.mockReset();
+    mocks.scanInstanceModCompat.mockResolvedValue({ status: 'ok', data: [mismatch('a')] });
+    mocks.instanceDependencyPreflight.mockReset();
+    mocks.instanceDependencyPreflight.mockResolvedValue({ status: 'ok', data: { violations: [] } });
+    invalidateCompatScan();
+  });
+
+  it('waits for the list, then shows the mod once, through a filter that hides it', async () => {
+    const onModShown = vi.fn();
+    render(InstalledModsView, {
+      // «Issues» holds Alpha only: Bravo's row needs the whole list.
+      props: { ...props('i'), requestedMod: { sha1: 'b', name: 'Bravo' }, onModShown },
+    });
+    expect(onModShown).not.toHaveBeenCalled();
+    await waitFor(() => expect(row('PB')).not.toBeNull());
+    expect(onModShown).toHaveBeenCalled();
+  });
+});
