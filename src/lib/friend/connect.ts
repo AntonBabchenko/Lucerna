@@ -59,3 +59,13 @@ export function stateOf(id: ConnectId, installed: InstalledMod[], answer: BuildA
   const { version_id, version_number, beta } = answer.build;
   return { kind: 'available', versionId: version_id, version: version_number, beta };
 }
+
+/** A name every system accepts, with the instance's own letters kept: the friend
+ *  sees it in a chat. */
+export function friendFilename(instanceName: string, now: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  const day = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: Windows refuses them in a name
+  const safe = instanceName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').trim() || 'Minecraft';
+  return `${safe} ${day}.mrpack`;
+}

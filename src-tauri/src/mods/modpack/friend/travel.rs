@@ -271,7 +271,7 @@ mod tests {
     }
 
     async fn sites(modrinth: ResponseTemplate, curseforge: ResponseTemplate) -> MockServer {
-        let s = MockServer::start().await;
+        let s = crate::mods::modpack::friend::test_site().await;
         Mock::given(method("POST"))
             .and(path("/v2/version_files"))
             .respond_with(modrinth)

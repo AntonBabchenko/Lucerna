@@ -18,6 +18,7 @@ pub mod save;
 pub mod settings;
 pub mod state;
 pub mod travel;
+pub mod view;
 
 use crate::error::Error;
 use crate::mods::installed::ShareReceived;
@@ -60,6 +61,14 @@ pub(crate) fn received(
         baseline,
         friend_owned: Vec::new(),
     })
+}
+
+/// A site for a test, on a port of its own. `MockServer::start` hands ports on
+/// from test to test, while the one `network` client keeps its connections: a
+/// request down a finished test's connection hangs until the read timeout.
+#[cfg(test)]
+pub(crate) async fn test_site() -> wiremock::MockServer {
+    wiremock::MockServer::builder().start().await
 }
 
 #[cfg(test)]

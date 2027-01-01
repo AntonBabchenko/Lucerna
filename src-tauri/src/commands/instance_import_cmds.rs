@@ -117,7 +117,9 @@ pub async fn launcher_import_run(
     let ready = crate::instances::status::ready_status(&versions_dir, &instance);
     // A freshly imported instance directory cannot already contain icon.png.
     Ok(LauncherImportOutcome {
-        instance: crate::instances::schema::InstanceWithStatus::from_file(&instance, ready, false),
+        instance: crate::instances::schema::InstanceWithStatus::from_file(
+            &instance, ready, false, false,
+        ),
         untracked_mods,
     })
 }

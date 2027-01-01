@@ -36,6 +36,8 @@ pub struct SetAside {
     pub disk: usize,
     /// Not put there by an earlier file: it goes to the Recycle Bin.
     pub friends: bool,
+    /// The host dropped it: nothing of the new set stands in its place.
+    pub dropped: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -108,6 +110,7 @@ pub fn plan(
             out.set_aside.push(SetAside {
                 disk: k,
                 friends: !from_set(&disk[k]),
+                dropped: false,
             });
         }
         match keep {
@@ -146,6 +149,7 @@ pub fn plan(
             out.set_aside.push(SetAside {
                 disk: k,
                 friends: false,
+                dropped: true,
             });
         }
     }

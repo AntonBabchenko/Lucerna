@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // All dependency surfaces ModpacksTab pulls in need to be mocked
@@ -26,6 +26,9 @@ vi.mock('$lib/ipc/bindings', () => ({
       .mockResolvedValue({ status: 'error', error: { kind: 'modpack_format_unknown' } }),
     modpackImport: vi.fn(),
     modpackFetchToTemp: vi.fn(),
+    friendFindTargets: vi.fn(),
+    friendComputeUpdate: vi.fn(),
+    listWorldNames: vi.fn().mockResolvedValue({ status: 'ok', data: [] }),
     // The data-root fallback gate the import entry points read.
     getDataLocation: vi.fn(),
   },
@@ -151,6 +154,72 @@ describe('ModpacksTab', () => {
       expect(vi.mocked(commands.modpackInspect)).toHaveBeenCalledWith('/x/pack.mrpack');
     });
     expect(droppedModpack.value).toBeNull();
+  });
+});
+
+describe("ModpacksTab — a friend's file", () => {
+  const summary = (share: unknown) =>
+    ({
+      status: 'ok',
+      data: {
+        format: 'modrinth',
+        name: 'Set',
+        version: '2',
+        game_version: '1.20.1',
+        loader: 'fabric',
+        loader_version: '0.15.7',
+        files: [],
+        unresolvable: [],
+        has_overrides: true,
+        has_client_overrides: false,
+        has_saves_in_overrides: false,
+        share,
+      },
+      // biome-ignore lint/suspicious/noExplicitAny: mocked IPC envelope
+    }) as any;
+  const found = (targets: unknown[], unreadable: string[] = []) =>
+    // biome-ignore lint/suspicious/noExplicitAny: mocked IPC envelope
+    ({ status: 'ok', data: { targets, unreadable } }) as any;
+  const mine = { instance_id: 'i1', name: 'Survival', revision: 1, created_unix_ms: 1 };
+  async function drop(share: unknown) {
+    vi.mocked(commands.modpackInspect).mockResolvedValueOnce(summary(share));
+    const { droppedModpack } = await import('$lib/settings/state.svelte');
+    render(ModpacksTab, { props: { instances: [], onInstanceCreated: () => {} } });
+    droppedModpack.value = '/x/set.mrpack';
+  }
+  const SHARE = { share_id: 's', revision: 2, created_unix_ms: 2 };
+
+  it('updates the instance made from the same set, or makes a separate one', async () => {
+    vi.mocked(commands.friendFindTargets).mockResolvedValue(found([mine]));
+    vi.mocked(commands.friendComputeUpdate).mockResolvedValue({
+      status: 'error',
+      error: { kind: 'friend_file_changed' },
+    });
+    await drop(SHARE);
+    const separate = await screen.findByTestId('friend-set-separate');
+    expect(screen.getByRole('dialog').textContent).toContain('Survival');
+    await fireEvent.click(separate);
+    expect(screen.queryByTestId('friend-set-separate')).toBeNull();
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('opens the usual picker for a set that is not here, and for a plain pack', async () => {
+    vi.mocked(commands.friendFindTargets).mockClear().mockResolvedValue(found([]));
+    await drop(SHARE);
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(screen.queryByTestId('friend-set-separate')).toBeNull();
+    expect(commands.friendFindTargets).toHaveBeenCalledTimes(1);
+    cleanup();
+    await drop(null);
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+    expect(commands.friendFindTargets).toHaveBeenCalledTimes(1);
+  });
+
+  it('says which instances could not be checked before a second copy is made', async () => {
+    vi.mocked(commands.friendFindTargets).mockResolvedValue(found([], ['Broken one']));
+    await drop(SHARE);
+    await screen.findByRole('dialog');
+    expect(screen.getByTestId('friend-unreadable').textContent).toContain('Broken one');
   });
 });
 

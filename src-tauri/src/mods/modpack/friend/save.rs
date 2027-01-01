@@ -327,7 +327,7 @@ mod tests {
                     "LUCERNA_EXTRA_ALLOWED_HOSTS",
                     "127.0.0.1, localhost",
                 )]),
-                server: MockServer::start().await,
+                server: crate::mods::modpack::friend::test_site().await,
                 dir: tempfile::tempdir().unwrap(),
             }
         }

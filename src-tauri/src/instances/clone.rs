@@ -324,7 +324,13 @@ pub fn clone_instance(
     let ready = crate::instances::status::ready_status(&versions_dir, &file);
     let has_icon = crate::instances::icon::has_icon(&dst_root.join("icon.png"));
     cleanup.keep();
-    Ok(InstanceWithStatus::from_file(&file, ready, has_icon))
+    let from_friend = crate::mods::modpack::friend::view::is_from_friend(&dst_root, &file);
+    Ok(InstanceWithStatus::from_file(
+        &file,
+        ready,
+        has_icon,
+        from_friend,
+    ))
 }
 
 #[cfg(test)]

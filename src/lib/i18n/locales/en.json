@@ -5115,5 +5115,108 @@
     "maximize": "Maximize",
     "restore": "Restore down",
     "close": "Close"
+  },
+  "friend": {
+    "title": "Play with a friend",
+    "card": {
+      "none": "Give a friend the same mods and let them join your world, without a server of your own.",
+      "last": "Last file for a friend: {date}.",
+      "changed": "The set has changed since: {changes}.",
+      "added": "{count, plural, one {# mod added} other {# mods added}}",
+      "removed": "{count, plural, one {# mod removed} other {# mods removed}}",
+      "updated": "{count, plural, one {# mod updated} other {# mods updated}}",
+      "versionChanged": "another Minecraft or loader version",
+      "open": "Play with a friend…"
+    },
+    "connect": {
+      "heading": "1. How to connect",
+      "licence": "Does your friend own Minecraft?",
+      "yes": "Yes",
+      "no": "No",
+      "noLicence": "To let in a friend who does not own the game, the licence check has to be switched off. Then anyone who learns the address can join under any name, yours included. Turn on the whitelist and give the address only to your friend.",
+      "needsLoader": "These mods need a mod loader, and this instance has none. Choose a loader in the instance settings to connect through one of them.",
+      "install": "Install",
+      "turnOn": "Turn on",
+      "installed": "Installed",
+      "beta": "Beta",
+      "looking": "Looking for a build…",
+      "unknown": "Could not check for a build: {reason}",
+      "noBuild": "{name} has no build for Minecraft {mc} and {loader}.",
+      "blocked": "Remove {other} first: the two do not work together.",
+      "others": "Did not connect? Another way",
+      "russia": "From Russia: the authors of e4mc and e4all say it may not work there. Lucerna has not checked any of these mods from Russia.",
+      "mcwifipnp": {
+        "what": "Connects you directly through your router. Only you install it.",
+        "cost": "Your friend sees your IP address. It works if the router can open ports by itself (UPnP) and your provider gives you an address of your own. The mod asks outside sites for that address."
+      },
+      "e4mc": {
+        "what": "Needs nothing from the router. Only you install it, and both of you must own the game.",
+        "cost": "If your friend does not have the mod, the game goes through its author’s server. The mod downloads a library of its own when it runs."
+      },
+      "e4all": {
+        "what": "Needs nothing from the router and works without a licence. Both of you install it: add it first, then save the file for your friend.",
+        "cost": "The mod is still a beta. Google and Cloudflare servers help you find each other and see your IP address."
+      }
+    },
+    "set": {
+      "heading": "2. Mods for your friend",
+      "looking": "Checking which mods can be downloaded…",
+      "mods": "{count, plural, one {# mod} other {# mods}} with their settings.",
+      "inside": "{count, plural, one {One lies in the file itself, because no site gives it out: {names}.} other {# lie in the file itself, because no site gives them out: {names}.}}",
+      "save": "Save a file for your friend…",
+      "sendYourself": "Send the file yourself, in a messenger for example. Your friend opens it in Lucerna.",
+      "fileType": "Mods for a friend",
+      "saved": "Saved for your friend: {path}",
+      "notTracked": "Lucerna could not note what is in it, so it will not tell you when the mods change."
+    },
+    "game": {
+      "heading": "3. In the game",
+      "mcwifipnp": {
+        "open": "Start the game, enter your world, press Esc and “Open to LAN”. In newer versions the button says “World Options...”.",
+        "noLicence": "Set “Online Mode” to “Disable + UUID Fixer” and turn on “Whitelist”. Add your friend with /whitelist add and their name.",
+        "address": "Open the world. The addresses appear in the chat: send your friend the global one. If the mod writes there that it could not forward the port, try another way.",
+        "join": "Your friend starts the game and enters the address in “Multiplayer”, “Direct Connection”."
+      },
+      "e4mc": {
+        "open": "Start the game, enter your world, press Esc and open it to LAN.",
+        "address": "An address ending in e4mc.link appears in the chat. Send it to your friend.",
+        "join": "Your friend starts the game and enters the address in “Multiplayer”, “Direct Connection”. “Invalid session” means that one of you plays without a licence."
+      },
+      "e4all": {
+        "open": "Start the game, enter your world, press Esc and open it to LAN.",
+        "noLicence": "Before that, set “Online Mode” to “False” on the same screen. Once the world is open, turn on the whitelist: /whitelist on, then /whitelist add and your friend’s name.",
+        "address": "Click the link in the chat that makes a short code and confirm the command “e4all invite”. Send the code to your friend. It works until you close the world.",
+        "join": "Your friend, with the same mod, enters the code in “Multiplayer”, “Direct Connection”."
+      }
+    },
+    "retry": "Retry",
+    "update": {
+      "title": "New set from a friend",
+      "intro": "This file updates your instance “{name}”, which you got from a friend earlier.",
+      "which": "Which instance to update?",
+      "unreadable": "Lucerna could not read where these instances came from, so they are not offered: {names}.",
+      "comparing": "Comparing with your instance…",
+      "same": "This file is already in place. There is nothing to update.",
+      "older": "This file is older than the one your instance is on: it was saved on {date}. Updating takes the set back.",
+      "added": "Added:",
+      "updated": "Updated:",
+      "removed": "Removed:",
+      "modsSame": "The mods stay the same.",
+      "settingsTaken": "{count, plural, one {# settings file is updated.} other {# settings files are updated.}}",
+      "loaderBump": "The mod loader changes. Press “Install” after the update to download it.",
+      "inside": "These files lie in the friend’s file itself, and no site has checked them: {names}. Take them only from someone you trust.",
+      "replacesOwn": "These files of yours make room and go to the Recycle Bin: {names}.",
+      "stays": "Your worlds, your game settings and the mods you added yourself stay.",
+      "take": "{count, plural, one {Take your friend’s settings in # file} other {Take your friend’s settings in # files}}",
+      "takeHint": "These files differ from your friend’s. Without the tick yours stay; with it, yours go to the Recycle Bin.",
+      "separate": "Create a separate instance",
+      "apply": "Update the instance",
+      "applyOlder": "Return to the older set",
+      "done": "“{name}” now has your friend’s set.",
+      "leftIn": "The Recycle Bin did not take your replaced files. They are in {folder}."
+    },
+    "from": "From a friend",
+    "restoreDisabled": "It came inside your friend’s file. Open that file again to get it back.",
+    "migrationReason": "Your friend’s set installs this version of the mod. If the game won’t start with it, disable it. A newer file from your friend can replace it."
   }
 }

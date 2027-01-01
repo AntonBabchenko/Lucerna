@@ -26,6 +26,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
+- **Play with a friend.** A new window on Overview helps you choose a mod that lets
+  a friend into your world without a server of your own, and saves your mods and
+  settings as one file. When your set changes, the next file updates the instance
+  your friend already has: their worlds and the mods they added stay.
 
 ### Security
 

@@ -124,7 +124,7 @@ mod tests {
     async fn no_build_is_told_apart_from_no_answer() {
         let _seam =
             crate::test_seam::scope(&[("LUCERNA_EXTRA_ALLOWED_HOSTS", "127.0.0.1, localhost")]);
-        let server = MockServer::start().await;
+        let server = crate::mods::modpack::friend::test_site().await;
         for (project, answer) in [
             (
                 "has",

@@ -88,6 +88,15 @@ describe('+page — the instance Settings tab', () => {
   });
 });
 
+describe('+page — play with a friend', () => {
+  it('the card counts again whenever the mods may have changed', () => {
+    for (const name of ['ModSetStats', 'ModToggleStats', 'ExternalChangeStats']) {
+      const at = src.indexOf(`const debounced${name} = `);
+      expect(src.slice(at, src.indexOf('}, 150)', at)), name).toContain('friendRefresh++');
+    }
+  });
+});
+
 describe('+page — v0.28 design review wiring', () => {
   it('every dialog the row menu opens gives a lost focus to the instance picker on close', () => {
     for (const dialog of [
@@ -95,6 +104,7 @@ describe('+page — v0.28 design review wiring', () => {
       '<CloneInstanceDialog',
       '<CreateShortcutDialog',
       '<ExportPackDialog',
+      '<PlayWithFriendDialog',
     ]) {
       const at = src.indexOf(dialog);
       expect(at, `${dialog} must be mounted`).toBeGreaterThan(-1);

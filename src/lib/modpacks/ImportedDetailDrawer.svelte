@@ -460,7 +460,9 @@
       </h3>
       <div class="text-xs text-muted truncate flex items-center gap-2">
         <span class="truncate"
-          >{displayVersion(inst.mrpack_version ?? '')} · {formatBadge(inst.mrpack_source)}</span
+          >{displayVersion(inst.mrpack_version ?? '')} · {inst.from_friend
+            ? $t('friend.from')
+            : formatBadge(inst.mrpack_source)}</span
         >
         {#if inst.mrpack_project_id}
           <!-- Not gated on an available update: reaching an OLDER version while
@@ -683,7 +685,11 @@
                 <span
                   class="inline-flex flex-shrink-0"
                   use:tooltip={{
-                    text: $t('modpacks.imported.detail.restoreDisabledTitle'),
+                    text: $t(
+                      inst.from_friend
+                        ? 'friend.restoreDisabled'
+                        : 'modpacks.imported.detail.restoreDisabledTitle',
+                    ),
                     describe: false,
                   }}
                 >
@@ -709,7 +715,7 @@
             </li>
           {/each}
         </ul>
-        {#if status.removed_files.some((f) => f.url === '')}
+        {#if !inst.from_friend && status.removed_files.some((f) => f.url === '')}
           <BusyButton
             type="button"
             class="btn-secondary btn-xs mt-2 ml-4"

@@ -133,6 +133,7 @@ function instance(overrides: Partial<InstanceWithStatus> = {}): InstanceWithStat
     integrity: null,
     imported_from: null,
     created_from_server: null,
+    from_friend: false,
     java: null,
     ...overrides,
   };
@@ -1021,6 +1022,60 @@ describe('ImportedDetailDrawer', () => {
     // Wait for the status fetch to settle (mods list resolves), then assert absence.
     await findByTestId('imported-detail-mods-list');
     expect(queryByTestId('imported-detail-inert-section')).toBeNull();
+  });
+
+  it('a set from a friend names them, and never advises importing it again', async () => {
+    const bundled = {
+      sha1: 'b1',
+      name: 'Own mod',
+      filename: 'own.jar',
+      install_path: 'mods/own.jar',
+      url: '',
+      size: 1,
+      project_id: '',
+      version_id: '',
+      env_client: 'required' as const,
+      source: 'modrinth' as const,
+    };
+    const status = {
+      status: 'ok' as const,
+      data: {
+        origin: {
+          project_id: null,
+          source: 'modrinth' as const,
+          project_name: 'Set',
+          version: '2',
+          files: [bundled],
+          missing_mods: [],
+          skipped_overrides: [],
+        },
+        installed_shas: [],
+        removed_files: [bundled],
+        added_count: 0,
+        is_modified: true,
+        missing_mods: [],
+      },
+    };
+    const open = (over: object) =>
+      render(ImportedDetailDrawer, {
+        props: {
+          inst: { ...instance(), mrpack_source: null, mrpack_project_id: null, ...over },
+          onClose: () => {},
+          onOpenInstance: () => {},
+          onDeleted: () => {},
+        },
+      });
+    vi.mocked(commands.modpackStatus).mockResolvedValueOnce(status);
+    const theirs = open({ from_friend: true });
+    await theirs.findByTestId('imported-detail-removed-section');
+    expect(theirs.container.ownerDocument.body.textContent).toContain('From a friend');
+    expect(theirs.queryByTestId('imported-detail-reimport')).toBeNull();
+    theirs.unmount();
+
+    vi.mocked(commands.modpackStatus).mockResolvedValueOnce(status);
+    const file = open({});
+    await file.findByTestId('imported-detail-reimport');
+    expect(file.container.ownerDocument.body.textContent).not.toContain('From a friend');
   });
 
   it('does not count a .zip.txt under shaderpacks/ as a shaderpack', async () => {

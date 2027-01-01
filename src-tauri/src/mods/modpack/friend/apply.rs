@@ -175,6 +175,42 @@ pub(crate) async fn compare(a: &Compare<'_>, progress: &ProgressFn) -> Result<Co
     })
 }
 
+impl Comparison {
+    /// What the window calls an incoming file: a linked one by its name on the
+    /// site, one from the file itself by its file name, which nobody can claim to
+    /// be something else.
+    pub(crate) fn incoming_name(&self, summary: &ModpackSummary, at: usize) -> String {
+        match self.sources[at] {
+            Source::Link(file) => summary.files[file].name.clone(),
+            Source::Inside { .. } => file_name(&self.incoming[at].rel).to_string(),
+        }
+    }
+
+    pub(crate) fn lies_inside(&self, at: usize) -> bool {
+        matches!(self.sources[at], Source::Inside { .. })
+    }
+
+    /// The name of a file on disk: the mod's, or the file's for a pack.
+    pub(crate) fn disk_name(&self, at: usize) -> String {
+        match self.rows.get(at) {
+            Some(row) => row.name.clone(),
+            None => file_name(&self.disk[at].rel).to_string(),
+        }
+    }
+
+    /// The linked files this update places, to be downloaded before it starts.
+    pub(crate) fn downloads<'a>(&self, summary: &'a ModpackSummary) -> Vec<&'a ModpackFile> {
+        self.plan
+            .place
+            .iter()
+            .filter_map(|p| match self.sources[p.incoming] {
+                Source::Link(at) => Some(&summary.files[at]),
+                Source::Inside { .. } => None,
+            })
+            .collect()
+    }
+}
+
 type IncomingFiles = (Vec<Incoming>, Vec<Source>, Vec<BTreeSet<String>>);
 
 /// The files of the new set, and the loader ids of the jars that lie in the file.
@@ -774,6 +810,7 @@ mod tests {
     use crate::instances::schema::{InstanceFile, LoaderKind};
     use crate::mods::installed::{self, PackOriginFile, ShareReceived};
     use crate::mods::modpack::friend::settings::content_hash;
+    use crate::mods::modpack::friend::view;
     use crate::mods::modpack::schema::{EnvSupport, FriendFileInfo, ModpackFile, ModpackFormat};
     use crate::mods::platform::ModSource;
     use crate::mods::{install, txn};
@@ -800,7 +837,7 @@ mod tests {
         /// `config/a.toml` = "one", plus things of the friend's own.
         async fn new() -> (Self, PackOrigin) {
             let fx = Fx {
-                server: MockServer::start().await,
+                server: crate::mods::modpack::friend::test_site().await,
                 data: TempDir::new().unwrap(),
                 inst: TempDir::new().unwrap(),
                 binned: Arc::default(),
@@ -922,15 +959,8 @@ mod tests {
             walk(self.root(), self.root(), &mut out);
             out
         }
-        async fn apply(
-            &self,
-            origin: &PackOrigin,
-            links: Vec<ModpackFile>,
-            inside: &[(&str, &[u8])],
-            take: bool,
-        ) -> Result<FriendApplied, Error> {
-            let binned = Arc::clone(&self.binned);
-            let summary = ModpackSummary {
+        fn summary(&self, revision: u32, links: Vec<ModpackFile>) -> ModpackSummary {
+            ModpackSummary {
                 format: ModpackFormat::Modrinth,
                 name: "Renamed by Ann".into(),
                 version: "2027.1.2".into(),
@@ -944,11 +974,49 @@ mod tests {
                 has_saves_in_overrides: false,
                 share: Some(FriendFileInfo {
                     share_id: "id".into(),
-                    revision: 2,
+                    revision,
                     created_unix_ms: 2.0,
                     inside: vec![],
                 }),
-            };
+            }
+        }
+        /// What the window would say about such a file.
+        async fn describe(
+            &self,
+            origin: &PackOrigin,
+            revision: u32,
+            links: Vec<ModpackFile>,
+            inside: &[(&str, &[u8])],
+        ) -> view::FriendDiff {
+            let summary = self.summary(revision, links);
+            let found = compare(
+                &Compare {
+                    data_dir: self.data.path(),
+                    inst_root: self.root(),
+                    scan_cache: None,
+                    summary: &summary,
+                    includes: BOTH,
+                    archive: &archive(inside),
+                    old_origin: origin,
+                },
+                &nop(),
+            )
+            .await
+            .unwrap();
+            let inst =
+                crate::instances::store::read_instance_json(&self.root().join("instance.json"))
+                    .unwrap();
+            view::describe(&found, &summary, origin, &inst, "sum".into())
+        }
+        async fn apply(
+            &self,
+            origin: &PackOrigin,
+            links: Vec<ModpackFile>,
+            inside: &[(&str, &[u8])],
+            take: bool,
+        ) -> Result<FriendApplied, Error> {
+            let binned = Arc::clone(&self.binned);
+            let summary = self.summary(2, links);
             apply(
                 FriendApply {
                     compare: Compare {
@@ -1077,6 +1145,61 @@ mod tests {
         // What later files are matched by, and the name the user sees.
         assert_eq!(inst.mrpack_name.as_deref(), Some("Ann's"));
         assert_eq!(inst.name, "From Ann");
+    }
+
+    #[tokio::test]
+    async fn the_window_names_what_the_file_would_change() {
+        let (fx, origin) = Fx::new().await;
+        fx.write("config/a.toml", b"mine");
+        let before = fx.tree();
+        let new = fx.linked("new.jar", "p-new", b"new").await;
+        let d = fx
+            .describe(
+                &origin,
+                2,
+                vec![new],
+                &[
+                    ("mods/inside.jar", b"inside"),
+                    ("mods/own.jar", b"own"),
+                    ("config/a.toml", b"two"),
+                    ("config/new.toml", b"n"),
+                ],
+            )
+            .await;
+        assert_eq!(d.added, ["new.jar", "inside.jar"]);
+        assert_eq!(d.removed, ["old.jar"]);
+        assert!(d.updated.is_empty() && d.replaces_own.is_empty());
+        // own.jar lies in the file too, but it is here already: nothing is taken.
+        assert_eq!(d.inside, ["inside.jar"]);
+        assert_eq!((d.settings_taken, d.settings_conflicts), (1, 1));
+        let bump = d.version_bump.unwrap();
+        assert_eq!(bump.new_loader_version.as_deref(), Some("0.16.9"));
+        assert!(!d.older && !d.same);
+        assert_eq!(d.sha256, "sum");
+        assert_eq!(fx.tree(), before, "looking changes nothing");
+    }
+
+    #[tokio::test]
+    async fn the_same_file_again_and_an_older_one_are_told_apart() {
+        let (fx, origin) = Fx::new().await;
+        let old = fx.linked("old.jar", "p-old", b"old").await;
+        let config: &[(&str, &[u8])] = &[("config/a.toml", b"one")];
+        fx.apply(&origin, vec![old.clone()], config, false)
+            .await
+            .unwrap();
+        let now = installed::get_pack_origin(fx.root())
+            .await
+            .unwrap()
+            .unwrap();
+        let same = fx.describe(&now, 2, vec![old.clone()], config).await;
+        assert!(same.same && !same.older);
+        // A mod was deleted since: the same file has something to put back.
+        let without = fx
+            .describe(&now, 2, vec![old.clone()], &[("mods/x.jar", b"x")])
+            .await;
+        assert!(!without.same);
+        let older = fx.describe(&now, 1, vec![old], config).await;
+        assert!(older.older && !older.same);
     }
 
     #[tokio::test]
