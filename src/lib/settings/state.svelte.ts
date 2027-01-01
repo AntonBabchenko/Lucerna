@@ -93,6 +93,8 @@ export const cfKeyVersion = $state<{ value: number }>({ value: 0 });
 export type ModBrowserNav = {
   view: 'browse' | 'installed';
   filter?: 'issues';
+  /** Installed: show this mod's row (the result of a mod search). */
+  locate?: { sha1: string; name: string };
 };
 export const modBrowserNav = $state<{ value: ModBrowserNav | null }>({ value: null });
 

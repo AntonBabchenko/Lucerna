@@ -238,6 +238,24 @@ pub fn set_executable(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Let the owner write `path` when it is marked read-only; the other
+/// permissions stay. Never for a file with a second name (a hardlink): the
+/// mark belongs to the file, not to the name.
+pub fn clear_read_only(path: &Path) -> std::io::Result<()> {
+    let mut perms = std::fs::metadata(path)?.permissions();
+    if !perms.readonly() {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        perms.set_mode(perms.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    perms.set_readonly(false);
+    std::fs::set_permissions(path, perms)
+}
+
 /// Test-only: set a Unix permission mode. Here because `PermissionsExt` is
 /// confined to `platform::` (`structural_platform_chokepoint`).
 #[cfg(all(test, unix))]
