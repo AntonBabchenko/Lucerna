@@ -410,7 +410,10 @@ pub async fn world_migrate(
             crate::error::MigrationRole::Target,
         ),
     ] {
-        if crate::launch::spawn::is_running(id) || crate::launch::spawn::is_starting(id) {
+        if crate::launch::spawn::is_running(id)
+            || crate::launch::spawn::is_starting(id)
+            || crate::isolation::service::refuse_if_running(&app, id).is_err()
+        {
             // Early return drops both claims (RAII) before the error leaves.
             return Err(crate::error::Error::WorldMigrateInstanceRunning {
                 instance_name: name.clone(),
@@ -434,7 +437,11 @@ pub async fn world_migrate(
         loc,
         mode,
         progress,
-        crate::worlds::migrate::MigrationSeams::real(),
+        if crate::isolation::service::either_limited(&source, &target) {
+            crate::worlds::migrate::MigrationSeams::copying()
+        } else {
+            crate::worlds::migrate::MigrationSeams::real()
+        },
     )
     .await;
 

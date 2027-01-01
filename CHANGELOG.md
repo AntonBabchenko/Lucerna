@@ -37,6 +37,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   mod that needs OpenGL, a graphics card that stopped responding, and a game that
   found no working graphics. Where OpenGL can help, one button switches the instance
   to it in the game's own settings.
+- **Limit file access (Windows, beta).** With it on, mods can't read browser passwords
+  or other personal files in your user folder; they still see the Minecraft session and
+  the screen. Turn it on per instance under Settings → Security; an older Lucerna
+  ignores it.
 
 ### Fixed
 

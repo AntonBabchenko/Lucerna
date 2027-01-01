@@ -175,6 +175,12 @@ pub struct InstanceFile {
     /// Additive — old instance.json deserialises to None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub java: Option<crate::java::JavaChoice>,
+    /// The game runs with limited file access (`isolation`). `None` = no
+    /// limit. Belongs to this instance on this PC: no export, clone or import
+    /// carries it. Additive — old instance.json deserialises to None; an older
+    /// Lucerna ignores it and starts the game without the limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_access: Option<crate::isolation::FileAccess>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Type)]
@@ -966,6 +972,7 @@ mod tests {
             created_from_server: None,
             handled_log_sig: None,
             java: None,
+            file_access: None,
         }
     }
 

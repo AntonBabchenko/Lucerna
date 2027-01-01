@@ -39,11 +39,6 @@ pub enum IsolationProblem {
     JavaUnreadable {
         path: String,
     },
-    /// A Java in a folder a limited game may change: running it with the
-    /// launcher's rights would undo the limit.
-    JavaInGameFolder {
-        path: String,
-    },
     /// The list of earlier changes cannot be read, so they could not be undone.
     RecordUnreadable {
         path: String,

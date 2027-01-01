@@ -274,6 +274,12 @@ pub fn execute(plan: &CleanupPlan) -> Vec<Report> {
             keychain::delete(&keychain::ai_provider_key(id)),
         ));
     }
+    // While the record of them is still there, and the folders too.
+    #[cfg(windows)]
+    out.push(report(
+        "file access entries".to_string(),
+        crate::isolation::service::remove_everything(&plan.default_dir),
+    ));
     for dir in &plan.dirs {
         let preserve_pointer = plan.keeps_pointer() && dir.path == plan.default_dir;
         if preserve_pointer {

@@ -3,6 +3,7 @@
 //! security settings.
 
 use std::io;
+use std::os::windows::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 
 use super::env::{jvm_arguments, user_set_security, windows_random_first};
@@ -42,6 +43,50 @@ pub fn prepare(
         write_security(l, java)?
     };
     Ok(jvm_arguments(l, security.as_deref()))
+}
+
+/// Empty a folder a limited game could write, before the launcher fills it or
+/// the next game finds it. The folder itself keeps its access entries.
+pub fn empty(dir: &Path) -> Result<(), IsolationProblem> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(cannot(dir, e)),
+    };
+    for entry in entries {
+        let entry = entry.map_err(|e| cannot(dir, e))?;
+        let path = entry.path();
+        entry
+            .file_type()
+            .and_then(|ft| {
+                if ft.is_dir() {
+                    std::fs::remove_dir_all(&path)
+                } else if ft.is_symlink_dir() {
+                    // The link, never what it leads to.
+                    std::fs::remove_dir(&path)
+                } else {
+                    std::fs::remove_file(&path)
+                }
+            })
+            .map_err(|e| cannot(&path, e))?;
+    }
+    Ok(())
+}
+
+/// The files of the class path and the module path in a launch's JVM
+/// arguments, and the logging settings: what the game has to read at once.
+pub fn files_named_in(args: &[String]) -> Vec<PathBuf> {
+    const LISTS: &[&str] = &["-cp", "-classpath", "--class-path", "-p", "--module-path"];
+    let lists = args
+        .windows(2)
+        .filter(|w| LISTS.contains(&w[0].as_str()))
+        .flat_map(|w| std::env::split_paths(&w[1]).collect::<Vec<_>>());
+    let logging = args
+        .iter()
+        .filter_map(|a| a.strip_prefix("-Dlog4j.configurationFile="))
+        .map(PathBuf::from);
+    // The JVM skips a class path entry that is not there, and so does this.
+    lists.chain(logging).filter(|p| p.is_file()).collect()
 }
 
 fn link_assets(l: &Layout) -> Result<(), IsolationProblem> {

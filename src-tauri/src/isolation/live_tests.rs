@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::apply::{enable, ensure, reconcile};
+use super::apply::{enable, ensure, reconcile, Ids};
 use super::plan::{still_wanted, AllowedFolder, GrantKind, Layout};
 use super::problem::IsolationProblem;
 use super::proof::prove;
@@ -319,6 +319,101 @@ fn links_to_places_that_are_not_allowed_are_named() {
     ));
 }
 
+// One path, one identity, another right: the old entry goes before the new one
+// comes, or removing it would take both.
+#[test]
+fn a_folder_may_change_from_reading_to_writing_and_back() {
+    let mut w = world();
+    let folder = w.dir.path().join("shared");
+    put(folder.join("m"), "m");
+    for write in [false, true, false] {
+        w.l.folders = vec![AllowedFolder {
+            path: folder.display().to_string(),
+            write,
+        }];
+        let on = [w.l.clone()];
+        let left = reconcile(&w.l.record(), &|e| still_wanted(e, &on)).unwrap();
+        assert!(left.is_empty(), "{left:?}");
+        enable(&w.l).unwrap();
+        w.start()
+            .unwrap()
+            .act_as(|| {
+                fs::read(folder.join("m")).unwrap();
+                assert_eq!(fs::write(folder.join("m"), b"m").is_ok(), write);
+            })
+            .unwrap();
+    }
+}
+
+// The search for a broken mod starts the game in a copy under the instance.
+#[test]
+fn a_test_launch_is_limited_to_its_copy() {
+    let w = world();
+    enable(&w.l).unwrap();
+    let mut trial = World {
+        l: w.l.clone(),
+        java: w.java.clone(),
+        dir: w.dir,
+    };
+    trial.l.game_dir = trial.l.instance_dir.join("lucerna/bisect/mc");
+    let stored = trial.l.data_root.join("mods-store/ab");
+    fs::create_dir_all(trial.l.mods()).unwrap();
+    fs::hard_link(&stored, trial.l.mods().join("a.jar")).unwrap();
+    let t = trial.start().unwrap();
+    t.act_as(|| {
+        fs::write(trial.l.minecraft().join("options.txt"), b"x").unwrap();
+        fs::canonicalize(trial.l.minecraft().join("options.txt")).unwrap();
+        assert!(fs::write(trial.l.mods().join("a.jar"), b"x").is_err());
+    })
+    .unwrap();
+    // Another instance's limit goes off meanwhile: the test game keeps its access.
+    let on = [w.l.clone()];
+    assert!(reconcile(&w.l.record(), &|e| still_wanted(e, &on))
+        .unwrap()
+        .is_empty());
+    t.act_as(|| fs::write(trial.l.minecraft().join("x"), b"x").unwrap())
+        .unwrap();
+    // Turned off for this instance: nothing is left on the copy.
+    assert!(reconcile(&w.l.record(), &|_| false).unwrap().is_empty());
+    assert!(Record::read(&w.l.record()).unwrap().entries.is_empty());
+    assert!(!acl::names(
+        &trial.l.minecraft(),
+        &Ids::of(&trial.l.uid).unwrap().instance
+    )
+    .unwrap());
+}
+
+#[test]
+fn an_entry_on_a_drive_that_is_away_is_not_forgotten() {
+    let w = world();
+    enable(&w.l).unwrap();
+    let away = ('D'..='Z')
+        .map(|c| PathBuf::from(format!("{c}:\\")))
+        .find(|d| fs::metadata(d).is_err())
+        .expect("a free drive letter");
+    let mut r = Record::read(&w.l.record()).unwrap();
+    r.entries[0].path = away.join("data");
+    r.entries[1].path = w.l.data_root.join("deleted-by-the-user");
+    r.write(&w.l.record()).unwrap();
+    let left = reconcile(&w.l.record(), &|_| false).unwrap();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].path, away.join("data"));
+}
+
+#[test]
+fn emptying_keeps_the_folder_and_what_links_lead_to() {
+    let w = world();
+    let (dir, other) = (w.dir.path().join("tmp"), w.dir.path().join("other"));
+    put(dir.join("sub/f"), "f");
+    put(dir.join("g"), "g");
+    put(other.join("keep"), "k");
+    junction::create(&other, dir.join("link")).unwrap();
+    super::surroundings::empty(&dir).unwrap();
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+    assert!(other.join("keep").exists());
+    super::surroundings::empty(&dir.join("absent")).unwrap();
+}
+
 #[test]
 fn a_damaged_record_stops_everything() {
     let w = world();
@@ -376,6 +471,7 @@ fn a_folder_open_to_two_instances_stays_open_for_the_other_one() {
     let mut second = first.clone();
     second.uid = "second".into();
     second.instance_dir = w.l.data_root.join("instances/second");
+    second.game_dir = second.instance_dir.join(".minecraft");
     put(second.instance_dir.join("instance.json"), "{}");
     enable(&first).unwrap();
     enable(&second).unwrap();

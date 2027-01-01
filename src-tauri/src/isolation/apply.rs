@@ -237,8 +237,13 @@ impl Writer<'_> {
         if let Some(at) = self.record.position(&g.path, g.kind, uid) {
             return Ok(at);
         }
+        // A list that names us already is not the original: the record was lost.
         let original = match g.kind {
-            GrantKind::Mods => Some(acl::read_sddl(&g.path).map_err(|e| cannot(&g.path, e))?),
+            GrantKind::Mods
+                if !acl::names(&g.path, &self.ids.common).map_err(|e| cannot(&g.path, e))? =>
+            {
+                Some(acl::read_sddl(&g.path).map_err(|e| cannot(&g.path, e))?)
+            }
             _ => None,
         };
         self.record.entries.push(Recorded {
@@ -426,7 +431,7 @@ fn ensure_locked(l: &Layout, reads: &[PathBuf], depth: usize) -> Result<()> {
     let token = LimitedToken::create(&w.ids.common, &w.ids.instance)
         .map_err(|e| cannot(&l.instance_dir, e))?;
     let mut reads = reads.to_vec();
-    reads.extend([l.home(), l.assets().join("x"), l.data_root.join("x")]);
+    reads.extend([mc, l.home(), l.assets().join("x"), l.data_root.join("x")]);
     reads.extend(l.folders.iter().map(|f| PathBuf::from(&f.path)));
     w.open_parents(&token, &reads)
 }
@@ -442,6 +447,25 @@ fn folders_in(dir: &Path) -> Result<Vec<PathBuf>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(vec![]),
         Err(e) => Err(cannot(dir, e)),
     }
+}
+
+/// An instance folder got another name. The entries moved with the folder; the
+/// record has to follow.
+pub fn rebase(record_path: &Path, from: &Path, to: &Path) -> Result<()> {
+    let _one = lock();
+    let mut record =
+        Record::read(record_path).map_err(|details| IsolationProblem::RecordUnreadable {
+            path: record_path.display().to_string(),
+            details,
+        })?;
+    let before = record.clone();
+    record.rebase(from, to);
+    if record == before {
+        return Ok(());
+    }
+    record
+        .write(record_path)
+        .map_err(|e| cannot(record_path, e))
 }
 
 /// An entry that could not be removed. It stays in the record and is tried
@@ -491,13 +515,21 @@ pub fn reconcile(record_path: &Path, wanted: &dyn Fn(&Recorded) -> bool) -> Resu
 fn undo(e: &Recorded, label_stays: bool) -> io::Result<()> {
     match std::fs::symlink_metadata(&e.path) {
         Ok(_) => {}
-        Err(gone) if gone.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(gone) if gone.kind() == io::ErrorKind::NotFound => {
+            // Gone with its drive is not gone: the entry is still on it.
+            if let Some(drive) = e.path.ancestors().last() {
+                std::fs::metadata(drive)?;
+            }
+            return Ok(());
+        }
         Err(other) => return Err(other),
     }
     let ids = Ids::of(e.uid.as_deref().unwrap_or_default())?;
     let r = rights(e.kind, &ids);
     if let Some(original) = &e.original {
         acl::restore_sddl(&e.path, original, r.reach)?;
+    } else if e.kind == GrantKind::Mods {
+        acl::reinherit(&e.path)?;
     }
     let ours: Vec<&Sid> = r.entries.iter().map(|e| &e.sid).collect();
     acl::remove(&e.path, &ours, r.reach)?;

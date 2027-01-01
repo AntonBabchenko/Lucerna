@@ -16,6 +16,18 @@ pub struct AllowedFolder {
     pub write: bool,
 }
 
+/// An instance's choice, kept in its `instance.json`. Absent: no limit.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct FileAccess {
+    #[serde(default)]
+    pub folders: Vec<AllowedFolder>,
+}
+
+/// The record's name in Lucerna's folder in the profile.
+pub const RECORD_FILE: &str = "file-access.json";
+/// Holds the file every start proves the game cannot read.
+pub const CANARY_DIR: &str = "file-access-check";
+
 /// Where things are for one protected instance.
 #[derive(Debug, Clone)]
 pub struct Layout {
@@ -23,13 +35,16 @@ pub struct Layout {
     /// Lucerna's own folder in the user's profile, wherever the data is.
     pub launcher_dir: PathBuf,
     pub instance_dir: PathBuf,
+    /// The folder the game runs in: the instance's `.minecraft`, or the
+    /// temporary copy of a test launch (`crate::bisect`).
+    pub game_dir: PathBuf,
     pub uid: String,
     pub folders: Vec<AllowedFolder>,
 }
 
 impl Layout {
     pub fn minecraft(&self) -> PathBuf {
-        self.instance_dir.join(".minecraft")
+        self.game_dir.clone()
     }
     pub fn mods(&self) -> PathBuf {
         self.minecraft().join("mods")
@@ -57,12 +72,12 @@ impl Layout {
         self.instance_dir.join("jvm-args.txt")
     }
     pub fn record(&self) -> PathBuf {
-        self.launcher_dir.join("file-access.json")
+        self.launcher_dir.join(RECORD_FILE)
     }
     /// Holds the file every start proves the game cannot read. A folder of its
     /// own, so that no entry of ours reaches it: it stands for the profile.
     pub fn canary_dir(&self) -> PathBuf {
-        self.launcher_dir.join("file-access-check")
+        self.launcher_dir.join(CANARY_DIR)
     }
 }
 
@@ -151,30 +166,27 @@ pub fn plan(l: &Layout) -> Vec<Grant> {
 /// all instances with the limit on, where they are now.
 pub fn still_wanted(entry: &super::record::Recorded, protected: &[Layout]) -> bool {
     use super::folders::{same, within};
+    // A test launch runs in a copy made for it. Whether it still does is not
+    // known here, so its entries stay until the limit is turned off.
+    let copy = |l: &Layout| l.instance_dir.join("lucerna").join("bisect").join("mc");
     protected
         .iter()
         .filter(|l| entry.uid.as_ref().is_none_or(|uid| *uid == l.uid))
         .any(|l| match entry.kind {
             // Parents of a custom Java go too: the next start opens them again.
             GrantKind::ListOnly => {
-                within(&l.instance_dir, &entry.path)
+                within(&copy(l), &entry.path)
                     || l.folders
                         .iter()
                         .any(|f| within(std::path::Path::new(&f.path), &entry.path))
             }
-            kind => plan(l)
-                .iter()
-                .any(|g| g.kind == kind && same(&g.path, &entry.path)),
+            kind => {
+                (entry.uid.is_some() && within(&entry.path, &copy(l)))
+                    || plan(l)
+                        .iter()
+                        .any(|g| g.kind == kind && same(&g.path, &entry.path))
+            }
         })
-}
-
-/// A Java in a place a limited game may change must not run with the
-/// launcher's rights (the version check does).
-pub fn game_may_change(path: &std::path::Path, protected: &[Layout]) -> bool {
-    protected.iter().flat_map(plan).any(|g| {
-        matches!(g.kind, GrantKind::Writable | GrantKind::FolderWrite)
-            && super::folders::within(path, &g.path)
-    })
 }
 
 #[cfg(test)]
@@ -186,6 +198,7 @@ pub(crate) mod tests {
             data_root: root.join("data"),
             launcher_dir: root.join("profile/com.lucerna.app"),
             instance_dir: root.join("data/instances/pack"),
+            game_dir: root.join("data/instances/pack/.minecraft"),
             uid: "3f0e".into(),
             folders: vec![],
         }
@@ -245,26 +258,13 @@ pub(crate) mod tests {
         let mut moved = l.clone();
         moved.data_root = "/new".into();
         moved.instance_dir = "/new/instances/pack".into();
+        moved.game_dir = "/new/instances/pack/.minecraft".into();
         for e in [&mine, &shared, &parent] {
             assert!(!still_wanted(e, std::slice::from_ref(&moved)), "{e:?}");
         }
         // Another instance's entry on the same folder is not this one's.
         let other = recorded(l.minecraft(), GrantKind::Writable, Some("ffff"));
         assert!(!still_wanted(&other, &on));
-    }
-
-    #[test]
-    fn java_inside_the_game_folder_is_seen() {
-        let mut l = layout(std::path::Path::new("/r"));
-        l.folders = vec![AllowedFolder {
-            path: "/tools".into(),
-            write: true,
-        }];
-        let on = [l.clone()];
-        assert!(game_may_change(&l.minecraft().join("j/bin/java.exe"), &on));
-        assert!(game_may_change("/tools/j/java.exe".as_ref(), &on));
-        assert!(!game_may_change(&l.data_root.join("jres/x/java.exe"), &on));
-        assert!(!game_may_change(&l.minecraft().join("j"), &[]));
     }
 
     #[test]

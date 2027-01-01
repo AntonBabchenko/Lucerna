@@ -514,6 +514,7 @@ mod tests {
             created_from_server: None,
             handled_log_sig: None,
             java: None,
+            file_access: None,
         }
     }
 

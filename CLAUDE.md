@@ -51,6 +51,7 @@ src-tauri/src/servers_runtime/      Own-server lifecycle: cores, plugins, backup
 src-tauri/src/themes/               Imported theme files: format, validation, storage
 src-tauri/src/verify/               Instance integrity scan + repair
 src-tauri/src/bisect/               Search for the mod that breaks the game: test launches in a temporary copy
+src-tauri/src/isolation/            Limited file access of an instance (Windows): what is opened, proof, record, undo
 src-tauri/src/data_root/            Relocatable data root (resolve, migrate, fallback)
 src-tauri/src/network/              HTTP chokepoint + host allowlist
 src-tauri/src/process/              Subprocess chokepoint

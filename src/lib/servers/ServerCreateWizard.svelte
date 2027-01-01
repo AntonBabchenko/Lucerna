@@ -12,6 +12,7 @@
   import { displayLoader } from '$lib/instances/loader-display';
   import { modCapable, pluginCapable } from '$lib/servers/core-display';
   import { formatHeapLabel } from '$lib/instances/heap';
+  import LimitNotCarried from '$lib/instances/LimitNotCarried.svelte';
   import MemorySlider from '$lib/instances/MemorySlider.svelte';
   import ServerCorePicker from '$lib/servers/ServerCorePicker.svelte';
   import EulaLink from '$lib/servers/EulaLink.svelte';
@@ -311,6 +312,9 @@
           onChange={(v) => (instanceId = String(v))}
           ariaLabel={$t('servers.wizard.instance')}
         />
+        {#if instanceId}
+          <LimitNotCarried {instanceId} text={$t('instance.security.serverNote')} />
+        {/if}
       </div>
     {:else}
       <!-- Standalone: MC version (dropdown) + loader (with its own version) -->

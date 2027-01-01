@@ -211,6 +211,7 @@ pub fn create_instance(
         created_from_server,
         handled_log_sig: None,
         java: None,
+        file_access: None,
     };
     let json_path = paths::instance_json(app, &id).map_err(|e| Error::io("<instance_json>", e))?;
     store::write_instance_json(&json_path, &inst)?;
@@ -420,6 +421,18 @@ pub fn set_instance_java(
     java: Option<crate::java::JavaChoice>,
 ) -> Result<InstanceWithStatus> {
     mutate(app, id, |i| i.java = java)
+}
+
+/// Store whether the game's file access is limited. Only `isolation::service`
+/// calls this: the access entries have to match.
+pub fn set_file_access(
+    app: &tauri::AppHandle,
+    id: &str,
+    folders: Option<Vec<crate::isolation::AllowedFolder>>,
+) -> Result<InstanceWithStatus> {
+    mutate(app, id, |i| {
+        i.file_access = folders.map(|folders| crate::isolation::FileAccess { folders })
+    })
 }
 
 pub fn set_instance_handled_log_sig(
@@ -662,6 +675,7 @@ mod tests {
             created_from_server: None,
             handled_log_sig: None,
             java: None,
+            file_access: None,
         }
     }
 
@@ -716,6 +730,7 @@ mod tests {
             created_from_server: None,
             handled_log_sig: None,
             java: None,
+            file_access: None,
         }
     }
 

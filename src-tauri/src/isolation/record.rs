@@ -65,6 +65,24 @@ impl Record {
         crate::atomic_file::replace(path, &bytes).map_err(|(_, e)| e.to_string())
     }
 
+    /// May a limited game change this file? A Java in such a place must not run
+    /// with the launcher's rights, and the version check does run it.
+    pub fn game_may_change(&self, path: &Path) -> bool {
+        self.entries.iter().any(|e| {
+            matches!(e.kind, GrantKind::Writable | GrantKind::FolderWrite)
+                && super::folders::within(path, &e.path)
+        })
+    }
+
+    /// An instance folder got another name; the entries moved with it.
+    pub fn rebase(&mut self, from: &Path, to: &Path) {
+        for e in &mut self.entries {
+            if let Ok(rest) = e.path.strip_prefix(from) {
+                e.path = to.join(rest);
+            }
+        }
+    }
+
     pub fn position(&self, path: &Path, kind: GrantKind, uid: Option<&str>) -> Option<usize> {
         self.entries.iter().position(|e| {
             e.kind == kind && e.uid.as_deref() == uid && super::folders::same(&e.path, path)
@@ -85,6 +103,37 @@ mod tests {
             std::fs::write(&f, bad).unwrap();
             assert!(Record::read(&f).is_err(), "{bad:?}");
         }
+    }
+
+    fn with(path: &str, kind: GrantKind) -> Record {
+        let mut r = Record::default();
+        r.entries.push(Recorded {
+            path: path.into(),
+            kind,
+            uid: Some("u".into()),
+            original: None,
+            user_full: false,
+        });
+        r
+    }
+
+    #[test]
+    fn java_where_a_limited_game_may_write_is_seen() {
+        let r = with("/i/.minecraft", GrantKind::Writable);
+        assert!(r.game_may_change("/i/.minecraft/j/bin/java.exe".as_ref()));
+        assert!(!r.game_may_change("/i/natives/java.exe".as_ref()));
+        let r = with("/tools", GrantKind::FolderRead);
+        assert!(!r.game_may_change("/tools/java.exe".as_ref()));
+    }
+
+    #[test]
+    fn a_renamed_instance_keeps_its_entries() {
+        let mut r = with("/is/old/.minecraft", GrantKind::Writable);
+        r.entries
+            .extend(with("/is/older", GrantKind::Writable).entries);
+        r.rebase("/is/old".as_ref(), "/is/new".as_ref());
+        assert_eq!(r.entries[0].path, Path::new("/is/new/.minecraft"));
+        assert_eq!(r.entries[1].path, Path::new("/is/older"));
     }
 
     #[test]

@@ -26,6 +26,8 @@ mod instances;
 pub use instances::*;
 mod java;
 pub use java::*;
+mod file_access;
+pub use file_access::*;
 mod logs;
 pub use logs::*;
 mod journal;

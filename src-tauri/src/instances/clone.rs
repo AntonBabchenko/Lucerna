@@ -130,6 +130,9 @@ pub fn cloned_instance_file(
         } else {
             None
         },
+        // The user's choice for the source, whose folders it names. The dialog
+        // says that the copy starts without it.
+        file_access: None,
     }
 }
 
@@ -381,6 +384,7 @@ mod tests {
             java: Some(crate::java::JavaChoice::Custom {
                 path: "/opt/jdk-21/bin/java".into(),
             }),
+            file_access: Some(crate::isolation::FileAccess::default()),
         }
     }
 
@@ -452,6 +456,7 @@ mod tests {
             3000,
         );
         assert_eq!(c.integrity, None, "clone has not been verified");
+        assert_eq!(c.file_access, None, "its folders were not opened to it");
         assert_eq!(c.handled_log_sig, None, "no logs are copied");
         assert_eq!(
             c.created_from_server, None,

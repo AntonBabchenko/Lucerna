@@ -517,6 +517,11 @@ const READ_ONLY: &[(&str, &str, &str)] = &[
         "reads the sidecar, the shared hotbars' version and the client jar; writes nothing",
     ),
     (
+        "commands/file_access.rs",
+        "file_access_info",
+        "reads instance.json and lists mods/; writes nothing",
+    ),
+    (
         "commands/transfer.rs",
         "transfer_scan",
         "stats and lists both game dirs; writes nothing",
@@ -812,6 +817,7 @@ const READ_ONLY: &[(&str, &str, &str)] = &[
 
 /// Files whose every `#[tauri::command]` must be gated or declared read-only.
 const RATCHETED: &[&str] = &[
+    "commands/file_access.rs",
     "commands/settings_sync.rs",
     "commands/transfer.rs",
     "commands/worlds.rs",

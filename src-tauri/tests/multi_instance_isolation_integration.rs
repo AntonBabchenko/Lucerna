@@ -30,6 +30,7 @@ fn make(id: &str, name: &str) -> InstanceFile {
         created_from_server: None,
         handled_log_sig: None,
         java: None,
+        file_access: None,
     }
 }
 

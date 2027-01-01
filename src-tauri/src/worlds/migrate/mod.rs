@@ -209,6 +209,23 @@ impl MigrationSeams {
             remove: Arc::new(|path: &Path| std::fs::remove_dir_all(path)),
         }
     }
+
+    /// For a world that goes into or out of an instance with limited file
+    /// access: a renamed file keeps the access it had, a copied one gets that of
+    /// its new folder. Another folder therefore counts as another drive, which
+    /// the move already answers by copying.
+    pub fn copying() -> Self {
+        Self {
+            rename: Arc::new(|from: &Path, to: &Path| {
+                if from.parent() == to.parent() {
+                    std::fs::rename(from, to)
+                } else {
+                    Err(std::io::ErrorKind::CrossesDevices.into())
+                }
+            }),
+            ..Self::real()
+        }
+    }
 }
 
 /// The world sitting in its hidden stage, ready for relink + finalise.
@@ -634,6 +651,24 @@ mod orchestrator_tests {
             },
             |p| fs::remove_dir_all(p),
         )
+    }
+
+    // A renamed world would keep the access of the folder it came from.
+    #[tokio::test]
+    async fn a_move_between_limited_instances_copies() {
+        let fx = two_instances();
+        let out = migrate_world_at(
+            fx.loc.clone(),
+            MigrationMode::Move,
+            quiet(),
+            MigrationSeams::copying(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(out.path, MigrationPath::Copied);
+        assert_eq!(out.source_state, SourceState::Removed);
+        assert_eq!(marker_of(&fx.loc.dst_saves.join("W")), b"original");
+        assert!(!fx.loc.src_saves.join("W").exists());
     }
 
     // §9.1

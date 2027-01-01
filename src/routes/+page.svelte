@@ -6,6 +6,7 @@
     type CrashReport,
     type Error as IpcError,
     type InstanceWithStatus,
+    type IsolationProblem,
     type JavaOrigin,
     type OptimisePlan,
   } from '$lib/ipc/bindings';
@@ -110,6 +111,7 @@
   import { signInNotRenewedToast } from '$lib/accounts/sign-in-not-renewed';
   import { firstTimeSaid, javaNoticeToast } from '$lib/java/java-notice';
   import { prepareLaunch } from '$lib/launch/prepare';
+  import LaunchRefusedDialog from '$lib/launch/LaunchRefusedDialog.svelte';
   import { quickPlayDisabledKey } from '$lib/worlds/quick-play-gating';
   import { sweepPings, type PingState } from '$lib/worlds/server-ping';
   import { createQuickWorlds } from '$lib/worlds/quick-worlds.svelte';
@@ -1652,6 +1654,8 @@
     ask?.answer(choice);
   }
 
+  let launchRefused = $state<{ instanceId: string; problem: IsolationProblem } | null>(null);
+
   function answerGameClosed(closed: boolean) {
     const ask = gameClosedAsk;
     gameClosedAsk = null;
@@ -1687,6 +1691,12 @@
       stopSyncing: (kind) => commands.settingsSyncStop(id, kind),
       repair: (kind, how, confirmed) => commands.settingsSyncRepair(id, kind, how, confirmed),
     });
+    // A limit on file access that could not be kept: the dialog has the reason and
+    // the way to the setting, and there is no way around it (spec 2027-01-01 §1).
+    if (outcome.status === 'error' && outcome.error.kind === 'isolation') {
+      launchRefused = { instanceId: id, problem: outcome.error.problem };
+      return { status: 'cancelled' };
+    }
     // Said only about a game that started: a failed launch has its own message.
     if (outcome.status === 'ok' && prepared.java) {
       showJavaNotice(prepared.java, { kind: 'instance', id });
@@ -2495,6 +2505,17 @@
       confirmTestid="game-closed-confirm"
       onCancel={() => answerGameClosed(false)}
       onConfirm={() => answerGameClosed(true)}
+    />
+  {/if}
+  {#if launchRefused}
+    {@const refused = launchRefused}
+    <LaunchRefusedDialog
+      problem={refused.problem}
+      onClose={() => (launchRefused = null)}
+      onOpenSettings={() => {
+        launchRefused = null;
+        requestInstanceSettings(refused.instanceId, 'security');
+      }}
     />
   {/if}
   {#if launchWarningLines}
