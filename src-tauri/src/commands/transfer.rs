@@ -68,9 +68,13 @@ pub async fn transfer_mod_data(
         selection,
         on_conflict,
     };
+    let seams = match target.file_access {
+        Some(_) => engine::Seams::into_limited(),
+        None => engine::Seams::production(),
+    };
     let outcome = engine::run(
         request,
-        engine::Seams::production(),
+        seams,
         std::sync::Arc::new(move |p| {
             // A closed dialog is not an error: the copy goes on and the task
             // row reports its end.

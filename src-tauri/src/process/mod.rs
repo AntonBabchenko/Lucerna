@@ -7,6 +7,8 @@
 #[cfg(target_os = "linux")]
 mod child_env;
 pub mod registry;
+#[cfg(windows)]
+pub mod restricted;
 
 use crate::error::{Error, Result};
 use std::path::{Path, PathBuf};
@@ -224,6 +226,52 @@ pub fn spawn_minecraft(
     cmd.process_group(0);
     cmd.spawn().map_err(|e| Error::JavaSpawn {
         details: format!("spawn {}: {e}", java_path.display()),
+    })
+}
+
+/// A started game, with or without limited file access.
+pub enum GameChild {
+    Plain(tokio::process::Child),
+    #[cfg(windows)]
+    Limited(restricted::RestrictedChild),
+}
+
+impl GameChild {
+    pub fn id(&self) -> Option<u32> {
+        match self {
+            Self::Plain(child) => child.id(),
+            #[cfg(windows)]
+            Self::Limited(child) => Some(child.id()),
+        }
+    }
+
+    /// The exit code, or `None` when the system gave none.
+    pub async fn wait(&mut self) -> Option<i32> {
+        match self {
+            Self::Plain(child) => child.wait().await.ok().and_then(|st| st.code()),
+            #[cfg(windows)]
+            Self::Limited(child) => child.wait().await,
+        }
+    }
+}
+
+/// [`spawn_minecraft`] with a token that Windows refuses the user's files to
+/// (`crate::isolation`). `env` is the whole environment.
+#[cfg(windows)]
+pub fn spawn_minecraft_limited(
+    token: &crate::platform::win_access::token::LimitedToken,
+    java_path: &Path,
+    argv: &[String],
+    game_dir: &Path,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    log_stdout: &std::fs::File,
+    log_stderr: &std::fs::File,
+) -> Result<restricted::RestrictedChild> {
+    restricted::spawn(
+        token, java_path, argv, game_dir, env, log_stdout, log_stderr,
+    )
+    .map_err(|e| Error::JavaSpawn {
+        details: format!("spawn {} with limits: {e}", java_path.display()),
     })
 }
 

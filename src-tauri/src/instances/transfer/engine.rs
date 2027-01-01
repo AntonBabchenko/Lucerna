@@ -88,6 +88,16 @@ impl Seams {
         Self::with_recycle(Arc::new(crate::platform::recycle_bin::to_recycle_bin))
     }
 
+    /// For a target with limited file access: a placed file takes the access of
+    /// its new folder, or the game could not open it.
+    pub fn into_limited() -> Self {
+        Self {
+            #[cfg(windows)]
+            place: Arc::new(crate::isolation::apply::place),
+            ..Self::production()
+        }
+    }
+
     pub fn with_recycle(recycle: Arc<RecycleFn>) -> Self {
         Self {
             place: Arc::new(|from, to| std::fs::rename(from, to)),

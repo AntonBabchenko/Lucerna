@@ -879,6 +879,7 @@ describe('formatError', () => {
       l10n_share_prefill_active: { kind: 'l10n_share_prefill_active' },
       l10n_share_dest_reserved: { kind: 'l10n_share_dest_reserved' },
       l10n_share_nothing_to_export: { kind: 'l10n_share_nothing_to_export' },
+      isolation: { kind: 'isolation', problem: { kind: 'unsupported_os' } },
     };
 
     it.each(Object.entries(samples))('renders real copy for %s', (_kind, sample) => {

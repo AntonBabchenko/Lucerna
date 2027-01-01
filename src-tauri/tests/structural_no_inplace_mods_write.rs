@@ -1,8 +1,8 @@
-//! Structural guard: no raw file-write primitive under the four
+//! Structural guard: no raw file-write primitive under the five
 //! hardlink-bearing trees — `src/mods/`, `src/datapacks/`, `src/worlds/`,
-//! `src/bisect/` — outside the modules that own writing there.
+//! `src/bisect/`, `src/isolation/` — outside the modules that own writing there.
 //!
-//! ## Why these four trees, and no others
+//! ## Why these five trees, and no others
 //!
 //! Instance mod jars in `<instance>/.minecraft/mods/` are HARDLINKS to one
 //! shared physical file in the mod cache; a world's datapack in
@@ -10,7 +10,9 @@
 //! library (see `datapacks::library`'s module doc); `src/worlds/` is the
 //! module that writes into the very `saves/` tree those datapack links live
 //! in (backup/restore/import); `src/bisect/` builds the temporary copy of a mod
-//! search, whose mod jars are links to the same shared files. These four
+//! search, whose mod jars are links to the same shared files;
+//! `src/isolation/` replaces links in `mods/` by copies, because one file has
+//! one access list. These five
 //! trees are the ones that write hardlink-bearing content; every byte that lands there goes through
 //! `mods::store` (temp file + rename, link or copy) or `mods::cache`
 //! (temp file + rename, SHA-keyed).
@@ -71,9 +73,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The four trees scanned, relative to `src/`. See the module doc for why
-/// exactly these four and no others.
-const ROOTS: &[&str] = &["mods", "datapacks", "worlds", "bisect"];
+/// The five trees scanned, relative to `src/`. See the module doc for why
+/// exactly these five and no others.
+const ROOTS: &[&str] = &["mods", "datapacks", "worlds", "bisect", "isolation"];
 
 /// Files allowed to call write primitives directly, with the class of path
 /// each one writes, relative to `src/`.
@@ -187,6 +189,14 @@ const ALLOWLIST: &[&str] = &[
     "worlds/import.rs",
     // A test module in a file of its own: its fixtures, in a temp dir.
     "bisect/tests.rs",
+    // The check before a limited start. In `mods/` it creates a file under a
+    // name of its own, which must fail; `instance.json`, never a link, is opened
+    // for writing and nothing is written. The rest is the launcher's own folder.
+    "isolation/proof.rs",
+    // `isolated/java.security`: the launcher's own file in the instance root.
+    "isolation/surroundings.rs",
+    // A test module in a file of its own: its fixtures, in a temp dir.
+    "isolation/live_tests.rs",
 ];
 
 const PRIMITIVES: &[&str] = &[

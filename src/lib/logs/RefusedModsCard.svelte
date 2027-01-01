@@ -238,7 +238,7 @@
               .map((s) => $t(s.key, s.values))
               .join(' · ')}
           </span>
-          <span class="ml-auto flex items-center gap-2" aria-live="polite">
+          <span class="ml-auto flex min-h-7 items-center gap-2" aria-live="polite">
             {#if isDone(m)}
               <span class="text-xs font-semibold text-success">
                 {$t('logs.repair.refusedMods.done')}

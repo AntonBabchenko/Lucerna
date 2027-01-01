@@ -183,6 +183,13 @@ pub enum Error {
         reason: crate::java::JavaUnusableReason,
     },
 
+    /// A game with limited file access was not started, or the limit could not
+    /// be changed (`isolation`). Never answered by a start without the limit.
+    #[error("limited file access: {problem:?}")]
+    Isolation {
+        problem: crate::isolation::IsolationProblem,
+    },
+
     /// A launch whose Java defers to Settings could not read Settings, so it
     /// cannot tell which Java to use. A refusal, never "no default".
     #[error("could not read Lucerna's settings to choose a Java: {details}")]
@@ -1328,6 +1335,12 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl From<crate::isolation::IsolationProblem> for Error {
+    fn from(problem: crate::isolation::IsolationProblem) -> Self {
+        Self::Isolation { problem }
+    }
+}
 
 // Convenience constructors for the most common conversions. Inline `?`
 // at the call site is otherwise tedious because the variants want

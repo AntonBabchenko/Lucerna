@@ -409,6 +409,33 @@
       "copyingModData": "Copying mod data ({current}/{total})",
       "modDataUnavailable": "A mod data folder can't be read"
     },
+    "security": {
+      "title": "Security",
+      "limit": "Limit file access",
+      "beta": "beta",
+      "about": "The game and its mods can't read browser passwords or other personal files in your user folder. Mods still see your Minecraft session, the screen, the clipboard and the microphone, and files in folders open to every user.",
+      "modsClosed": "Mods can't update themselves: the mods folder is open for reading only.",
+      "folders": "Allowed folders",
+      "foldersHint": "Folders outside this instance that its game may open.",
+      "read": "Read only",
+      "change": "Read and change",
+      "accessOf": "Access to {path}",
+      "removeFolder": "Remove {path} from the list",
+      "addFolder": "Add a folder…",
+      "embeddium": "Embeddium won't see the NVIDIA graphics card and won't turn on its protection against a driver fault. If the game crashes, turn the limit off.",
+      "otherSystem": "This works only on Windows. While it's on, the game doesn't start here.",
+      "leftovers": "Lucerna couldn't clean up everything here: access rights or files from the limited game are left. It will try to put the rights back the next time it starts.",
+      "lockedRunning": "Stop the game to change this.",
+      "lockedBusy": "You can change this once this instance's current task finishes.",
+      "loadFailed": "Couldn't find out whether file access is limited. {error}",
+      "retry": "Try again",
+      "changeFailed": "Couldn't change this. {error}",
+      "offTitle": "Turn off the limit?",
+      "offBody": "Everything the mods left in the game folder will run without limits from now on.",
+      "offConfirm": "Turn off",
+      "cloneNote": "File access is limited in this instance. The clone starts without the limit; you can turn it on in the clone's settings.",
+      "serverNote": "File access is limited in this instance. The limit doesn't apply to servers: the server will run without it."
+    },
     "transfer": {
       "sectionTitle": "Shared data",
       "sectionHint": "Copy maps, schematics, replays and other mod data from another instance. The other instance is only read.",
@@ -954,6 +981,11 @@
       "ram": "Running instances reserve ~{reserved, number, ::.0 group-off} GB of {total, number, ::.0 group-off} GB.",
       "accountMicrosoft": "Account {account} is already in use by a running instance; joining an online server may drop that session.",
       "accountOffline": "Account {account} is already in use by a running instance; a server may reject a duplicate username."
+    },
+    "refused": {
+      "title": "The game didn't start",
+      "openSettings": "Open settings",
+      "close": "Close"
     },
     "settingsSync": {
       "failedTitle": "Game settings didn't sync",
@@ -3342,7 +3374,31 @@
     "contentUpdateRollbackIncomplete": "The update failed and could not be fully undone. What could not go back is kept in {folder}",
     "contentUpdateUnfinished": "An earlier update of this profile was not finished. Restart Lucerna to finish undoing it, then try again.",
     "javaUnusable": "The Java chosen for this instance can't be used ({path}). {reason}",
+    "isolation": {
+      "unsupportedOs": "File access is limited in this instance, and that works only on Windows. Turn the limit off to play here.",
+      "diskWithoutRights": "File access can't be limited here: the disk has no access rights ({path}). It takes a disk formatted as NTFS.",
+      "cannotApply": "Lucerna couldn't limit file access here: {path}",
+      "notEffective": "Lucerna limited file access, but its check showed that the game could still get past the limit.",
+      "notEffectiveLinks": "Lucerna limited file access, but Windows lets programs create links to folders, and the game could get past the limit through them. This usually comes from Developer Mode: turn it off in Windows settings.",
+      "linkedFolder": "{folder} in this instance is a link to a place the game has no access to: {target}. Add {target} to the allowed folders. A folder inside Lucerna's own data, such as another instance, can't be allowed.",
+      "modsLinked": "This instance's mods folder is a link to {target}. File access can't be limited then: the game could replace the link. Keep the mods in the instance's own folder.",
+      "javaUnreadable": "A game with limited file access can't read its Java ({path}). Add the folder with this Java to the allowed folders or choose another Java.",
+      "recordUnreadable": "Lucerna can't read its list of changed access rights, so it couldn't put them back later ({path})",
+      "folder": "The folder {path} can't be allowed. {reason}",
+      "folderReason": {
+        "notAFolder": "It isn't there, or it isn't a folder.",
+        "driveRoot": "It's a whole drive. Choose a folder on it.",
+        "profile": "It's your user folder with all your personal files. Choose a folder inside it.",
+        "appData": "Programs keep passwords and sessions there. Choose one program's folder inside it.",
+        "system": "It belongs to Windows or to installed programs.",
+        "launcherData": "It's inside Lucerna's own data or program folder.",
+        "containsProtected": "It has your user folder, Windows or Lucerna's data inside. Choose a folder deeper in.",
+        "alreadyListed": "It's already in the list."
+      }
+    },
     "javaUnusableReason": {
+      "openToLimitedGame": "A game with limited file access can change files there, so Lucerna won't run it.",
+      "fileAccessUnknown": "Lucerna couldn't check whether a game with limited file access can change it, so it won't run it.",
       "notFound": "The file isn't there any more: it may have been moved or uninstalled.",
       "unreadable": "Lucerna couldn't read it ({details}).",
       "notJava": "That isn't a Java executable. Pick java or javaw.",
@@ -5289,7 +5345,7 @@
       "heading": "2. Mods for your friend",
       "looking": "Checking which mods can be downloaded…",
       "mods": "{count, plural, one {# mod} other {# mods}} with their settings.",
-      "inside": "{count, plural, one {One lies in the file itself, because no site gives it out: {names}.} other {# lie in the file itself, because no site gives them out: {names}.}}",
+      "inside": "{count, plural, one {One lies in the file itself, because no site gives it out} other {# lie in the file itself, because no site gives them out}}: {names}.",
       "save": "Save a file for your friend…",
       "sendYourself": "Send the file yourself, in a messenger for example. Your friend opens it in Lucerna.",
       "fileType": "Mods for a friend",

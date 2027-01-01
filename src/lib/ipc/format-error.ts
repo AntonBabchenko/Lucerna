@@ -10,8 +10,10 @@ import type {
   BundleError,
   DatapackRejection,
   FolderProblem,
+  FolderRefusal,
   FormatError,
   Error as IpcError,
+  IsolationProblem,
   JavaOrigin,
   JavaUnusableReason,
   JreUnavailableReason,
@@ -320,6 +322,8 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   // Clean: the reason is typed. Its nested `details` (probe output, an OS
   // error) are shown cut to one line by `javaUnusableReasonText`.
   java_unusable: 'clean',
+  // Built from the typed reason; the raw cause of two of them is cut to one line.
+  isolation: 'clean',
   // Settings could not be read: an io or parse failure, whose raw text is
   // useful only in the log.
   java_settings_unreadable: 'opaque',
@@ -476,6 +480,10 @@ function jreUnavailableReasonText(reason: JreUnavailableReason): string {
 export function javaUnusableReasonText(reason: JavaUnusableReason): string {
   const translate = get(t);
   switch (reason.kind) {
+    case 'open_to_limited_game':
+      return translate('errors.javaUnusableReason.openToLimitedGame');
+    case 'file_access_unknown':
+      return translate('errors.javaUnusableReason.fileAccessUnknown');
     case 'not_found':
       return translate('errors.javaUnusableReason.notFound');
     case 'unreadable':
@@ -504,6 +512,61 @@ export function javaUnusableReasonText(reason: JavaUnusableReason): string {
     }
   }
 }
+
+/** Why the limit on file access could not be put on, or the game was not
+ *  started with it. Exhaustive: a new reason does not compile unworded. */
+export function isolationProblemText(problem: IsolationProblem): string {
+  const translate = get(t);
+  switch (problem.kind) {
+    case 'unsupported_os':
+      return translate('errors.isolation.unsupportedOs');
+    case 'disk_without_rights':
+      return translate('errors.isolation.diskWithoutRights', { path: problem.path });
+    case 'cannot_apply':
+      return withDetailTail(
+        translate('errors.isolation.cannotApply', { path: problem.path }),
+        problem.details,
+      );
+    case 'not_effective':
+      return translate(
+        problem.links ? 'errors.isolation.notEffectiveLinks' : 'errors.isolation.notEffective',
+      );
+    case 'linked_folder':
+      return translate('errors.isolation.linkedFolder', {
+        folder: problem.folder,
+        target: problem.target,
+      });
+    case 'mods_linked':
+      return translate('errors.isolation.modsLinked', { target: problem.target });
+    case 'java_unreadable':
+      return translate('errors.isolation.javaUnreadable', { path: problem.path });
+    case 'record_unreadable':
+      return withDetailTail(
+        translate('errors.isolation.recordUnreadable', { path: problem.path }),
+        problem.details,
+      );
+    case 'folder_refused':
+      return translate('errors.isolation.folder', {
+        path: problem.path,
+        reason: translate(FOLDER_REFUSAL[problem.reason]),
+      });
+    default: {
+      const _exhaustive: never = problem;
+      return _exhaustive;
+    }
+  }
+}
+
+const FOLDER_REFUSAL: Record<FolderRefusal, TranslationKey> = {
+  not_a_folder: 'errors.isolation.folderReason.notAFolder',
+  drive_root: 'errors.isolation.folderReason.driveRoot',
+  profile: 'errors.isolation.folderReason.profile',
+  app_data: 'errors.isolation.folderReason.appData',
+  system: 'errors.isolation.folderReason.system',
+  launcher_data: 'errors.isolation.folderReason.launcherData',
+  contains_protected: 'errors.isolation.folderReason.containsProtected',
+  already_listed: 'errors.isolation.folderReason.alreadyListed',
+};
 
 /**
  * Map a backend `DatapackRejection` (a typed enum, not a message — see the
@@ -678,6 +741,8 @@ export function formatError(e: IpcError): string {
         major: e.origin.kind === 'default' ? e.origin.major : 0,
         reason: javaUnusableReasonText(e.reason),
       });
+    case 'isolation':
+      return isolationProblemText(e.problem);
     case 'java_settings_unreadable':
       return withDetailTail(translate('errors.javaSettingsUnreadable'), e.details);
     case 'managed_java_missing':

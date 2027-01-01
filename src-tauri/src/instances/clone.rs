@@ -130,6 +130,9 @@ pub fn cloned_instance_file(
         } else {
             None
         },
+        // The user's choice for the source, whose folders it names. The dialog
+        // says that the copy starts without it.
+        file_access: None,
     }
 }
 
@@ -151,6 +154,17 @@ pub fn copy_clone_content(
     copy_category(&src_mc, &dst_mc, ContentCategory::Mods, &mut |cur, tot| {
         progress(ContentCategory::Mods.into(), cur, tot)
     })?;
+    // Ready-to-run files no one vouches for: a mod of a source with limited file
+    // access may have written them, and the clone starts without the limit.
+    // The loader makes them anew.
+    let cache = dst_mc
+        .join("mods")
+        .join(crate::isolation::plan::CONNECTOR_CACHE);
+    match std::fs::remove_dir_all(&cache) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(Error::io(cache.display().to_string(), e)),
+    }
     copy_meta_file(
         &crate::mods::installed::registry_path(src_root),
         &crate::mods::installed::registry_path(dst_root),
@@ -392,6 +406,7 @@ mod tests {
             java: Some(crate::java::JavaChoice::Custom {
                 path: "/opt/jdk-21/bin/java".into(),
             }),
+            file_access: Some(crate::isolation::FileAccess::default()),
         }
     }
 
@@ -463,6 +478,7 @@ mod tests {
             3000,
         );
         assert_eq!(c.integrity, None, "clone has not been verified");
+        assert_eq!(c.file_access, None, "its folders were not opened to it");
         assert_eq!(c.handled_log_sig, None, "no logs are copied");
         assert_eq!(
             c.created_from_server, None,
@@ -507,6 +523,17 @@ mod tests {
 
     fn no_progress() -> impl FnMut(CloneStep, u32, u32) {
         |_, _, _| {}
+    }
+
+    #[test]
+    fn a_loader_cache_in_mods_does_not_travel() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (src, dst) = (tmp.path().join("src"), tmp.path().join("dst"));
+        write(&src.join(".minecraft/mods/a.jar"), "MOD");
+        write(&src.join(".minecraft/mods/.connector/b.jar"), "CACHE");
+        copy_clone_content(&src, &dst, &all_off(), &mut no_progress()).unwrap();
+        assert!(dst.join(".minecraft/mods/a.jar").is_file());
+        assert!(!dst.join(".minecraft/mods/.connector").exists());
     }
 
     #[test]

@@ -41,6 +41,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   mod that needs OpenGL, a graphics card that stopped responding, and a game that
   found no working graphics. Where OpenGL can help, one button switches the instance
   to it in the game's own settings.
+- **Limit file access (Windows, beta).** With it on, mods can't read browser passwords
+  or other personal files in your user folder; they still see the Minecraft session and
+  the screen. Turn it on per instance under Settings → Security; an older Lucerna
+  ignores it.
 - **Groups in the list of mods.** The "Groups" button splits the list into the
   pack's mods, the ones you added and the libraries, and you can make groups of
   your own. A group of yours turns on or off as a whole, and Lucerna asks first
@@ -50,6 +54,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   enable or disable. For your own server Lucerna compares both sides and copies
   what is missing from it; "Compare with a profile…" on the server's Overview does
   that before you join.
+- **Minecraft's own Java settings on 26.1 and newer.** On a computer with 16 GB of
+  memory or more, an instance now starts with the Java settings Mojang ships for its
+  version, unless you gave it another Java version. The memory and Java arguments you
+  set still come first.
 
 ### Fixed
 
@@ -58,13 +66,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   join through that one.
 - **Turning a mod on or off never replaces another file.** If the folder already
   held a different jar under the name the mod was about to get, that jar was lost.
+  Lucerna now refuses and names the file.
 - **Forge and NeoForge mods added from a file keep their own name.** The list showed
   the name of the file instead, such as `lootr-neoforge-1.21.1`. Mods added before
   keep the name they have.
-  Lucerna now refuses and names the file.
-
-### Fixed
-
 - **Offline accounts no longer ask Mojang for a skin.** The launcher sent the
   account's UUID on startup to look for a picture that could not exist. The
   lookup for Microsoft accounts is now described in `PRIVACY.md`.

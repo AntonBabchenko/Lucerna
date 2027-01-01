@@ -16,6 +16,7 @@ pub mod forge;
 pub mod gpu_pref;
 pub mod graphics_backend;
 pub mod instances;
+pub mod isolation;
 pub mod java;
 pub mod journal;
 pub mod jre;
@@ -183,6 +184,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::set_instance_min_heap,
             commands::set_instance_jvm_args,
             commands::set_instance_java,
+            commands::file_access_info,
+            commands::set_file_access,
+            commands::set_file_access_folders,
             commands::instance_java_requirement,
             commands::java_detect,
             commands::java_check,
@@ -959,6 +963,17 @@ pub fn run() {
                     });
                 }
                 Err(e) => crate::diag!("[setup] modpack staging sweep skipped: {e}"),
+            }
+
+            // Take back access entries nobody needs any more: of an instance
+            // deleted in Explorer, of a data folder that moved, of a change
+            // that was cut short. Not in a recovery session: its root has no
+            // instances, and every entry would look unneeded.
+            if seed_allowed {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    crate::isolation::service::tidy_at_start(&handle);
+                });
             }
 
             // Undo the content updates an earlier session left unfinished (a

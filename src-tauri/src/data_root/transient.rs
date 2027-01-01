@@ -26,6 +26,10 @@ pub const POINTER_SET_ASIDE_FILE: &str = crate::data_root::redirect::SET_ASIDE_F
 /// cannot be resolved (`paths::recovery_parent`): under the OS-default dir,
 /// launcher-owned like `logs`.
 pub const RECOVERY_DIR: &str = "recovery";
+/// What limited file access changed, and the file it checks itself with
+/// (`isolation`): they describe the PC, not the data.
+pub const FILE_ACCESS_RECORD: &str = crate::isolation::plan::RECORD_FILE;
+pub const FILE_ACCESS_CHECK_DIR: &str = crate::isolation::plan::CANARY_DIR;
 pub const WEBVIEW_DIR: &str = "webview";
 pub const APP_JSON: &str = "app.json";
 
@@ -33,7 +37,9 @@ const LIVE_LOG_DIR: &str = "logs";
 const LIVE_LOG_FILE: &str = "lucerna.log";
 
 /// Top-level names skipped by copy, verify, delete and the pre-move scans.
-pub const SKIPPED_TOP_LEVEL: [&str; 7] = [
+pub const SKIPPED_TOP_LEVEL: [&str; 9] = [
+    FILE_ACCESS_RECORD,
+    FILE_ACCESS_CHECK_DIR,
     REDIRECT_FILE,
     REDIRECT_TMP_FILE,
     POINTER_SET_ASIDE_FILE,
@@ -45,7 +51,9 @@ pub const SKIPPED_TOP_LEVEL: [&str; 7] = [
 
 /// Top-level names a RESET target (the OS-default dir) may already hold
 /// without being "non-empty": the skipped set plus launcher scratch.
-pub const SAFE_OVERLAP: [&str; 9] = [
+pub const SAFE_OVERLAP: [&str; 11] = [
+    FILE_ACCESS_RECORD,
+    FILE_ACCESS_CHECK_DIR,
     REDIRECT_FILE,
     REDIRECT_TMP_FILE,
     POINTER_SET_ASIDE_FILE,
