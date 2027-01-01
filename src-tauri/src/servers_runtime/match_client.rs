@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 use crate::journal::{content_versioned, ContentAction, JournalEvent};
 use crate::mods::platform::InstalledMod;
 use crate::mods::store::{self, StageError};
-use crate::mods::{install, installed, txn};
+use crate::mods::{installed, txn};
 use crate::servers_runtime::installed::ServerInstalledRecord;
 
 /// What to do, by SHA-1 as the comparison showed it.
@@ -78,11 +78,40 @@ pub async fn apply(
 ) -> Result<Vec<JournalEvent>> {
     let lock = txn::lock(instance_root).await;
     let rows = installed::list(instance_root).await?;
+    let (plan, steps) = plan(instance_root, server, records, &rows, change).await?;
+    let txn = txn::begin(lock, plan).await?;
+    let outcome = carry_out(&txn, server_mods, steps).await;
+    txn.finish(outcome).await
+}
 
-    // Everything is looked up before anything moves.
-    let mut incoming: Vec<(&ServerInstalledRecord, Option<&InstalledMod>)> = Vec::new();
-    let mut leaving: Vec<&InstalledMod> = Vec::new();
-    let mut flips: Vec<(&InstalledMod, bool)> = Vec::new();
+/// A jar to put into the profile's folder.
+struct Step<'a> {
+    from: Source<'a>,
+    /// The name on disk, `.disabled` and all.
+    to: String,
+    row: InstalledMod,
+    event: JournalEvent,
+}
+
+enum Source<'a> {
+    Server(&'a ServerInstalledRecord),
+    /// The profile's own jar, set aside under this entry: switching a mod on or off
+    /// is a jar under another name, and as part of the transaction it is undone
+    /// with the rest, after a crash too.
+    SetAside(txn::StageEntry),
+}
+
+/// Everything is looked up, and every name checked, before anything moves.
+async fn plan<'a>(
+    instance_root: &Path,
+    server: &str,
+    records: &'a [ServerInstalledRecord],
+    rows: &[InstalledMod],
+    change: &MatchChange,
+) -> Result<(txn::Plan, Vec<Step<'a>>)> {
+    let mut stage: Vec<txn::StageEntry> = Vec::new();
+    let mut steps: Vec<Step<'a>> = Vec::new();
+    let mut switches: Vec<(&InstalledMod, bool)> = Vec::new();
     let pairs = change
         .replace
         .iter()
@@ -93,110 +122,56 @@ pub async fn apply(
             .iter()
             .find(|r| r.sha1.eq_ignore_ascii_case(server_sha1))
             .ok_or_else(stale)?;
-        let old = old_sha1.map(|sha1| find(&rows, sha1)).transpose()?;
-        leaving.extend(old);
+        let old = old_sha1.map(|sha1| find(rows, sha1)).transpose()?;
+        stage.extend(old.map(set_aside));
         match rows
             .iter()
             .find(|m| m.sha1.eq_ignore_ascii_case(server_sha1))
         {
-            None => incoming.push((record, old)),
+            None => {
+                let row = row_for(record, old);
+                steps.push(Step {
+                    from: Source::Server(record),
+                    to: record.filename.clone(),
+                    event: content_versioned(
+                        match old {
+                            Some(_) => ContentAction::ModUpdated,
+                            None => ContentAction::ModInstalled,
+                        },
+                        row.name.clone(),
+                        old.and_then(|o| o.version_number.clone()),
+                        row.version_number.clone(),
+                    ),
+                    row,
+                });
+            }
             // The profile keeps the server's very jar switched off next to the
             // version that leaves.
-            Some(own) if !own.enabled && old.is_some() => flips.push((own, true)),
+            Some(own) if !own.enabled && old.is_some() => switches.push((own, true)),
             // Put in since the comparison.
             Some(_) => return Err(stale()),
         }
     }
     for (sha1s, on) in [(&change.enable, true), (&change.disable, false)] {
         for sha1 in sha1s {
-            let row = find(&rows, sha1)?;
+            let row = find(rows, sha1)?;
             if row.enabled != on {
-                flips.push((row, on));
+                switches.push((row, on));
             }
         }
     }
-
-    let mut set_aside: HashSet<&str> = HashSet::new();
-    let stage: Vec<txn::StageEntry> = leaving
-        .into_iter()
-        .filter(|old| set_aside.insert(old.sha1.as_str()))
-        .map(|old| txn::StageEntry {
-            rel: format!("mods/{}", installed::on_disk_name(old)),
-            sha1: old.sha1.to_ascii_lowercase(),
-            row: Some(old.clone()),
-        })
-        .collect();
-    let staged: HashSet<String> = stage.iter().map(|s| s.rel.to_ascii_lowercase()).collect();
-    let mut create = Vec::with_capacity(incoming.len());
-    for (record, _) in &incoming {
-        let entry = txn::plan_create(
-            instance_root,
-            &rows,
-            format!("mods/{}", record.filename),
-            record.sha1.clone(),
-            record.project_id.clone(),
-            &staged,
-        )
-        .await?;
-        if entry.pre_existing || entry.disabled_twin {
-            return Err(Error::ModsFilenameConflict {
-                filename: record.filename.clone(),
-                existing_sha: rows
-                    .iter()
-                    .find(|m| m.filename.eq_ignore_ascii_case(&record.filename))
-                    .map(|m| m.sha1.clone())
-                    .unwrap_or_default(),
-                incoming_sha: record.sha1.clone(),
-            });
-        }
-        create.push(entry);
-    }
-
-    let txn = txn::begin(
-        lock,
-        txn::Plan {
-            kind: txn::TxnKind::ServerMatch {
-                server: server.to_string(),
-            },
-            stage,
-            create,
-            prior_pack_origin: None,
-            prior_instance: None,
-            set_aside: txn::SetAsideDisposal::Delete,
-        },
-    )
-    .await?;
-    let mut flipped: Vec<(&InstalledMod, bool)> = Vec::new();
-    let outcome: Result<Vec<JournalEvent>> = async {
-        for entry in &txn.plan().stage {
-            txn.stage(entry).await?;
-        }
-        let mut history = Vec::new();
-        for (record, old) in &incoming {
-            let dest = installed::mods_dir(instance_root).join(&record.filename);
-            store::place_copy_verified(&server_mods.join(&record.filename), &dest, &record.sha1)
-                .await
-                .map_err(|e| match e {
-                    StageError::Changed => stale(),
-                    StageError::Io(e) => Error::io(record.filename.clone(), e.details()),
-                })?;
-            let row = row_for(record, *old);
-            history.push(content_versioned(
-                match old {
-                    Some(_) => ContentAction::ModUpdated,
-                    None => ContentAction::ModInstalled,
-                },
-                row.name.clone(),
-                old.and_then(|o| o.version_number.clone()),
-                row.version_number.clone(),
-            ));
-            installed::add(instance_root, row).await?;
-        }
-        for (row, on) in &flips {
-            flip(instance_root, &row.sha1, *on).await?;
-            flipped.push((*row, *on));
-            history.push(content_versioned(
-                if *on {
+    for (own, on) in switches {
+        let entry = set_aside(own);
+        stage.push(entry.clone());
+        let row = InstalledMod {
+            enabled: on,
+            ..own.clone()
+        };
+        steps.push(Step {
+            from: Source::SetAside(entry),
+            to: installed::on_disk_name(&row),
+            event: content_versioned(
+                if on {
                     ContentAction::ModEnabled
                 } else {
                     ContentAction::ModDisabled
@@ -204,33 +179,111 @@ pub async fn apply(
                 row.name.clone(),
                 row.version_number.clone(),
                 None,
-            ));
-        }
-        Ok(history)
+            ),
+            row,
+        });
     }
-    .await;
-    if outcome.is_err() {
-        for (row, on) in flipped.iter().rev() {
-            // The change already failed and its error is what the user sees; a
-            // switch that will not go back loses nothing and is named in the log.
-            if let Err(e) = flip(instance_root, &row.sha1, !on).await {
-                crate::diag!(
-                    "[server match] {} stays switched {}: {e}",
-                    row.filename,
-                    if *on { "on" } else { "off" }
-                );
-            }
+
+    let mut staged: HashSet<String> = HashSet::new();
+    for s in &stage {
+        // One mod was asked to go twice: not what the comparison offers.
+        if !staged.insert(s.rel.to_ascii_lowercase()) {
+            return Err(stale());
+        }
+        // Two jars under one name, one switched off: set aside, neither could go
+        // back while the other is there.
+        let other = match s.rel.strip_suffix(".disabled") {
+            Some(plain) => plain.to_string(),
+            None => format!("{}.disabled", s.rel),
+        };
+        let path = txn::content_path(instance_root, &other);
+        let taken = tokio::fs::try_exists(&path)
+            .await
+            .map_err(|e| Error::io(path.display().to_string(), e))?;
+        if taken {
+            return Err(conflict(&other, &s.sha1, rows));
         }
     }
-    txn.finish(outcome).await
+    let mut create = Vec::with_capacity(steps.len());
+    let mut names: HashSet<String> = HashSet::new();
+    for step in &steps {
+        let entry = txn::plan_create(
+            instance_root,
+            rows,
+            format!("mods/{}", step.row.filename),
+            step.row.sha1.clone(),
+            step.row.project_id.clone(),
+            &staged,
+        )
+        .await?;
+        if entry.pre_existing || entry.disabled_twin || !names.insert(entry.rel.to_lowercase()) {
+            return Err(conflict(&entry.rel, &entry.sha1, rows));
+        }
+        create.push(entry);
+    }
+    let plan = txn::Plan {
+        kind: txn::TxnKind::ServerMatch {
+            server: server.to_string(),
+        },
+        stage,
+        create,
+        prior_pack_origin: None,
+        prior_instance: None,
+        set_aside: txn::SetAsideDisposal::Delete,
+    };
+    Ok((plan, steps))
 }
 
-async fn flip(instance_root: &Path, sha1: &str, on: bool) -> Result<()> {
-    if on {
-        install::enable(instance_root, sha1).await
-    } else {
-        install::disable(instance_root, sha1).await
+fn set_aside(row: &InstalledMod) -> txn::StageEntry {
+    txn::StageEntry {
+        rel: format!("mods/{}", installed::on_disk_name(row)),
+        sha1: row.sha1.to_ascii_lowercase(),
+        row: Some(row.clone()),
     }
+}
+
+/// The name `rel` is another jar's.
+fn conflict(rel: &str, incoming_sha: &str, rows: &[InstalledMod]) -> Error {
+    let filename = rel.trim_start_matches("mods/").to_string();
+    Error::ModsFilenameConflict {
+        existing_sha: rows
+            .iter()
+            .find(|m| {
+                m.filename
+                    .eq_ignore_ascii_case(filename.trim_end_matches(".disabled"))
+            })
+            .map(|m| m.sha1.clone())
+            .unwrap_or_default(),
+        filename,
+        incoming_sha: incoming_sha.to_string(),
+    }
+}
+
+async fn carry_out(
+    txn: &txn::Txn,
+    server_mods: &Path,
+    steps: Vec<Step<'_>>,
+) -> Result<Vec<JournalEvent>> {
+    for entry in &txn.plan().stage {
+        txn.stage(entry).await?;
+    }
+    let mods_dir = installed::mods_dir(txn.instance_root());
+    let mut history = Vec::with_capacity(steps.len());
+    for step in steps {
+        let source = match &step.from {
+            Source::Server(record) => server_mods.join(&record.filename),
+            Source::SetAside(entry) => txn.held_path(entry),
+        };
+        store::place_copy_verified(&source, &mods_dir.join(&step.to), &step.row.sha1)
+            .await
+            .map_err(|e| match e {
+                StageError::Changed => stale(),
+                StageError::Io(e) => Error::io(step.to.clone(), e.details()),
+            })?;
+        installed::add(txn.instance_root(), step.row).await?;
+        history.push(step.event);
+    }
+    Ok(history)
 }
 
 #[cfg(test)]
@@ -403,25 +456,67 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_switch_that_fails_undoes_the_copies_and_the_earlier_switch() {
+    async fn a_jar_under_the_name_a_switch_needs_refuses_it_before_anything_moves() {
         let mut w = World::new();
         let new = w.on_server("new.jar", "new");
         let first = w.in_profile("first.jar", "first", true).await;
         let second = w.in_profile("second.jar", "second", true).await;
+        let third = w.in_profile("third.jar", "third", false).await;
+        let mods = installed::mods_dir(&w.root());
+        // Jars nobody has a record of.
+        std::fs::write(mods.join("second.jar.disabled"), "other 2").unwrap();
+        std::fs::write(mods.join("third.jar"), "other 3").unwrap();
         let before = w.state().await;
-        // A folder stands where the second jar would be renamed to.
-        let blocker = installed::mods_dir(&w.root()).join("second.jar.disabled");
-        std::fs::create_dir_all(blocker.join("x")).unwrap();
-        let result = w
-            .apply(MatchChange {
-                add: vec![new],
-                replace: vec![],
-                enable: vec![],
-                disable: vec![first, second],
-            })
-            .await;
-        assert!(result.is_err());
-        std::fs::remove_dir_all(&blocker).unwrap();
+        for (enable, disable) in [(vec![], vec![first, second]), (vec![third], vec![])] {
+            let err = w
+                .apply(MatchChange {
+                    add: vec![new.clone()],
+                    replace: vec![],
+                    enable,
+                    disable,
+                })
+                .await
+                .unwrap_err();
+            assert!(matches!(err, Error::ModsFilenameConflict { .. }), "{err:?}");
+            assert_eq!(w.state().await, before);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_crash_after_everything_moved_is_undone_with_the_switches() {
+        let mut w = World::new();
+        let new = w.on_server("new.jar", "new");
+        let v1 = w.on_server("lib-1.jar", "lib 1");
+        w.in_profile("lib-1.jar", "lib 1", false).await;
+        let v2 = w.in_profile("lib-2.jar", "lib 2", true).await;
+        let extra = w.in_profile("extra.jar", "extra", true).await;
+        let asleep = w.in_profile("asleep.jar", "asleep", false).await;
+        let before = w.state().await;
+        let change = MatchChange {
+            add: vec![new],
+            replace: vec![MatchReplace {
+                old_sha1: v2,
+                server_sha1: v1,
+            }],
+            enable: vec![asleep],
+            disable: vec![extra],
+        };
+        {
+            let root = w.root();
+            let lock = txn::lock(&root).await;
+            let rows = installed::list(&root).await.unwrap();
+            let (plan, steps) = super::plan(&root, "Dacha", &w.records, &rows, &change)
+                .await
+                .unwrap();
+            let txn = txn::begin(lock, plan).await.unwrap();
+            carry_out(&txn, &w.dir.path().join("server"), steps)
+                .await
+                .unwrap();
+            assert_ne!(w.state().await, before);
+            // The process dies here: nothing is committed or rolled back.
+        }
+        let recovered = txn::recover_pending(&w.root(), u64::MAX).await;
+        assert_eq!(recovered.len(), 1);
         assert_eq!(w.state().await, before);
     }
 

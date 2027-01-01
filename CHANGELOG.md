@@ -36,6 +36,15 @@ behaviour is worth knowing, it is stated as a property of the feature under
   what is missing from it; "Compare with a profile…" on the server's Overview does
   that before you join.
 
+### Fixed
+
+- **A server's Overview no longer offers your router's address.** Among the
+  addresses for friends on your network it listed the router too, and nobody could
+  join through that one.
+- **Turning a mod on or off never replaces another file.** If the folder already
+  held a different jar under the name the mod was about to get, that jar was lost.
+  Lucerna now refuses and names the file.
+
 ### Security
 
 - Bumped `zbus` 5.19.2 → 5.19.3 for RUSTSEC-2026-0752, a deadlock in Linux

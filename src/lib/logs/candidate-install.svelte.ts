@@ -44,7 +44,8 @@ const refOf = (v: ModVersion): VersionRef => ({
 export function createCandidateInstall(ctx: () => Ctx) {
   const busy = new SvelteSet<string>();
   const done = new SvelteSet<string>();
-  let asked = $state<{ key: string; prompt: Prompt } | null>(null);
+  // One question at a time; the rest wait for their turn.
+  let asked = $state.raw<{ key: string; instanceId: string; prompt: Prompt }[]>([]);
 
   function failed(name: string, error: string): void {
     pushWarning(get(t)('logs.repair.refusedMods.failedToast', { name, error }));
@@ -52,12 +53,13 @@ export function createCandidateInstall(ctx: () => Ctx) {
 
   async function run(
     key: string,
+    instanceId: string,
     name: string,
     target: VersionRef,
     extras: VersionRef[],
     lines: string[],
   ): Promise<void> {
-    const res = await installModWithDeps(ctx().instanceId, name, target, extras);
+    const res = await installModWithDeps(instanceId, name, target, extras);
     if (res.status === 'error') {
       failed(name, formatError(res.error));
       return;
@@ -95,9 +97,9 @@ export function createCandidateInstall(ctx: () => Ctx) {
         fetchVersions,
       });
       if (decision.kind === 'install') {
-        await run(key, decision.primaryProjectName, c.target, [], []);
+        await run(key, instanceId, decision.primaryProjectName, c.target, [], []);
       } else {
-        asked = { key, prompt: decision.prompt };
+        asked = [...asked, { key, instanceId, prompt: decision.prompt }];
       }
     } finally {
       busy.delete(key);
@@ -105,13 +107,15 @@ export function createCandidateInstall(ctx: () => Ctx) {
   }
 
   async function confirm(optional: ModVersion[]): Promise<void> {
-    if (asked === null) return;
-    const { key, prompt } = asked;
-    asked = null;
+    const [first, ...rest] = asked;
+    if (first === undefined) return;
+    const { key, instanceId, prompt } = first;
+    asked = rest;
     busy.add(key);
     try {
       await run(
         key,
+        instanceId,
         prompt.primaryProjectName,
         refOf(prompt.primary),
         optional.map(refOf),
@@ -124,15 +128,17 @@ export function createCandidateInstall(ctx: () => Ctx) {
 
   return {
     get prompt() {
-      return asked?.prompt ?? null;
+      return asked[0]?.prompt ?? null;
     },
     /** Working, or its question about dependencies is open. */
-    isBusy: (key: string) => busy.has(key) || asked?.key === key,
+    isBusy: (key: string) => busy.has(key) || asked.some((a) => a.key === key),
     isDone: (key: string) => done.has(key),
     start,
     confirm,
     cancel: () => {
-      asked = null;
+      asked = asked.slice(1);
     },
+    /** The list was read anew: what was installed for the old one says nothing. */
+    forget: () => done.clear(),
   };
 }

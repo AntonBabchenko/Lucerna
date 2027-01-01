@@ -460,6 +460,11 @@ impl Txn {
         Ok(())
     }
 
+    /// Where [`Txn::stage`] put `entry`'s file.
+    pub fn held_path(&self, entry: &StageEntry) -> PathBuf {
+        join_rel(&self.dir.join(FILES_DIR), &entry.rel)
+    }
+
     /// Commit on `Ok` (rolling back when the commit cannot be recorded), roll
     /// back on `Err`.
     pub async fn finish<T>(self, outcome: Result<T, Error>) -> Result<T, Error> {

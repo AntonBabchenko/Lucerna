@@ -17,8 +17,8 @@ pub struct ModDifference {
     pub missing: Vec<MissingMod>,
     pub different: Vec<DifferentMod>,
     pub extra: Vec<ExtraMod>,
-    /// File names of jars that would not read and match nothing by bytes or by
-    /// project: what they are is unknown, so they are in no list above.
+    /// File names of jars that match nothing by bytes and say nothing of what they
+    /// are: they would not read, or have no id and no project. In no list above.
     pub unread: Vec<String>,
 }
 
@@ -54,6 +54,9 @@ pub struct ExtraMod {
     /// Enabled mods that need this one.
     pub needed_by: Vec<String>,
     pub named: bool,
+    /// The server has this mod in another jar, which the profile has too or is
+    /// offered: the game does not start with both.
+    pub duplicate: bool,
 }
 
 /// How sure a pair is, the surest first.
@@ -69,13 +72,41 @@ fn pairing(a: &KnownJar, b: &KnownJar) -> Option<u8> {
     }
 }
 
+/// Each jar of `server` with its jar of `profile`, the surest pairs first and no
+/// jar in two of them. Of two that fit, the switched-on one: a switched-off jar is
+/// not what the game loads.
+fn pair_up<'a>(profile: &'a [KnownJar], server: &[&KnownJar]) -> Vec<Option<&'a KnownJar>> {
+    let mut fits: Vec<((bool, u8), usize, usize)> = Vec::new();
+    for (si, s) in server.iter().enumerate() {
+        for (pi, p) in profile.iter().enumerate() {
+            if let Some(sure) = pairing(p, s) {
+                fits.push(((!p.enabled, sure), si, pi));
+            }
+        }
+    }
+    fits.sort_unstable();
+    let mut pairs = vec![None; server.len()];
+    let mut used = HashSet::new();
+    for (_, si, pi) in fits {
+        if pairs[si].is_none() && used.insert(pi) {
+            pairs[si] = Some(&profile[pi]);
+        }
+    }
+    pairs
+}
+
+/// What the jar is cannot be told, so neither can whether the other side has it.
+fn is_unknown(jar: &KnownJar) -> bool {
+    !jar.readable || (jar.ids.is_empty() && jar.project_id.is_none())
+}
+
 /// `jar` comes inside an enabled jar of `side`, every id it declares.
-fn carried_in(jar: &KnownJar, side: &[KnownJar]) -> bool {
+fn carried_in<'a>(jar: &KnownJar, side: impl Iterator<Item = &'a KnownJar> + Clone) -> bool {
     !jar.ids.is_empty()
         && jar
             .ids
             .keys()
-            .all(|id| side.iter().any(|s| s.enabled && s.carried.contains(id)))
+            .all(|id| side.clone().any(|s| s.enabled && s.carried.contains(id)))
 }
 
 /// Compare. `server` holds the jars the server loads, `named` the mods the game
@@ -88,20 +119,14 @@ pub fn compare(profile: &[KnownJar], server: &[KnownJar], named: &[Named]) -> Mo
             .any(|n| j.is_named(n.id.as_deref(), n.title.as_deref()))
     };
     let mut out = ModDifference::default();
-    let mut paired: HashSet<&str> = HashSet::new();
-    for s in server.iter().filter(|s| s.enabled) {
-        // A switched-on jar first: a switched-off one is not what the game loads.
-        let pair = profile
-            .iter()
-            .filter_map(|p| pairing(p, s).map(|sure| ((!p.enabled, sure), p)))
-            .min_by_key(|(rank, _)| *rank)
-            .map(|(_, p)| p);
-        paired.extend(
-            profile
-                .iter()
-                .filter(|p| pairing(p, s).is_some())
-                .map(|p| p.sha1.as_str()),
-        );
+    let mut seen = HashSet::new();
+    let server: Vec<&KnownJar> = server
+        .iter()
+        .filter(|s| s.enabled && seen.insert(s.sha1.to_ascii_lowercase()))
+        .collect();
+    let pairs = pair_up(profile, &server);
+    let paired: HashSet<&str> = pairs.iter().flatten().map(|p| p.sha1.as_str()).collect();
+    for (s, pair) in server.iter().zip(pairs) {
         let missing = |switched_off| MissingMod {
             name: s.name.clone(),
             version: s.version(),
@@ -110,8 +135,8 @@ pub fn compare(profile: &[KnownJar], server: &[KnownJar], named: &[Named]) -> Mo
             named: is_named(s),
         };
         match pair {
-            None if !s.readable => out.unread.push(s.filename.clone()),
-            None if carried_in(s, profile) => {}
+            None if is_unknown(s) => out.unread.push(s.filename.clone()),
+            None if carried_in(s, profile.iter()) => {}
             None => out.missing.push(missing(None)),
             Some(p) => {
                 let same_bytes = p.sha1.eq_ignore_ascii_case(&s.sha1);
@@ -144,15 +169,19 @@ pub fn compare(profile: &[KnownJar], server: &[KnownJar], named: &[Named]) -> Mo
         .iter()
         .filter(|p| p.enabled && !paired.contains(p.sha1.as_str()))
     {
-        if !p.readable {
+        let duplicate = server
+            .iter()
+            .any(|s| s.ids.keys().any(|id| p.ids.contains_key(id)));
+        if is_unknown(p) {
             out.unread.push(p.filename.clone());
-        } else if !carried_in(p, server) {
+        } else if duplicate || !carried_in(p, server.iter().copied()) {
             out.extra.push(ExtraMod {
                 name: p.name.clone(),
                 version: p.version(),
                 sha1: p.sha1.clone(),
                 needed_by: Vec::new(),
                 named: is_named(p),
+                duplicate,
             });
         }
     }
@@ -173,7 +202,7 @@ pub fn drop_one_sided(diff: &mut ModDifference, sides: &HashMap<String, ModEnvir
     diff.missing
         .retain(|m| m.named || sides.get(&m.server_sha1) != Some(&ModEnvironment::Server));
     diff.extra
-        .retain(|m| m.named || sides.get(&m.sha1) != Some(&ModEnvironment::Client));
+        .retain(|m| m.named || m.duplicate || sides.get(&m.sha1) != Some(&ModEnvironment::Client));
 }
 
 #[cfg(test)]
@@ -304,6 +333,61 @@ mod tests {
             ),
             "|A:2->1||"
         );
+    }
+
+    #[test]
+    fn a_second_jar_of_a_mod_the_server_has_is_listed_as_a_duplicate() {
+        let extra = |p: &[KnownJar], s: &[KnownJar]| -> Vec<(String, bool)> {
+            compare(p, s, &[])
+                .extra
+                .iter()
+                .map(|e| (e.sha1.clone(), e.duplicate))
+                .collect()
+        };
+        let p = [jar("a", "0", "a0"), jar("a", "1", "a1")];
+        assert_eq!(
+            extra(&p, &[jar("a", "1", "a1")]),
+            [("a0".to_string(), true)]
+        );
+        // One of the two is replaced, the other still has to go.
+        assert_eq!(brief(&p, &[jar("a", "2", "a2")], &[]), "|A:0->2|A|");
+        // A switched-off one harms nobody.
+        assert!(extra(&[off(p[0].clone()), p[1].clone()], &[jar("a", "1", "a1")]).is_empty());
+        assert_eq!(extra(&p[..1], &[]), [("a0".to_string(), false)]);
+    }
+
+    #[test]
+    fn one_jar_is_never_paired_with_two() {
+        let mut both = jar("a", "1", "ab");
+        both.ids.insert("b".into(), Some("1".into()));
+        let apart = [jar("a", "2", "a2"), jar("b", "2", "b2")];
+        assert_eq!(brief(&[both.clone()], &apart, &[]), "B|A:1->2||");
+        assert_eq!(brief(&apart, &[both], &[]), "|A:2->1|B|");
+        // Two files of one project are two mods.
+        let of = |mut j: KnownJar| {
+            j.source = Some(ModSource::Modrinth);
+            j.project_id = Some("P".into());
+            j
+        };
+        let (main, addon) = (of(jar("main", "1", "m")), of(jar("addon", "1", "n")));
+        assert_eq!(
+            brief(&[addon.clone(), main.clone()], &[main.clone()], &[]),
+            "||ADDON|"
+        );
+        assert_eq!(brief(&[main.clone()], &[addon, main], &[]), "ADDON|||");
+    }
+
+    #[test]
+    fn a_jar_that_says_nothing_of_itself_is_called_neither_missing_nor_extra() {
+        let nameless = |sha: &str| KnownJar {
+            ids: Default::default(),
+            ..jar("lib", "1", sha)
+        };
+        assert_eq!(
+            brief(&[nameless("l1")], &[nameless("l2")], &[]),
+            "|||lib-l2.jar,lib-l1.jar"
+        );
+        assert_eq!(brief(&[nameless("l1")], &[nameless("l1")], &[]), "|||");
     }
 
     #[test]

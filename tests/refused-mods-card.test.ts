@@ -108,6 +108,56 @@ describe('RefusedModsCard', () => {
     expect(await screen.findByTestId('refused-rejoin')).toBeTruthy();
   });
 
+  it('a mod refused again is not done because it was dealt with before', async () => {
+    const jade = mod('jade', { fix: { kind: 'disable', sha1: 'jj', needed_by: [] } });
+    ipc.executeRepair.mockResolvedValue({ status: 'ok', data: null });
+    const { unmount } = show([jade]);
+    await fireEvent.click(await screen.findByTestId('refused-disable-jade'));
+    await screen.findByTestId('refused-rejoin');
+    unmount();
+    show([jade]);
+    expect(await screen.findByTestId('refused-disable-jade')).toBeTruthy();
+    expect(screen.queryByTestId('refused-rejoin')).toBeNull();
+  });
+
+  it('asks about the dependencies of one mod after another', async () => {
+    resolved(exact('pack', '11.5'), exact('lib', '2'));
+    ipc.modsVersions.mockImplementation((_s: string, id: string) =>
+      Promise.resolve({
+        status: 'ok',
+        data: [
+          { source: 'modrinth', project_id: id, version_id: id === 'lib' ? 'lib-2' : 'pack-11.5' },
+        ],
+      }),
+    );
+    ipc.modsResolveInstallPlan.mockResolvedValue({ status: 'ok', data: {} });
+    decideModInstall.mockImplementation((_p: unknown, primary: { project_id: string }) =>
+      Promise.resolve({
+        kind: 'prompt',
+        prompt: {
+          primary,
+          primaryProjectName: primary.project_id,
+          required: [],
+          optional: [],
+          incompatible: [],
+          unresolvable: [],
+          loaderRequirements: [],
+        },
+      }),
+    );
+    installModWithDeps.mockResolvedValue({ status: 'ok', data: {} });
+    show([mod('pack', {}), mod('lib', {})]);
+    await fireEvent.click(await screen.findByTestId('refused-install-pack'));
+    await fireEvent.click(screen.getByTestId('refused-install-lib'));
+    for (const id of ['pack', 'lib']) {
+      const dialog = await screen.findByRole('dialog');
+      await waitFor(() => expect(dialog.textContent).toContain(id));
+      await fireEvent.click(dialog.querySelector('.btn-primary') as HTMLElement);
+      await waitFor(() => expect(installModWithDeps.mock.calls.at(-1)?.[1]).toBe(id));
+    }
+    expect(installModWithDeps).toHaveBeenCalledTimes(2);
+  });
+
   it('waits for the game to close, and does not call that done', async () => {
     resolved(exact('lootr', '1.2'));
     show([lootr], { gameRunning: true });

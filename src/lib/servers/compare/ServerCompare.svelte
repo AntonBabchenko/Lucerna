@@ -9,7 +9,7 @@
   import { formatError } from '$lib/ipc/format-error';
   import { displayLoader } from '$lib/instances/loader-display';
   import { displayCore } from '$lib/servers/core-display';
-  import { deferOrRunRepair, isDeferred } from '$lib/logs/deferred-repairs.svelte';
+  import { anyGameRuns, deferOrRunRepair, isDeferred } from '$lib/logs/deferred-repairs.svelte';
   import BusyButton from '$lib/ui/BusyButton.svelte';
   import Spinner from '$lib/ui/Spinner.svelte';
   import StatusMessage from '$lib/ui/StatusMessage.svelte';
@@ -79,15 +79,15 @@
   const queueKey = $derived(`server:${serverId}`);
   const queued = $derived(isDeferred(instanceId, queueKey));
 
-  /** Whether this profile's game runs now. A failed question is answered by the
-   *  backend, which refuses to touch a running profile and says so. */
-  async function gameRuns(): Promise<boolean> {
-    try {
-      return (await commands.runningInstances()).some((r) => r.instance_id === instanceId);
-    } catch {
-      return false;
+  // The queued change is through, or failed: either way the mods may differ now.
+  let waited = false;
+  $effect(() => {
+    if (queued) waited = true;
+    else if (waited) {
+      waited = false;
+      untrack(() => void load());
     }
-  }
+  });
 
   async function apply() {
     if (result?.kind !== 'compared' || applying) return;
@@ -95,7 +95,7 @@
     applying = true;
     onBusy?.(true);
     try {
-      const { deferred, ok } = await deferOrRunRepair(await gameRuns(), {
+      const { deferred, ok } = await deferOrRunRepair(await anyGameRuns(), {
         instanceId,
         sha1: queueKey,
         label: instanceName,

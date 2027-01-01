@@ -1263,11 +1263,12 @@
           user_requested: event.payload.user_requested,
           log_path: event.payload.log_path,
         });
-        // Apply any repairs the user queued while this game was running (their
-        // files were locked); now the instance is free. A repair can settle the
+        // Apply any repairs the user queued while a game was running (its files
+        // were locked), unless another one still runs. A repair can settle the
         // log's diagnosis, so read it again once they are through.
-        void drainDeferredRepairs(id).then((applied) => {
-          if (applied > 0 && activeInstance?.id === id) void refreshDiagnosis(id);
+        void drainDeferredRepairs().then((repaired) => {
+          const active = activeInstance?.id;
+          if (active !== undefined && repaired.includes(active)) void refreshDiagnosis(active);
         });
         // Instance list carries persisted per-instance status → always refresh.
         void refreshInstances();
@@ -2218,7 +2219,7 @@
     instanceName={activeInstance?.name ?? null}
     mcVersion={activeInstance?.mc_version ?? null}
     loader={activeInstance?.loader ?? null}
-    gameRunning={selectedRunning}
+    gameRunning={runningCount > 0}
   />
 
   {#if createInstanceOpen}

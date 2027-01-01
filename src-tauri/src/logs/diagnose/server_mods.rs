@@ -83,8 +83,7 @@ fn is_platform(id: &str) -> bool {
         || id.starts_with("quilt_")
 }
 
-// Anchored on `]: `, the end of a log line's header: a chat line reads
-// `]: [CHAT] …` and cannot start an attempt.
+// Anchored on `]: `, the end of a log line's header. Chat lines are gone by then.
 static CONNECTING_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"(?m)\]: Connecting to (\S+), (\d{1,5})\s*$").expect("compiles — covered by tests")
 });
@@ -93,6 +92,13 @@ static CONNECTING_RE: Lazy<Regex> = Lazy::new(|| {
 /// apart by `Connecting to <host>, <port>`, so a server refused earlier in the
 /// same session never lends its mods to a later one.
 pub fn parse_refusal(log: &str) -> Option<Refusal> {
+    // Anyone on a server can type words that look like a refusal. The game logs
+    // a message as one line: a line break inside it is written as `\n`.
+    let log: String = log
+        .split_inclusive('\n')
+        .filter(|l| !l.contains("[CHAT]"))
+        .collect();
+    let log = log.as_str();
     let starts: Vec<(usize, Option<Address>)> = std::iter::once((0, None))
         .chain(CONNECTING_RE.captures_iter(log).map(|c| {
             let at = c.get(0).map_or(0, |m| m.start());
@@ -397,6 +403,19 @@ mod tests {
         assert_eq!(said(log), ["lootr:Unsaid"]);
         let versions = "[x] [y]: Channel [lootr:open] failed to connect: Channel of mod \"Lootr\" failed to connect: The client wants the payload to be version: 1, but the server wants it to be version: 2!";
         assert_eq!(said(versions), ["lootr:Differs"]);
+    }
+
+    #[test]
+    fn chat_is_neither_a_refusal_nor_an_attempt() {
+        let key =
+            "The server sent registries with unknown keys: ResourceKey[minecraft:item / lootr:x]";
+        assert_eq!(said(&format!("[x] [y]: {key}")), ["lootr:ClientLacks"]);
+        assert!(said(&format!("[x] [y]: [System] [CHAT] {key}")).is_empty());
+        let log = format!(
+            "[x] [y]: Connecting to localhost, 25565\n[x] [y]: {key}\n[x] [y]: [CHAT] <a> [b]: Connecting to h, 1\n"
+        );
+        let address = parse_refusal(&log).unwrap().address.unwrap();
+        assert_eq!((address.host.as_str(), address.port), ("localhost", 25565));
     }
 
     #[test]

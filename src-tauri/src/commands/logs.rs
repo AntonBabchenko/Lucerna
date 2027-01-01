@@ -379,6 +379,34 @@ async fn latest_is_refusal(app: &tauri::AppHandle, instance_id: &str) -> bool {
     }
 }
 
+/// Whether the latest diagnosed log is of a join that the own server `server_id`
+/// refused over mods.
+async fn latest_refused_by(app: &tauri::AppHandle, instance_id: &str, server_id: &str) -> bool {
+    use crate::logs::diagnose::patterns::{SERVER_MOD_CHECK_DROPPED, SERVER_MOD_MISMATCH};
+    let refused = async {
+        let Some((meta, diag)) = latest_diagnosed_log(app, instance_id).await? else {
+            return Ok(false);
+        };
+        if ![SERVER_MOD_MISMATCH, SERVER_MOD_CHECK_DROPPED].contains(&diag.pattern_id.as_str()) {
+            return Ok(false);
+        }
+        let refusal = server_refusal_at(app, instance_id, std::path::Path::new(&meta.path)).await?;
+        Ok::<bool, crate::error::Error>(
+            refusal
+                .and_then(|r| r.own_server)
+                .is_some_and(|s| s.id == server_id),
+        )
+    };
+    match refused.await {
+        Ok(refused) => refused,
+        // Could not tell: the log is then not marked, and its notice stays.
+        Err(e) => {
+            crate::diag!("[repair] the latest log could not be read: {e}");
+            false
+        }
+    }
+}
+
 /// Signature of the latest diagnosable log, or `None` when none matches.
 /// Used by `execute_repair` to stamp `handled_log_sig`.
 async fn latest_diagnosable_signature(
@@ -475,7 +503,10 @@ pub async fn execute_repair(
     let settles_log = !matches!(
         choice,
         RepairChoice::EnableMod { .. } | RepairChoice::SwapVersion { .. }
-    ) && !matches!(choice, RepairChoice::DisableMod { .. } if latest_is_refusal(&app, &instance_id).await);
+    ) && !matches!(choice, RepairChoice::DisableMod { .. } if latest_is_refusal(&app, &instance_id).await)
+        // The comparison also opens without a refusal: an unrelated problem in the
+        // latest log stays.
+        && !matches!(&choice, RepairChoice::MatchServer { server_id, .. } if !latest_refused_by(&app, &instance_id, server_id).await);
 
     match choice {
         RepairChoice::RaiseHeap { to_mb } => {

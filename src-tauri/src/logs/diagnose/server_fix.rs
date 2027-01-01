@@ -171,17 +171,22 @@ fn fix_for(
         }))
     };
     match n.said {
-        // It is here now, so it was put in or switched on since.
-        Said::ClientLacks => Ok(None),
         Said::ServerLacks => Ok(Some(ModFix::Disable {
             sha1: jar.sha1.clone(),
             needed_by: needed_by(parsed, &jar.sha1)?,
         })),
-        _ if changed.contains(&jar.sha1) => Ok(None),
-        Said::Differs if n.server_version.is_some() && n.server_version == jar.version() => {
-            Ok(None)
+        // The server's version is known, so only that one settles it.
+        Said::Differs if n.server_version.is_some() => {
+            if n.server_version == jar.version() {
+                Ok(None)
+            } else {
+                other_version(false)
+            }
         }
-        Said::Differs | Said::ClientRejects => other_version(false),
+        _ if changed.contains(&jar.sha1) => Ok(None),
+        // `ClientLacks`: the mod was here all along, so what the server has and
+        // this one lacks came with another version of it.
+        Said::ClientLacks | Said::Differs | Said::ClientRejects => other_version(false),
         Said::ServerRejects | Said::Unsaid => other_version(true),
     }
 }
@@ -333,7 +338,7 @@ mod tests {
     fn every_statement_against_every_state() {
         use Said::*;
         for (said, absent, off, on, on_since) in [
-            (ClientLacks, "install", "enable", "settled", "settled"),
+            (ClientLacks, "install", "enable", "version", "settled"),
             (ServerLacks, "settled", "settled", "disable", "disable"),
             (Differs, "install", "enable", "version", "settled"),
             (ClientRejects, "install", "enable", "version", "settled"),
@@ -372,6 +377,11 @@ mod tests {
         };
         assert_eq!(short(fix(n("1.2"), vec![jar("lootr", "1.2")])), "settled");
         assert_eq!(short(fix(n("1.3"), vec![jar("lootr", "1.2")])), "version");
+        // Another wrong version put in since settles nothing.
+        assert_eq!(
+            short(fix(n("1.3"), vec![jar("lootr", "1.4").put_in(AFTER)])),
+            "version"
+        );
     }
 
     #[test]
@@ -401,7 +411,10 @@ mod tests {
     fn a_mod_carried_inside_another_is_here() {
         let host = || vec![jar("host", "1").carrying("lib")];
         assert_eq!(
-            short(fix(named("lib", Said::ClientLacks), host())),
+            short(fix(
+                named("lib", Said::ClientLacks),
+                vec![jar("host", "1").carrying("lib").put_in(AFTER)]
+            )),
             "settled"
         );
         match fix(named("lib", Said::ServerLacks), host()) {

@@ -17,7 +17,12 @@
   } from '$lib/ipc/bindings';
   import { formatError } from '$lib/ipc/format-error';
   import { createCandidateInstall } from '$lib/logs/candidate-install.svelte';
-  import { deferOrRunRepair, isCompleted, isDeferred } from '$lib/logs/deferred-repairs.svelte';
+  import {
+    deferOrRunRepair,
+    forgetCompleted,
+    isCompleted,
+    isDeferred,
+  } from '$lib/logs/deferred-repairs.svelte';
   import {
     actionsOf,
     describe,
@@ -43,6 +48,7 @@
     instanceId: string;
     mcVersion: string;
     loader: LoaderKind;
+    /** Any game, not only this profile's: repairs wait for the last one to close. */
     gameRunning?: boolean;
     /** Look for this name in Add-ons. */
     onSearch: (query: string) => void;
@@ -73,7 +79,12 @@
 
   $effect(() => {
     void mods;
-    untrack(() => void ask(mods));
+    untrack(() => {
+      // A list read from the log leaves out what is settled, so nothing in it is done.
+      for (const m of mods) forgetCompleted(instanceId, sha1Of(m));
+      installs.forget();
+      void ask(mods);
+    });
   });
 
   const sha1Of = (m: RefusedMod) => (m.fix.kind === 'install' ? null : m.fix.sha1);
@@ -313,15 +324,18 @@
 
 {#if installs.prompt}
   {@const prompt = installs.prompt}
-  <DependencyDialog
-    primary={prompt.primary}
-    primaryProjectName={prompt.primaryProjectName}
-    required={prompt.required}
-    optional={prompt.optional}
-    incompatible={prompt.incompatible}
-    unresolvable={prompt.unresolvable}
-    loaderRequirements={prompt.loaderRequirements}
-    onCancel={installs.cancel}
-    onConfirm={(chosen) => void installs.confirm(chosen)}
-  />
+  <!-- Keyed: the next mod's question is another dialog, with its own choices. -->
+  {#key prompt}
+    <DependencyDialog
+      primary={prompt.primary}
+      primaryProjectName={prompt.primaryProjectName}
+      required={prompt.required}
+      optional={prompt.optional}
+      incompatible={prompt.incompatible}
+      unresolvable={prompt.unresolvable}
+      loaderRequirements={prompt.loaderRequirements}
+      onCancel={installs.cancel}
+      onConfirm={(chosen) => void installs.confirm(chosen)}
+    />
+  {/key}
 {/if}

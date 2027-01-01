@@ -20,12 +20,15 @@ export const keyOf = {
   extra: (m: ModDifference['extra'][number]) => `extra:${m.sha1}`,
 };
 
-/** Missing and different mods are ticked; an extra one only when the server named it. */
+// The server named it, or the profile would have the mod twice and not start.
+const mustGo = (m: ModDifference['extra'][number]) => m.named || m.duplicate;
+
+/** Missing and different mods are ticked; an extra one only when it has to go. */
 export function initialSelection(d: ModDifference): string[] {
   return [
     ...d.missing.map(keyOf.missing),
     ...d.different.map(keyOf.different),
-    ...d.extra.filter((m) => m.named).map(keyOf.extra),
+    ...d.extra.filter(mustGo).map(keyOf.extra),
   ];
 }
 
@@ -46,7 +49,7 @@ export function hasDifference(d: ModDifference): boolean {
 }
 
 export function extraStartsOpen(d: ModDifference): boolean {
-  return d.extra.length <= EXTRA_OPEN_MAX || d.extra.some((m) => m.named);
+  return d.extra.length <= EXTRA_OPEN_MAX || d.extra.some(mustGo);
 }
 
 // Quilt loads Fabric mods, so the two fit each other (the backend compares them too).

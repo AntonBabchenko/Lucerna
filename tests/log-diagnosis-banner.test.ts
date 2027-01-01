@@ -128,7 +128,14 @@ describe('LogDiagnosisBanner', () => {
 
   describe('a server refused the player over mods', () => {
     const nothing = { missing: [], different: [], extra: [], unread: [] };
-    const extra = { name: 'Jade', version: '1', sha1: 'j', needed_by: [], named: true };
+    const extra = {
+      name: 'Jade',
+      version: '1',
+      sha1: 'j',
+      needed_by: [],
+      named: true,
+      duplicate: false,
+    };
 
     async function refused(data: unknown, status = 'ok') {
       vi.mocked(commands.diagnoseLatest).mockResolvedValue({

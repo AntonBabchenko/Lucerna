@@ -9,6 +9,25 @@ pub struct Candidate {
     pub running: bool,
 }
 
+/// What Minecraft listens on when `server.properties` names no port.
+const DEFAULT_PORT: u16 = 25565;
+
+/// The port in `properties`, the contents of `server.properties`. No file yet, or
+/// no usable port in it: the server takes the default. A file that cannot be read
+/// says nothing.
+pub fn port(properties: std::io::Result<String>) -> std::io::Result<u16> {
+    match properties {
+        Ok(raw) => Ok(
+            crate::servers_runtime::properties::ServerProperties::parse(&raw)
+                .get("server-port")
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(DEFAULT_PORT),
+        ),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(DEFAULT_PORT),
+        Err(e) => Err(e),
+    }
+}
+
 /// `localhost`, `127.0.0.0/8` and `::1`, as the game prints them.
 pub fn is_loopback(host: &str) -> bool {
     let host = host.trim_start_matches('[').trim_end_matches(']');
@@ -51,6 +70,15 @@ mod tests {
             port,
             running,
         }
+    }
+
+    #[test]
+    fn a_port_is_the_default_only_when_none_is_set() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(port(Ok("server-port=25570\n".into())).unwrap(), 25570);
+        assert_eq!(port(Ok("motd=x\n".into())).unwrap(), 25565);
+        assert_eq!(port(Err(Error::from(ErrorKind::NotFound))).unwrap(), 25565);
+        assert!(port(Err(Error::from(ErrorKind::PermissionDenied))).is_err());
     }
 
     fn picked(host: &str, port: u16, lan: &[&str], c: &[Candidate]) -> Option<String> {

@@ -259,14 +259,24 @@ async fn own_server(app: &tauri::AppHandle, address: Address) -> Result<Option<O
             crate::servers_runtime::store::list_all(&base)?
                 .into_iter()
                 .filter(|s| s.loader.mod_capable())
-                .map(|s| own_address::Candidate {
-                    port: crate::servers_runtime::runtime::read_port(
-                        &crate::paths::server_paths(&base, &s.id).runtime,
-                    )
-                    .unwrap_or(DEFAULT_PORT),
-                    running: crate::servers_runtime::runtime::is_running(&s.id),
-                    id: s.id,
-                    name: s.name,
+                .filter_map(|s| {
+                    let runtime = crate::paths::server_paths(&base, &s.id).runtime;
+                    let port = own_address::port(std::fs::read_to_string(
+                        runtime.join("server.properties"),
+                    ));
+                    match port {
+                        Ok(port) => Some(own_address::Candidate {
+                            port,
+                            running: crate::servers_runtime::runtime::is_running(&s.id),
+                            id: s.id,
+                            name: s.name,
+                        }),
+                        // Its port is unknown, so nothing says it is the one joined.
+                        Err(e) => {
+                            crate::diag!("[server mods] no port of server {}: {e}", s.id);
+                            None
+                        }
+                    }
                 })
                 .collect();
         // Asking for this computer's addresses starts a program, so only when a
@@ -288,9 +298,6 @@ async fn own_server(app: &tauri::AppHandle, address: Address) -> Result<Option<O
     .await
     .map_err(|e| Error::io("<own_server>", format!("join: {e}")))?
 }
-
-/// What Minecraft listens on when `server.properties` names no port.
-const DEFAULT_PORT: u16 = 25565;
 
 async fn profile_jars(
     app: &tauri::AppHandle,

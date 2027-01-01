@@ -8,12 +8,13 @@ import {
   toChange,
 } from '$lib/servers/compare/selection';
 
-const extra = (sha1: string, named = false) => ({
+const extra = (sha1: string, named = false, duplicate = false) => ({
   name: sha1,
   version: '1',
   sha1,
   needed_by: [],
   named,
+  duplicate,
 });
 const difference: ModDifference = {
   missing: [
@@ -50,11 +51,20 @@ describe('the comparison with an own server', () => {
     });
   });
 
+  it('ticks a second jar of a mod the server has: the game does not start with both', () => {
+    const d = { ...difference, extra: [extra('pd'), extra('pf', false, true)] };
+    expect(initialSelection(d)).toContain('extra:pf');
+    expect(initialSelection(d)).not.toContain('extra:pd');
+  });
+
   it('folds a long list of harmless extras, unless one was named', () => {
     const many = ['1', '2', '3', '4', '5', '6'].map((s) => extra(s));
     expect(extraStartsOpen({ ...difference, extra: many.slice(0, 5) })).toBe(true);
     expect(extraStartsOpen({ ...difference, extra: many })).toBe(false);
     expect(extraStartsOpen({ ...difference, extra: [...many, extra('7', true)] })).toBe(true);
+    expect(extraStartsOpen({ ...difference, extra: [...many, extra('7', false, true)] })).toBe(
+      true,
+    );
   });
 
   it('counts unreadable jars as no difference', () => {

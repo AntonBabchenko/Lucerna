@@ -196,7 +196,7 @@ pub fn is_exact_project_match(dep_id: &str, slug: Option<&str>, name: &str) -> b
 /// `kilt-forgeconfigapiport-fix`. `forge config api port` returns the real
 /// project first.
 ///
-/// This is the same trick `cited_resolve::resolve_via_search` has used since
+/// This is the same trick `cited_resolve::by_search` has used since
 /// its introduction, finally reaching the dependency path. The
 /// `dep_select::name_matches` gate at every call site is what keeps the wider
 /// net safe; it must not be relaxed alongside this.

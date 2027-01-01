@@ -11,7 +11,11 @@ const ipc = vi.hoisted(() => ({
 vi.mock('$lib/ipc/bindings', () => ({ commands: ipc }));
 vi.mock('$lib/toasts/toasts.svelte', () => ({ pushSuccess: vi.fn(), pushWarning: vi.fn() }));
 
-import { __resetDeferredRepairsForTest, isDeferred } from '$lib/logs/deferred-repairs.svelte';
+import {
+  __resetDeferredRepairsForTest,
+  drainDeferredRepairs,
+  isDeferred,
+} from '$lib/logs/deferred-repairs.svelte';
 import ServerCompare from '$lib/servers/compare/ServerCompare.svelte';
 
 const difference: ModDifference = {
@@ -21,7 +25,16 @@ const difference: ModDifference = {
   different: [
     { name: 'Lootr', old_sha1: 'pc', server_sha1: 'sc', have: '1', want: '2', named: false },
   ],
-  extra: [{ name: 'Jade', version: '15', sha1: 'pj', needed_by: ['Addon'], named: false }],
+  extra: [
+    {
+      name: 'Jade',
+      version: '15',
+      sha1: 'pj',
+      needed_by: ['Addon'],
+      named: false,
+      duplicate: false,
+    },
+  ],
   unread: [],
 };
 const none: ModDifference = { missing: [], different: [], extra: [], unread: [] };
@@ -66,6 +79,21 @@ describe('ServerCompare', () => {
     });
     expect(on.onApplied).toHaveBeenCalledTimes(1);
     expect(on.onCompared.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('compares again once the queued change is through', async () => {
+    ipc.serverCompareMods
+      .mockResolvedValueOnce(answer(difference))
+      .mockResolvedValueOnce(answer(none));
+    ipc.executeRepair.mockResolvedValue({ status: 'ok', data: null });
+    // Any game holds repairs off, another profile's too.
+    ipc.runningInstances.mockResolvedValueOnce([{ instance_id: 'other' }]);
+    show();
+    await fireEvent.click(await screen.findByTestId('compare-fix'));
+    await screen.findByTestId('compare-queued');
+    await drainDeferredRepairs();
+    expect(await screen.findByTestId('compare-same')).toBeTruthy();
+    expect(ipc.serverCompareMods).toHaveBeenCalledTimes(2);
   });
 
   it('queues the change while this profile is running', async () => {
