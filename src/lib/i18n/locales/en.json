@@ -5077,7 +5077,7 @@
       "note": "Nothing to download: the files come from your server. A disabled mod can be enabled again.",
       "same": "The profile's mods match the server's mods.",
       "sameAfterRefusal": "The profile's mods match the server's mods now. Join again; if the server still refuses, the set of mods is not the reason.",
-      "onlyExtra": "The profile has all of the server's mods in the same versions.",
+      "onlyExtra": "There is nothing to add or replace from the server.",
       "unread": "Couldn't read and compare: {names}",
       "otherPlatform": "This profile does not fit: the server runs Minecraft {serverMc} with {serverLoader}, the profile has {profileMc} with {profileLoader}.",
       "queued": "The mods will be fixed after you close the game."

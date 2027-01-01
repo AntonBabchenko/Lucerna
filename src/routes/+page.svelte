@@ -1014,6 +1014,16 @@
     }
   }
 
+  // Apply any repairs the user queued while a game was running (its files were
+  // locked), unless another one still runs. A repair can settle the log's
+  // diagnosis, so read it again once they are through.
+  function applyDeferredRepairs() {
+    void drainDeferredRepairs().then((repaired) => {
+      const active = activeInstance?.id;
+      if (active !== undefined && repaired.includes(active)) void refreshDiagnosis(active);
+    });
+  }
+
   function showJavaNotice(notice: JavaNotice, owner: JavaNoticeOwner) {
     if (!firstTimeSaid(notice)) return;
     const tr = get(t);
@@ -1316,7 +1326,7 @@
         // The end of a test launch says nothing about the instance: no status, no
         // crash, no new log. Only what waited for the files to be free goes on.
         if (event.payload.trial) {
-          void drainDeferredRepairs();
+          applyDeferredRepairs();
           void refreshInstances();
           return;
         }
@@ -1325,13 +1335,7 @@
           user_requested: event.payload.user_requested,
           log_path: event.payload.log_path,
         });
-        // Apply any repairs the user queued while a game was running (its files
-        // were locked), unless another one still runs. A repair can settle the
-        // log's diagnosis, so read it again once they are through.
-        void drainDeferredRepairs().then((repaired) => {
-          const active = activeInstance?.id;
-          if (active !== undefined && repaired.includes(active)) void refreshDiagnosis(active);
-        });
+        applyDeferredRepairs();
         // Instance list carries persisted per-instance status → always refresh.
         void refreshInstances();
 
