@@ -19,6 +19,8 @@ pub mod protocol;
 pub mod recycle_bin;
 #[cfg(target_os = "linux")]
 pub(crate) mod webview_env;
+#[cfg(windows)]
+pub mod win_access;
 
 pub use encoding::path_launchable;
 

@@ -640,7 +640,7 @@ pub async fn server_set_java(
                 reason,
             };
             let exe = crate::java::path::normalize(&path).map_err(|r| refuse(&path, r))?;
-            let report = crate::java::check(&exe, major)
+            let report = crate::java::check(&app, &exe, major)
                 .await
                 .map_err(|r| refuse(&exe.to_string_lossy(), r))?;
             (

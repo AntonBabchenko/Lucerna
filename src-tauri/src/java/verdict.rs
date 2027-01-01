@@ -26,6 +26,12 @@ pub enum JavaUnusableReason {
     /// Built for another architecture than this launcher, whose natives it
     /// therefore cannot load.
     WrongArch { found: String, expected: String },
+    /// A game with limited file access may change this file, and Lucerna would
+    /// run it with the user's full rights to check it.
+    OpenToLimitedGame,
+    /// Whether that is so could not be told: the list of such places cannot be
+    /// read.
+    FileAccessUnknown,
 }
 
 /// A usable Java's standing against what the Minecraft version needs.

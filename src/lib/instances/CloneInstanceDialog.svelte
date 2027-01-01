@@ -4,6 +4,7 @@
   import { defaultCloneName, INSTANCE_NAME_MAX } from '$lib/instances/clone-request';
   import { categoryLabelKey } from '$lib/instances/import/category-display';
   import { isSelectable } from '$lib/instances/import/content-location';
+  import LimitNotCarried from '$lib/instances/LimitNotCarried.svelte';
   import ContentLocationNote from '$lib/instances/import/ContentLocationNote.svelte';
   import type {
     CloneOptions,
@@ -293,6 +294,7 @@
           {/each}
         </span>
       </p>
+      <LimitNotCarried instanceId={instance.id} text={$t('instance.security.cloneNote')} />
     </div>
   </div>
 

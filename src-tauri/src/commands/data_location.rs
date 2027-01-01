@@ -104,7 +104,14 @@ fn refuse_if_blocked(app: &AppHandle) -> Result<()> {
 }
 
 /// Links refused, size measured — both skipping what the running launcher owns.
+///
+/// The links a limited game's assets folder is made of are Lucerna's own and
+/// made anew by the next start, so they go first — not from under a game.
 fn measure(current: &Path) -> Result<u64> {
+    if crate::isolation::service::any_running() {
+        return Err(Error::DataLocationBusy);
+    }
+    crate::isolation::service::unlink_all(current)?;
     if migrate::contains_link_strict(current, &transient::is_skipped_top_level)? {
         return Err(invalid(Invalid::ContainsLinks));
     }

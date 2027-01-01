@@ -349,7 +349,7 @@ async fn server_java(
                     reason,
                 };
             let exe = crate::java::path::normalize(&path.to_string_lossy()).map_err(refuse)?;
-            let report = crate::java::check(&exe, major).await.map_err(refuse)?;
+            let report = crate::java::check(app, &exe, major).await.map_err(refuse)?;
             crate::diag!(
                 "servers: Java {} {} ({:?})",
                 report.version,

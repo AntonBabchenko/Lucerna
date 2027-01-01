@@ -95,6 +95,17 @@ Var LucernaCleanupChoice
       lucerna_cleanup_keep:
     ${EndIf}
   ${EndIf}
+  ; Access entries of "Limit file access" lie on folders outside the data too
+  ; and mean nothing without Lucerna: taken back on every uninstall, whatever
+  ; was answered above, silent ones included. What could not be taken back
+  ; stays in the record, which must outlive the app-data checkbox.
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$APPDATA\${BUNDLEID}\file-access.json"
+  ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+    nsExec::ExecToLog '"$INSTDIR\${MAINBINARYNAME}.exe" --uninstall-cleanup --file-access'
+    Pop $0
+    CopyFiles /SILENT "$APPDATA\${BUNDLEID}\file-access.json" "$PLUGINSDIR\lucerna-file-access.json"
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
@@ -135,5 +146,11 @@ Var LucernaCleanupChoice
   ${AndIf} ${FileExists} "$PLUGINSDIR\lucerna-data-location.json"
     CreateDirectory "$APPDATA\${BUNDLEID}"
     CopyFiles /SILENT "$PLUGINSDIR\lucerna-data-location.json" "$APPDATA\${BUNDLEID}\data-location.json"
+  ${EndIf}
+  ${If} $UpdateMode <> 1
+  ${AndIf} $DeleteAppDataCheckboxState = 1
+  ${AndIf} ${FileExists} "$PLUGINSDIR\lucerna-file-access.json"
+    CreateDirectory "$APPDATA\${BUNDLEID}"
+    CopyFiles /SILENT "$PLUGINSDIR\lucerna-file-access.json" "$APPDATA\${BUNDLEID}\file-access.json"
   ${EndIf}
 !macroend

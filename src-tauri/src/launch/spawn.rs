@@ -21,6 +21,7 @@ use crate::paths::{
     minecraft_dir, versions_dir,
 };
 use crate::process::registry::ProcessRegistry;
+use crate::process::GameChild;
 use crate::versions::version_json::{parse, VersionDetails};
 use serde::Serialize;
 use specta::Type;
@@ -355,6 +356,38 @@ pub struct Started {
     pub java_notice: Option<crate::java::notice::JavaNotice>,
 }
 
+/// Prove that the limits hold, then start the game with them. The proof comes
+/// last, so nothing changes between it and the start. Blocking work: access
+/// lists of a whole instance, and every mod read once.
+#[cfg(windows)]
+async fn spawn_limited(
+    l: crate::isolation::Layout,
+    named_files: Vec<std::path::PathBuf>,
+    java: std::path::PathBuf,
+    argv: Vec<String>,
+    added_env: Vec<(String, String)>,
+    (out, err): (std::fs::File, std::fs::File),
+) -> Result<GameChild> {
+    tokio::task::spawn_blocking(move || {
+        let env = crate::isolation::env::environment(std::env::vars_os(), &added_env, &l);
+        crate::diag!("launch: starting with limited file access");
+        crate::isolation::service::start_proven(&l, &java, named_files, |token| {
+            crate::process::spawn_minecraft_limited(
+                token,
+                &java,
+                &argv,
+                &l.minecraft(),
+                &env,
+                &out,
+                &err,
+            )
+        })
+        .map(GameChild::Limited)
+    })
+    .await
+    .map_err(|e| Error::io("<limited file access>", e))?
+}
+
 /// Spawn Minecraft for `instance`. `effective_version_id` is what
 /// `versions::install_version` was called with (e.g. `"1.20.4"` for
 /// vanilla, `"fabric-loader-0.16.5-1.20.4"` for Fabric). Returns the
@@ -433,6 +466,23 @@ pub async fn start(
     let (game_dir, logs_dir) = match trial {
         Some(t) => (t.game_dir.clone(), t.logs_dir.clone()),
         None => (game_dir, logs_dir),
+    };
+
+    // Limited file access: refused here where this system has none, and the
+    // folders a limited game could write are emptied before they are filled.
+    let limited = {
+        let (app, id) = (app.clone(), instance.id.clone());
+        let copy = trial.map(|t| t.game_dir.clone());
+        tokio::task::spawn_blocking(move || {
+            crate::isolation::service::begin(&app, &id, copy.as_deref())
+        })
+        .await
+        .map_err(|e| Error::io("<limited file access>", e))??
+    };
+    // Its own assets folder: links to the shared one, but skins of its own.
+    let assets = match &limited {
+        Some(l) => l.assets(),
+        None => assets,
     };
 
     // Settings sync (spec 2026-10-15 §B3), before natives: this instance
@@ -543,7 +593,7 @@ pub async fn start(
         &java_source,
         managed_java,
         Some(required),
-        |exe, required| async move { crate::java::check(&exe, required).await },
+        |exe, required| async move { crate::java::check(app, &exe, required).await },
     )
     .await?;
     let java_notice = match java_source {
@@ -614,13 +664,20 @@ pub async fn start(
         &players,
     )
     .await;
-    let user_jvm = crate::launch::args::leading_jvm_args(
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut user_jvm = crate::launch::args::leading_jvm_args(
         defaults,
         &java.guard,
         instance.min_heap_mb,
         heap_mb,
         &instance.extra_jvm_args,
     );
+    #[cfg(windows)]
+    if let Some(l) = &limited {
+        user_jvm.extend(crate::isolation::surroundings::prepare(
+            l, &java_path, &user_jvm,
+        )?);
+    }
     if java.guard.flag {
         crate::diag!("java: starting with the Base64 intrinsics off (CVE-2026-114938)");
     }
@@ -689,6 +746,8 @@ pub async fn start(
         .map_or_else(|| "unknown".to_string(), |m| m.to_string());
     let jdk_java_options = env("JDK_JAVA_OPTIONS");
     let disabled = argfile::expansion_disabled(&user_jvm, jdk_java_options.as_deref());
+    #[cfg(windows)]
+    let named_files = crate::isolation::surroundings::files_named_in(&profile.jvm);
     let profile_jvm = match argfile::route_for(os, java.major, disabled) {
         JvmArgsRoute::CommandLine => {
             let why = if disabled {
@@ -716,14 +775,31 @@ pub async fn start(
     };
     let argv = argfile::command_line(user_jvm, profile_jvm, profile.main_class, profile.game);
 
-    let spawned = crate::process::spawn_minecraft(
-        &java_path,
-        &argv,
-        &game_dir,
-        &gpu_env,
-        log_file,
-        log_file_err,
-    );
+    let spawned = match limited {
+        None => crate::process::spawn_minecraft(
+            &java_path,
+            &argv,
+            &game_dir,
+            &gpu_env,
+            log_file,
+            log_file_err,
+        )
+        .map(GameChild::Plain),
+        #[cfg(windows)]
+        Some(l) => {
+            spawn_limited(
+                l,
+                named_files,
+                java_path,
+                argv,
+                gpu_env,
+                (log_file, log_file_err),
+            )
+            .await
+        }
+        #[cfg(not(windows))]
+        Some(_) => Err(crate::isolation::IsolationProblem::UnsupportedOs.into()),
+    };
     // A launch that did not start leaves no argument file behind.
     let mut child = match spawned {
         Ok(child) => child,
@@ -793,12 +869,7 @@ pub async fn start(
     let instance_id_for_event = instance.id.to_string();
     let app_clone = app.clone();
     tokio::spawn(async move {
-        let exit_code = child
-            .wait()
-            .await
-            .ok()
-            .and_then(|st| st.code())
-            .unwrap_or(-1);
+        let exit_code = child.wait().await.unwrap_or(-1);
         drop(java_in_use);
         // Settings sync after exit (spec §B3): before `remove_if_pid`, so the
         // instance still counts as running and nothing else can touch it, and

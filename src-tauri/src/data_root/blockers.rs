@@ -224,7 +224,9 @@ pub fn observe(app: &tauri::AppHandle) -> RestartBlock {
     };
     classify(&Observed {
         client_running_or_starting: crate::launch::spawn::is_any_running()
-            || crate::launch::spawn::is_any_starting(),
+            || crate::launch::spawn::is_any_starting()
+            // Also one this session did not start.
+            || crate::isolation::service::any_running(),
         server_running_or_starting: !crate::servers_runtime::runtime::running_ids_snapshot()
             .is_empty()
             || crate::servers_runtime::runtime::is_any_starting(),

@@ -29,6 +29,7 @@
   import InstanceGameSection from './InstanceGameSection.svelte';
   import InstanceIdentitySection from './InstanceIdentitySection.svelte';
   import InstanceLaunchSection from './InstanceLaunchSection.svelte';
+  import InstanceSecuritySection from './InstanceSecuritySection.svelte';
   import InstanceSharedDataSection from './InstanceSharedDataSection.svelte';
   import {
     clearInstanceSettingsNav,
@@ -243,6 +244,17 @@
           {/if}
 
           <InstanceSharedDataSection {instance} {instances} {running} {busy} />
+
+          <div
+            data-focus-field="security"
+            use:fieldFlash={{
+              active: focusField === 'security',
+              focus: shouldFocusField('security'),
+              onDelivered: delivered,
+            }}
+          >
+            <InstanceSecuritySection {instance} {running} {busy} />
+          </div>
 
           <div
             data-focus-field="integrity"

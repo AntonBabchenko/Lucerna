@@ -664,6 +664,14 @@ install: VersionRef | null } |
 { kind: "bundled" } | 
 /**  This executable. */
 { kind: "custom"; path: string } | null) => typedError<JavaSaved, Error>(__TAURI_INVOKE("set_instance_java", { id, choice })),
+	fileAccessInfo: (id: string) => typedError<FileAccessInfo, Error>(__TAURI_INVOKE("file_access_info", { id })),
+	/**
+	 *  Turn the limit on or off. On: seconds on a large instance, every file is
+	 *  looked at.
+	 */
+	setFileAccess: (id: string, on: boolean) => typedError<FileAccessSaved, Error>(__TAURI_INVOKE("set_file_access", { id, on })),
+	/**  Replace the list of folders outside the instance that its game may open. */
+	setFileAccessFolders: (id: string, folders: AllowedFolder[]) => typedError<FileAccessSaved, Error>(__TAURI_INVOKE("set_file_access_folders", { id, folders })),
 	/**
 	 *  The Java major an instance's installed version needs; `None` when it is not
 	 *  installed yet. Reads the version JSON on disk — the one launch reads — and
@@ -2919,6 +2927,13 @@ export type AccountSkin = {
  */
 export type AiProvider = "anthropic" | "gemini" | "groq" | "local";
 
+/**  A folder outside the instance the user opened to its mods. */
+export type AllowedFolder = {
+	path: string,
+	/**  `false`: read only. */
+	write?: boolean,
+};
+
 /**
  *  The wire result: per-line hits plus copy for each distinct pattern
  *  that matched (deduplicated — spam-heavy logs stay cheap).
@@ -4266,6 +4281,11 @@ export type Error =
  */
 { kind: "java_unusable"; path: string; origin: JavaOrigin; reason: JavaUnusableReason } | 
 /**
+ *  A game with limited file access was not started, or the limit could not
+ *  be changed (`isolation`). Never answered by a start without the limit.
+ */
+{ kind: "isolation"; problem: IsolationProblem } | 
+/**
  *  A launch whose Java defers to Settings could not read Settings, so it
  *  cannot tell which Java to use. A refusal, never "no default".
  */
@@ -4978,6 +4998,29 @@ export type Fallback =
  */
 export type Fetched = "downloaded" | "cached";
 
+/**  What the Security section shows. */
+export type FileAccessInfo = {
+	/**  Only Windows has it. Elsewhere a stored choice can only be turned off. */
+	supported: boolean,
+	/**  `None`: off. */
+	folders: AllowedFolder[] | null,
+	/**
+	 *  Embeddium looks the graphics card up in a way a limited game is refused,
+	 *  so its fix for an NVIDIA driver fault stays off.
+	 */
+	embeddium_misses_nvidia: boolean,
+};
+
+/**  The section after a change. */
+export type FileAccessSaved = {
+	info: FileAccessInfo,
+	/**
+	 *  Paths where access entries could not be removed. Tried again at the next
+	 *  start of Lucerna.
+	 */
+	leftovers: string[],
+};
+
 /**  Why, in the words the UI uses. */
 export type FileReason = 
 /**  The file does not parse, or ends early. */
@@ -5022,6 +5065,8 @@ export type FolderProblem =
 { kind: "unreadable"; details: string } | 
 /**  The check got no answer in time (a sleeping or disconnected network drive). */
 { kind: "timed_out"; seconds: number };
+
+export type FolderRefusal = "not_a_folder" | "drive_root" | "profile" | "app_data" | "system" | "launcher_data" | "contains_protected" | "already_listed";
 
 /**
  *  How the data folder was shown. `Revealed` = selected in its parent, because
@@ -6060,6 +6105,34 @@ export type IntegrityStatus = {
 	manifest_recoverable?: boolean,
 };
 
+export type IsolationProblem = 
+/**
+ *  Only Windows has this. An instance moved here from Windows still asks
+ *  for it, and is not started without it.
+ */
+{ kind: "unsupported_os" } | 
+/**  exFAT, FAT32, some network drives: no access rights to set. */
+{ kind: "disk_without_rights"; path: string } | 
+/**  Rights could not be written or read here. `details` is the raw cause. */
+{ kind: "cannot_apply"; path: string; details: string } | 
+/**
+ *  Everything was applied and the limited game could still do something it
+ *  must not. `links`: it could plant a link, which Windows' Developer Mode
+ *  allows.
+ */
+{ kind: "not_effective"; links: boolean } | 
+/**  A linked folder of the instance leads to a place that is not allowed. */
+{ kind: "linked_folder"; folder: string; target: string } | 
+/**
+ *  The `mods` folder itself is a link. It cannot be kept closed: the game
+ *  could replace the link.
+ */
+{ kind: "mods_linked"; target: string } | 
+/**  The limited game could not read the Java it should run on. */
+{ kind: "java_unreadable"; path: string } | 
+/**  The list of earlier changes cannot be read, so they could not be undone. */
+{ kind: "record_unreadable"; path: string; details: string } | { kind: "folder_refused"; path: string; reason: FolderRefusal };
+
 export type ItemPreview = {
 	id: TransferItemId,
 	roots: RootPreview[],
@@ -6192,7 +6265,17 @@ export type JavaUnusableReason =
  *  Built for another architecture than this launcher, whose natives it
  *  therefore cannot load.
  */
-{ kind: "wrong_arch"; found: string; expected: string };
+{ kind: "wrong_arch"; found: string; expected: string } | 
+/**
+ *  A game with limited file access may change this file, and Lucerna would
+ *  run it with the user's full rights to check it.
+ */
+{ kind: "open_to_limited_game" } | 
+/**
+ *  Whether that is so could not be told: the list of such places cannot be
+ *  read.
+ */
+{ kind: "file_access_unknown" };
 
 /**  A usable Java's standing against what the Minecraft version needs. */
 export type JavaVerdict = 

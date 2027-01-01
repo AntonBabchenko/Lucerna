@@ -174,7 +174,15 @@ pub fn jre_presence(marker: &Path, exe: &Path) -> Presence {
 
 /// Probe and judge a custom executable. The one place I/O meets the pure
 /// verdict: existence first (no spawn for a missing file), then the probe.
-pub async fn check(exe: &Path, required: Option<u32>) -> Result<JavaReport, JavaUnusableReason> {
+pub async fn check(
+    app: &tauri::AppHandle,
+    exe: &Path,
+    required: Option<u32>,
+) -> Result<JavaReport, JavaUnusableReason> {
+    // Before the probe: the probe runs the file.
+    if let Some(why) = crate::isolation::service::java_refusal(app, exe) {
+        return Err(why);
+    }
     let facts = match verdict::Facts::before_probe(path::existence(exe)) {
         Some(f) => f,
         None => verdict::Facts::Probed(crate::process::probe_java(&path::console_exe(exe)).await),

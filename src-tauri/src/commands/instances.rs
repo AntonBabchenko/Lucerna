@@ -482,9 +482,14 @@ pub async fn delete_instance(app: tauri::AppHandle, id: String) -> Result<(), cr
     // INSIDE `instances::delete_instance`, unchanged: it must be evaluated
     // against the same listing that picks the auto-switch target, so moving it
     // out here would open a gap between the check and the switch.
-    tokio::task::spawn_blocking(move || crate::instances::delete_instance(&app, &id))
-        .await
-        .map_err(|e| crate::error::Error::io("<delete_instance>", format!("join: {e}")))?
+    tokio::task::spawn_blocking(move || {
+        crate::isolation::service::refuse_if_running(&app, &id)?;
+        crate::instances::delete_instance(&app, &id)?;
+        crate::isolation::service::after_delete(&app);
+        Ok(())
+    })
+    .await
+    .map_err(|e| crate::error::Error::io("<delete_instance>", format!("join: {e}")))?
 }
 
 /// Rename an instance's directory. Also the "repair unlaunchable folder name"
@@ -495,7 +500,19 @@ pub async fn delete_instance(app: tauri::AppHandle, id: String) -> Result<(), cr
 /// generates first for instances that predate the field.
 #[tauri::command]
 #[specta::specta]
-pub fn rename_instance_dir(
+pub async fn rename_instance_dir(
+    app: tauri::AppHandle,
+    id: String,
+    new_name: String,
+) -> Result<crate::instances::schema::InstanceWithStatus, crate::error::Error> {
+    // Off the main thread: with limited file access it may have to wait for
+    // another instance's access lists.
+    tokio::task::spawn_blocking(move || rename_instance_dir_blocking(app, id, new_name))
+        .await
+        .map_err(|e| crate::error::Error::io("<rename_instance_dir>", format!("join: {e}")))?
+}
+
+fn rename_instance_dir_blocking(
     app: tauri::AppHandle,
     id: String,
     new_name: String,
@@ -515,9 +532,14 @@ pub fn rename_instance_dir(
     // Before the rename, so shortcuts created afterwards survive the NEXT one.
     crate::instances::ensure_uid(&app, &id)?;
 
+    crate::isolation::service::refuse_if_running(&app, &id)?;
+
     let parent = crate::paths::instances_dir(&app)
         .map_err(|e| crate::error::Error::io("<instances_dir>", e))?;
     let new_id = crate::instances::rename::rename_dir(&parent, &id, &new_name)?;
+    if new_id != id {
+        crate::isolation::service::after_rename(&app, &parent.join(&id), &parent.join(&new_id));
+    }
 
     crate::instances::repoint_active_instance(&app, &id, &new_id)?;
     crate::instances::read_with_status(&app, &new_id)
@@ -739,6 +761,7 @@ pub async fn clone_instance(
     // migration or a datapack write would otherwise write into the tree being
     // copied. Released after the clone returns, on success and error alike.
     let claim = crate::instances::maintenance::claim_write(&source_id)?;
+    crate::isolation::service::refuse_if_running(&app, &source_id)?;
     let cloned = crate::instances::clone::clone_instance(
         &app,
         &source_id,

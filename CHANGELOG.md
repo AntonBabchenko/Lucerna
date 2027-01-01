@@ -41,6 +41,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   mod that needs OpenGL, a graphics card that stopped responding, and a game that
   found no working graphics. Where OpenGL can help, one button switches the instance
   to it in the game's own settings.
+- **Limit file access (Windows, beta).** With it on, mods can't read browser passwords
+  or other personal files in your user folder; they still see the Minecraft session and
+  the screen. Turn it on per instance under Settings → Security; an older Lucerna
+  ignores it.
 - **Groups in the list of mods.** The "Groups" button splits the list into the
   pack's mods, the ones you added and the libraries, and you can make groups of
   your own. A group of yours turns on or off as a whole, and Lucerna asks first

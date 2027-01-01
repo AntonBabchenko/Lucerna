@@ -77,7 +77,7 @@ pub async fn for_instance(
         instance.java.as_ref(),
         defaults,
         super::required_major(details),
-        |exe, required| async move { super::check(&exe, Some(required)).await },
+        |exe, required| async move { super::check(app, &exe, Some(required)).await },
     )
     .await
 }

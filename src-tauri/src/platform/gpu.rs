@@ -278,6 +278,25 @@ pub fn capability() -> GpuCapability {
     }
 }
 
+/// Is an NVIDIA card in this PC? For a hint only, so a probe that cannot run is
+/// "no", and logged.
+#[cfg(target_os = "windows")]
+pub fn has_nvidia() -> bool {
+    match win::adapters() {
+        Ok(list) => list
+            .iter()
+            .any(|a| a.name.to_lowercase().contains("nvidia")),
+        Err(e) => {
+            crate::diag!("gpu: cannot list the graphics cards: {e}");
+            false
+        }
+    }
+}
+#[cfg(not(target_os = "windows"))]
+pub fn has_nvidia() -> bool {
+    false
+}
+
 /// A probe that could not run is `Unknown`; an empty list is a real "one GPU".
 pub fn capability_from_probe(probe: std::io::Result<Vec<GpuAdapter>>) -> GpuCapability {
     match probe {

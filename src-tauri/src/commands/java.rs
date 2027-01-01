@@ -61,10 +61,14 @@ pub async fn java_detect(app: tauri::AppHandle, refresh: bool) -> Result<Vec<Det
 /// origin on a refusal is nominal: the UI shows the reason, not the origin.
 #[tauri::command]
 #[specta::specta]
-pub async fn java_check(path: String, required_major: Option<u32>) -> Result<JavaReport, Error> {
+pub async fn java_check(
+    app: tauri::AppHandle,
+    path: String,
+    required_major: Option<u32>,
+) -> Result<JavaReport, Error> {
     let origin = JavaOrigin::Instance;
     let exe = crate::java::path::normalize(&path).map_err(|r| unusable(&path, origin, r))?;
-    crate::java::check(&exe, required_major)
+    crate::java::check(&app, &exe, required_major)
         .await
         .map_err(|r| unusable(&exe.to_string_lossy(), origin, r))
 }
@@ -134,7 +138,7 @@ pub async fn set_instance_java(
             let exe =
                 crate::java::path::normalize(&path).map_err(|r| unusable(&path, origin, r))?;
             let required = requirement(&app, &id).await?;
-            let report = crate::java::check(&exe, required)
+            let report = crate::java::check(&app, &exe, required)
                 .await
                 .map_err(|r| unusable(&exe.to_string_lossy(), origin, r))?;
             (
@@ -200,7 +204,7 @@ pub async fn set_java_default(
     let (row, report) = match path {
         Some(raw) => {
             let exe = crate::java::path::normalize(&raw).map_err(|r| unusable(&raw, origin, r))?;
-            let report = crate::java::check(&exe, Some(major))
+            let report = crate::java::check(&app, &exe, Some(major))
                 .await
                 .map_err(|r| unusable(&exe.to_string_lossy(), origin, r))?;
             (
