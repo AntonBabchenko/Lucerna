@@ -36,6 +36,8 @@ mod worlds;
 pub use worlds::*;
 mod servers;
 pub use servers::*;
+mod server_match;
+pub use server_match::*;
 mod playtime;
 pub use playtime::*;
 mod mods;

@@ -455,6 +455,9 @@ pub enum Error {
     #[error("Dependency {project_ref} could not be resolved for this MC + loader")]
     ModsDependencyUnresolvable { project_ref: String },
 
+    #[error("The mods of the profile or of the server changed since they were compared")]
+    ServerMatchStale,
+
     #[error("Cannot place {filename}: a different file with this name already exists")]
     ModsFilenameConflict {
         filename: String,

@@ -1,12 +1,27 @@
 <script lang="ts">
   import { t } from '$lib/i18n';
   import { serverState } from '$lib/servers/server-state.svelte';
-  import type { FirewallState, ServerConnectivity, ServerPublicAddress } from '$lib/ipc/bindings';
+  import type {
+    FirewallState,
+    InstanceWithStatus,
+    ServerConnectivity,
+    ServerPublicAddress,
+  } from '$lib/ipc/bindings';
+  import ServerCompareDialog from '$lib/servers/compare/ServerCompareDialog.svelte';
+  import { modCapable } from '$lib/servers/core-display';
   import { formatError } from '$lib/ipc/format-error';
   import BusyButton from '$lib/ui/BusyButton.svelte';
   import { Icon } from '$lib/ui/icons';
 
-  let { serverId }: { serverId: string } = $props();
+  let { serverId, instances }: { serverId: string; instances: InstanceWithStatus[] } = $props();
+
+  // A profile can be compared only with a server that runs mods and whose
+  // Minecraft version is recorded (an old import may lack it).
+  const server = $derived(serverState.list.find((s) => s.id === serverId) ?? null);
+  const comparable = $derived(
+    server !== null && modCapable(server.loader) && server.mc_version.trim() !== '',
+  );
+  let comparing = $state(false);
 
   let snapshot = $state<ServerConnectivity | null>(null);
   // Public-address snapshot (#6): public IP + port-forward guidance for the
@@ -269,4 +284,25 @@
       </div>
     {/if}
   </div>
+
+  {#if comparable}
+    <div class="mt-1 flex items-center gap-3 border-t border-border-subtle pt-3">
+      <div class="min-w-0">
+        <p class="text-sm text-primary">{$t('servers.compare.cardTitle')}</p>
+        <p class="text-xs text-muted">{$t('servers.compare.cardText')}</p>
+      </div>
+      <button
+        type="button"
+        class="btn-secondary btn-sm ml-auto shrink-0 whitespace-nowrap"
+        data-testid="server-compare-open"
+        onclick={() => (comparing = true)}
+      >
+        {$t('servers.compare.cardButton')}
+      </button>
+    </div>
+  {/if}
 </div>
+
+{#if comparing && server}
+  <ServerCompareDialog {server} {instances} onClose={() => (comparing = false)} />
+{/if}

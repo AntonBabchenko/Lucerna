@@ -13,6 +13,7 @@
   import { locale, t } from '$lib/i18n';
   import { formatSize } from '$lib/format/size';
   import { formatDateTime } from '$lib/format/date-time';
+  import { modBrowserNav } from '$lib/settings/state.svelte';
   import LogDiagnosisBanner from '$lib/logs/LogDiagnosisBanner.svelte';
   import { latestDiagnosis, refreshDiagnosis } from '$lib/logs/log-diagnosis.svelte';
   import {
@@ -1238,7 +1239,17 @@
         <!-- Main content area -->
         <section class="flex-1 flex flex-col overflow-hidden">
           <!-- Latest-log diagnosis banner: always bound to latest, independent of selected file -->
-          <LogDiagnosisBanner {instanceId} {instanceName} {mcVersion} {loader} {gameRunning} />
+          <LogDiagnosisBanner
+            {instanceId}
+            {instanceName}
+            {mcVersion}
+            {loader}
+            {gameRunning}
+            onSearchAddons={(query) => {
+              open = false;
+              modBrowserNav.value = { view: 'browse', query };
+            }}
+          />
           <!-- Journal correlation: what changed shortly before THIS log. Shown
              only where it earns its space — a diagnosed log or a crash report.
              Renders nothing when the journal has no in-window change. -->

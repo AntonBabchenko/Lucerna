@@ -48,15 +48,15 @@ export const DIAGNOSIS_COPY: Record<string, DiagnosisCopyKeys> = {
     explanation: 'logs.diagnosis.patterns.diskFull.explanation',
     recommendation: 'logs.diagnosis.patterns.diskFull.recommendation',
   },
-  'server-missing-mods': {
-    title: 'logs.diagnosis.patterns.serverMissingMods.title',
-    explanation: 'logs.diagnosis.patterns.serverMissingMods.explanation',
-    recommendation: 'logs.diagnosis.patterns.serverMissingMods.recommendation',
+  'server-mod-mismatch': {
+    title: 'logs.diagnosis.patterns.serverModMismatch.title',
+    explanation: 'logs.diagnosis.patterns.serverModMismatch.explanation',
+    recommendation: 'logs.diagnosis.patterns.serverModMismatch.recommendation',
   },
-  'client-extra-mods': {
-    title: 'logs.diagnosis.patterns.clientExtraMods.title',
-    explanation: 'logs.diagnosis.patterns.clientExtraMods.explanation',
-    recommendation: 'logs.diagnosis.patterns.clientExtraMods.recommendation',
+  'server-mod-check-dropped': {
+    title: 'logs.diagnosis.patterns.serverModCheckDropped.title',
+    explanation: 'logs.diagnosis.patterns.serverModCheckDropped.explanation',
+    recommendation: 'logs.diagnosis.patterns.serverModCheckDropped.recommendation',
   },
   'create-goggle-overlay-crash': {
     title: 'logs.diagnosis.patterns.createGoggleOverlayCrash.title',

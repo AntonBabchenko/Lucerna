@@ -71,12 +71,15 @@ export function __resetDeferredRepairsForTest(): void {
   seq = 0;
 }
 
-/** Apply every queued repair (serially). Call on processExited. */
-export async function drainDeferredRepairs(): Promise<void> {
-  if (queue.length === 0) return;
-  const pending = queue;
-  queue = [];
+/** Apply the repairs queued for `instanceId`, one after another. Call when its
+ *  game closes: another profile's game may still be running, and its repairs
+ *  would be refused and lost. Resolves to how many were tried. */
+export async function drainDeferredRepairs(instanceId: string): Promise<number> {
+  const pending = queue.filter((q) => q.instanceId === instanceId);
+  if (pending.length === 0) return 0;
+  queue = queue.filter((q) => q.instanceId !== instanceId);
   for (const e of pending) {
     await runOne(e);
   }
+  return pending.length;
 }

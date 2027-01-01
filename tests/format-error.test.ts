@@ -458,6 +458,7 @@ describe('formatError', () => {
         source: 'curseforge',
         project_id: '1',
       },
+      server_match_stale: { kind: 'server_match_stale' },
       mods_not_found: { kind: 'mods_not_found', source: 'modrinth' },
       mod_version_not_for_instance: {
         kind: 'mod_version_not_for_instance',

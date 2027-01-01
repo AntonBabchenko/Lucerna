@@ -1263,9 +1263,12 @@
           user_requested: event.payload.user_requested,
           log_path: event.payload.log_path,
         });
-        // Apply any repairs the user queued while the game was running (their
-        // files were locked); now the instance is free. Global drain.
-        void drainDeferredRepairs();
+        // Apply any repairs the user queued while this game was running (their
+        // files were locked); now the instance is free. A repair can settle the
+        // log's diagnosis, so read it again once they are through.
+        void drainDeferredRepairs(id).then((applied) => {
+          if (applied > 0 && activeInstance?.id === id) void refreshDiagnosis(id);
+        });
         // Instance list carries persisted per-instance status → always refresh.
         void refreshInstances();
 

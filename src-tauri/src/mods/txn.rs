@@ -76,6 +76,8 @@ pub enum TxnKind {
     },
     /// A one-time copy of mod data from another instance (`instances::transfer`).
     DataCopy { source: String },
+    /// Mods brought in line with an own server (`servers_runtime::match_client`).
+    ServerMatch { server: String },
 }
 
 /// What closing does with the files a transaction set aside in `files/`.

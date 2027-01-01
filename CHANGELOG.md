@@ -30,6 +30,11 @@ behaviour is worth knowing, it is stated as a property of the feature under
   pack's mods, the ones you added and the libraries, and you can make groups of
   your own. A group of yours turns on or off as a whole, and Lucerna asks first
   when other mods need it.
+- **See which mods don't match the server.** When a server refuses you over mods,
+  the Logs window lists them with a button for each: install, switch the version,
+  enable or disable. For your own server Lucerna compares both sides and copies
+  what is missing from it; "Compare with a profile…" on the server's Overview does
+  that before you join.
 
 ### Security
 

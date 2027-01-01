@@ -2658,6 +2658,22 @@ pub async fn mods_update_one(
     target: ModVersion,
     allow_off_platform: bool,
 ) -> crate::error::Result<crate::mods::platform::InstallSummary> {
+    let target = VersionRef {
+        source: target.source,
+        project_id: target.project_id,
+        version_id: target.version_id,
+    };
+    update_mod_to(app, instance_id, old_sha1, target, allow_off_platform).await
+}
+
+/// The body of [`mods_update_one`], for a caller that knows the version by its id.
+pub(crate) async fn update_mod_to(
+    app: tauri::AppHandle,
+    instance_id: String,
+    old_sha1: String,
+    target_ref: VersionRef,
+    allow_off_platform: bool,
+) -> crate::error::Result<crate::mods::platform::InstallSummary> {
     // Held across the download and the swap: an exclusive claim taken between
     // them would rewrite `mods/` while this removes the old jar.
     let write = crate::instances::maintenance::claim_shared_write(&instance_id)?;
@@ -2672,12 +2688,7 @@ pub async fn mods_update_one(
             // not list for this instance is refused unless the user agreed, and
             // from here on `target` is the PLATFORM'S record of that id — not
             // whatever the caller sent.
-            let mut platform = platform_for(target.source);
-            let target_ref = VersionRef {
-                source: target.source,
-                project_id: target.project_id.clone(),
-                version_id: target.version_id.clone(),
-            };
+            let mut platform = platform_for(target_ref.source);
             let target = find_version(
                 &mut platform,
                 &target_ref,

@@ -226,6 +226,10 @@
     const nav = modBrowserNav.value;
     if (nav === null) return;
     untrack(() => {
+      if (nav.query !== undefined) {
+        selectKind('mod');
+        browseSeedQuery = nav.query;
+      }
       selectView(nav.view);
       if (nav.view === 'installed') requestedFilter = nav.filter ?? null;
     });

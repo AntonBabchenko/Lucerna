@@ -79,45 +79,21 @@ async fn apply_live_suppression(
     path: &std::path::Path,
     diag: crate::logs::diagnose::Diagnosis,
 ) -> Result<Option<crate::logs::diagnose::Diagnosis>, crate::error::Error> {
-    // Stale-log guard: the missing-mods diagnosis is driven by historical log
-    // text that never changes. If the user has since installed the cited mods,
-    // suppress the now-resolved warning instead of nagging on the old log.
-    if diag.pattern_id == "server-missing-mods" {
-        let log = crate::logs::read::read_with_cap(path, 1024 * 1024)?;
-        let cited = crate::logs::diagnose::server_mods::parse_server_mod_rejection(&log);
-        if !cited.is_empty() {
-            let inst_root = instance_root(app, instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            if crate::mods::cited_resolve::unsatisfied_cited(&cited, &installed).is_empty() {
-                return Ok(None);
-            }
-        }
+    use crate::logs::diagnose::patterns::{SERVER_MOD_CHECK_DROPPED, SERVER_MOD_MISMATCH};
+    if diag.pattern_id == SERVER_MOD_MISMATCH {
+        // Nothing named is left to settle, or the line that matched names no mod.
+        let open = server_refusal_at(app, instance_id, path)
+            .await?
+            .is_some_and(|r| !r.mods.is_empty());
+        return Ok(open.then_some(diag));
     }
-    // Symmetric guard for the inverse case: once the blocking mods are disabled
-    // (or removed), there's nothing left to act on — suppress the stale warning
-    // instead of nagging on the historical log.
-    if diag.pattern_id == "client-extra-mods" {
-        let log = crate::logs::read::read_with_cap(path, 1024 * 1024)?;
-        let ids = crate::logs::diagnose::server_mods::parse_blocking_client_mods(&log);
-        // Only suppress when blocking ids were actually parsed: an empty parse
-        // means the log doesn't truly match (e.g. truncated below the terminator),
-        // so leave the advisory rather than hide it. `build_repair_plan` returns
-        // `None` for an empty ids set, so the Fix button won't appear regardless.
-        if !ids.is_empty() {
-            let inst_root = instance_root(app, instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            // The emptiness check only needs the blocking list, not `breaks`, so
-            // an empty deps map is fine here (no jar reads at diagnose time).
-            if crate::logs::diagnose::repair::build_blocking_mods(
-                &ids,
-                &installed,
-                &std::collections::HashMap::new(),
-            )
-            .is_empty()
-            {
-                return Ok(None);
-            }
-        }
+    if diag.pattern_id == SERVER_MOD_CHECK_DROPPED {
+        // Nobody is named, so only an own server leaves something to do: compare.
+        let own = server_refusal_at(app, instance_id, path)
+            .await?
+            .is_some_and(|r| r.own_server.is_some());
+        let repair = own.then_some(crate::logs::diagnose::repair::RepairKind::MatchServerMods);
+        return Ok(Some(crate::logs::diagnose::Diagnosis { repair, ..diag }));
     }
     Ok(Some(diag))
 }
@@ -325,69 +301,6 @@ pub async fn build_repair_plan(
             enrich_swap_targets(&mut candidates, &installed, &instance).await;
             Ok(Some(RepairPlan::ResolveConflict { candidates }))
         }
-        RepairKind::InstallMissingMods => {
-            use crate::logs::diagnose::server_mods::parse_server_mod_rejection;
-            let cited = parse_server_mod_rejection(&log);
-            if cited.is_empty() {
-                return Ok(None);
-            }
-            let inst_root = instance_root(&app, &instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            // Drop mods the user has since installed — the reject log is
-            // historical and never changes, so without this the card keeps
-            // re-offering a mod that's already present. All satisfied → no card.
-            let cited = crate::mods::cited_resolve::unsatisfied_cited(&cited, &installed);
-            if cited.is_empty() {
-                return Ok(None);
-            }
-            let modrinth = platform_for(crate::mods::platform::ModSource::Modrinth);
-            let curseforge = platform_for(crate::mods::platform::ModSource::Curseforge);
-            let mods = crate::mods::cited_resolve::resolve(
-                &cited,
-                &instance.mc_version,
-                instance.loader,
-                modrinth.as_ref(),
-                curseforge.as_ref(),
-                &installed,
-            )
-            .await;
-            Ok(Some(RepairPlan::InstallMissingMods { mods }))
-        }
-        RepairKind::DisableBlockingMods => {
-            use crate::logs::diagnose::server_mods::parse_blocking_client_mods;
-            let ids = parse_blocking_client_mods(&log);
-            if ids.is_empty() {
-                return Ok(None);
-            }
-            let inst_root = instance_root(&app, &instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            // Read each enabled mod's jar-declared dependencies so the card can
-            // warn when disabling a blocking mod would break a mod that needs it.
-            // (The recorded `requires` registry is too sparse to rely on — it
-            // only records install-time pulls; jars carry the real declarations,
-            // same as FML reads at load.)
-            let mods_dir = crate::mods::installed::mods_dir(&inst_root);
-            let mut declared_deps: std::collections::HashMap<String, Vec<String>> =
-                std::collections::HashMap::new();
-            for m in installed.iter().filter(|m| m.enabled) {
-                if let Ok(bytes) = tokio::fs::read(mods_dir.join(&m.filename)).await {
-                    if let Ok(deps) = crate::mods::local::read_jar_dependency_ids(&bytes) {
-                        if !deps.is_empty() {
-                            declared_deps.insert(m.sha1.clone(), deps);
-                        }
-                    }
-                }
-            }
-            let mods = crate::logs::diagnose::repair::build_blocking_mods(
-                &ids,
-                &installed,
-                &declared_deps,
-            );
-            if mods.is_empty() {
-                return Ok(None);
-            }
-            Ok(Some(RepairPlan::DisableBlockingMods { mods }))
-        }
         RepairKind::InstallFixMod => {
             use crate::logs::diagnose::fixmods::{fix_mod_for, pin_for};
             let Some(fix) = fix_mod_for(&diag.pattern_id) else {
@@ -422,6 +335,8 @@ pub async fn build_repair_plan(
         // Server-side client-only-mod removal is handled by the dedicated
         // server_remove_mods command, not this instance repair pipeline.
         RepairKind::RemoveClientServerMods => Ok(None),
+        // Not one plan but one answer per mod: `read_server_refusal`.
+        RepairKind::MatchServerMods => Ok(None),
     }
 }
 
@@ -448,6 +363,20 @@ async fn latest_diagnosed_log(
         }
     }
     Ok(None)
+}
+
+/// Is the latest diagnosable log a refusal that named mods?
+async fn latest_is_refusal(app: &tauri::AppHandle, instance_id: &str) -> bool {
+    match latest_diagnosed_log(app, instance_id).await {
+        Ok(found) => found.is_some_and(|(_, diag)| {
+            diag.pattern_id == crate::logs::diagnose::patterns::SERVER_MOD_MISMATCH
+        }),
+        // Could not tell: the log is then not marked, and the notice stays.
+        Err(e) => {
+            crate::diag!("[repair] the latest log could not be read: {e}");
+            true
+        }
+    }
 }
 
 /// Signature of the latest diagnosable log, or `None` when none matches.
@@ -540,6 +469,14 @@ pub async fn execute_repair(
     // its own without refusing this one.
     let write = crate::instances::maintenance::claim_shared_write(&instance_id)?;
 
+    // A mod settled on its own says nothing about the others the server named, and
+    // the live check drops each one as it is settled: only the whole set marks
+    // the log as dealt with.
+    let settles_log = !matches!(
+        choice,
+        RepairChoice::EnableMod { .. } | RepairChoice::SwapVersion { .. }
+    ) && !matches!(choice, RepairChoice::DisableMod { .. } if latest_is_refusal(&app, &instance_id).await);
+
     match choice {
         RepairChoice::RaiseHeap { to_mb } => {
             crate::instances::set_instance_memory(&app, &instance_id, to_mb)?;
@@ -570,6 +507,29 @@ pub async fn execute_repair(
                     ),
                 );
             }
+        }
+        RepairChoice::EnableMod { sha1 } => {
+            let inst_root = instance_root(&app, &instance_id)?;
+            let identity = mod_identity(&inst_root, &sha1).await;
+            crate::mods::install::enable(&inst_root, &sha1).await?;
+            if let Some((name, version)) = identity {
+                crate::journal::record(
+                    &inst_root,
+                    crate::journal::content_versioned(
+                        crate::journal::ContentAction::ModEnabled,
+                        name,
+                        version,
+                        None,
+                    ),
+                );
+            }
+        }
+        RepairChoice::SwapVersion { old_sha1, target } => {
+            // `false`: only versions made for this instance are ever offered.
+            update_mod_to(app.clone(), instance_id.clone(), old_sha1, target, false).await?;
+        }
+        RepairChoice::MatchServer { server_id, change } => {
+            match_server(&app, &instance_id, &server_id, &change).await?;
         }
         RepairChoice::Reinstall { old_sha1, target } => {
             let inst_root = instance_root(&app, &instance_id)?;
@@ -628,7 +588,12 @@ pub async fn execute_repair(
     // Remember that this latest log has been acted on so the banner/indicator
     // self-suppresses until the next run rotates the log. Best-effort: a failure
     // to record must not fail the (already-applied) repair.
-    if let Ok(Some(sig)) = latest_diagnosable_signature(&app, &instance_id).await {
+    let signature = if settles_log {
+        latest_diagnosable_signature(&app, &instance_id).await
+    } else {
+        Ok(None)
+    };
+    if let Ok(Some(sig)) = signature {
         let _ = crate::instances::set_instance_handled_log_sig(&app, &instance_id, Some(sig));
     }
     drop(write);

@@ -61,7 +61,12 @@ describe('deferred-repairs', () => {
     expect(isDeferred('i-def', 'b')).toBe(true);
     expect(pushSuccess).toHaveBeenCalledTimes(1); // queued toast
 
-    await drainDeferredRepairs();
+    // Another profile's game closed: this one may still be running.
+    expect(await drainDeferredRepairs('i-other')).toBe(0);
+    expect(executeRepair).not.toHaveBeenCalled();
+    expect(isDeferred('i-def', 'b')).toBe(true);
+
+    expect(await drainDeferredRepairs('i-def')).toBe(1);
     expect(executeRepair).toHaveBeenCalledWith('i-def', choice);
     expect(isDeferred('i-def', 'b')).toBe(false);
     expect(isCompleted('i-def', 'b')).toBe(true);
