@@ -29,6 +29,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Shared game options on Minecraft 26.4 and 26.4.1.** They were refused there as
   too new. The new "Improved Fog" setting is shared too, and the key for the Social
   Interactions screen carries over to its new name, Other Players.
+- **Vulkan crashes explained (Minecraft 26.2 and newer).** Lucerna now recognises a
+  mod that needs OpenGL, a graphics card that stopped responding, and a game that
+  found no working graphics. Where OpenGL can help, one button switches the instance
+  to it in the game's own settings.
 
 ### Fixed
 

@@ -69,6 +69,23 @@ pub fn latest_crash(
     crate::logs::files::latest_crash(&app, &instance_id)
 }
 
+/// Whether the Vulkan crash in the log at `path` may offer the switch to OpenGL.
+fn opengl_offer(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    path: &std::path::Path,
+) -> Result<crate::graphics_backend::Offer, crate::error::Error> {
+    let mc_dir = instance_root(app, instance_id)?.join(".minecraft");
+    let preference = crate::graphics_backend::read(&mc_dir)
+        .inspect_err(|e| crate::diag!("diagnosis: cannot read the graphics setting: {e}"))
+        .ok();
+    let files = crate::logs::files::list_log_files(app, instance_id)?;
+    Ok(crate::graphics_backend::offer(
+        preference,
+        crate::graphics_backend::startup(&files, path),
+    ))
+}
+
 /// Apply the live "is this still a real problem?" guards to a freshly-matched
 /// diagnosis. Returns `None` when the problem has since been resolved by the
 /// user (cited mods installed / blocking mods disabled). Patterns without a
@@ -77,8 +94,15 @@ async fn apply_live_suppression(
     app: &tauri::AppHandle,
     instance_id: &str,
     path: &std::path::Path,
-    diag: crate::logs::diagnose::Diagnosis,
+    mut diag: crate::logs::diagnose::Diagnosis,
 ) -> Result<Option<crate::logs::diagnose::Diagnosis>, crate::error::Error> {
+    if diag.repair == Some(crate::logs::diagnose::repair::RepairKind::SwitchToOpengl) {
+        match opengl_offer(app, instance_id, path)? {
+            crate::graphics_backend::Offer::Switch => {}
+            crate::graphics_backend::Offer::AdviceOnly => diag.repair = None,
+            crate::graphics_backend::Offer::Settled => return Ok(None),
+        }
+    }
     // Stale-log guard: the missing-mods diagnosis is driven by historical log
     // text that never changes. If the user has since installed the cited mods,
     // suppress the now-resolved warning instead of nagging on the old log.
@@ -422,6 +446,11 @@ pub async fn build_repair_plan(
         // Server-side client-only-mod removal is handled by the dedicated
         // server_remove_mods command, not this instance repair pipeline.
         RepairKind::RemoveClientServerMods => Ok(None),
+        RepairKind::SwitchToOpengl => {
+            let offer = opengl_offer(&app, &instance_id, &path_buf)?;
+            Ok((offer == crate::graphics_backend::Offer::Switch)
+                .then_some(RepairPlan::SwitchToOpengl))
+        }
     }
 }
 
@@ -534,6 +563,12 @@ pub async fn execute_repair(
     if crate::launch::spawn::is_any_running() || crate::launch::spawn::is_any_starting() {
         return Err(crate::error::Error::InstanceBusy);
     }
+    // First, because the `options.txt` writer takes the instance's exclusive
+    // claim, which the shared one below would refuse.
+    if matches!(choice, RepairChoice::SwitchToOpengl) {
+        let mc_dir = instance_root(&app, &instance_id)?.join(".minecraft");
+        crate::graphics_backend::switch_to_opengl(&mc_dir, &instance_id)?;
+    }
     // The instance's shared maintenance claim for the repair: DisableMod,
     // Reinstall and InstallFixMod write `mods/` and the registry exactly as the
     // Mods view's toggle and install do, so a long operation holding the
@@ -624,6 +659,11 @@ pub async fn execute_repair(
             };
             // `false`: a log repair is not a confirmation of an off-platform build.
             mods_install_with_deps(app.clone(), instance_id.clone(), target, vec![], false).await?;
+        }
+        // Written above, before the shared claim; here it is checked.
+        RepairChoice::SwitchToOpengl => {
+            let mc_dir = instance_root(&app, &instance_id)?.join(".minecraft");
+            crate::graphics_backend::confirm_opengl(&mc_dir)?;
         }
     }
 

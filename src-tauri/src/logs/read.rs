@@ -26,6 +26,25 @@ pub fn read_with_cap(path: &Path, max_bytes: u64) -> Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// The first `max_bytes` of a log, decompressed: how the session began, which
+/// [`read_with_cap`] cuts off once a plain file outgrows its cap.
+pub fn read_start(path: &Path, max_bytes: u64) -> Result<String> {
+    let cap = clamp_cap(max_bytes);
+    let bytes = if is_gzipped(path) {
+        read_gz(path, cap)?
+    } else {
+        let io = |e| Error::io(path.display().to_string(), e);
+        let mut buf = Vec::new();
+        std::fs::File::open(path)
+            .map_err(io)?
+            .take(cap)
+            .read_to_end(&mut buf)
+            .map_err(io)?;
+        buf
+    };
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 pub fn clamp_cap(max_bytes: u64) -> u64 {
     if max_bytes == 0 {
         return DEFAULT_CAP_BYTES;
