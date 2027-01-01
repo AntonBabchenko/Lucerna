@@ -13,6 +13,7 @@
   import { listenUntilDestroyed } from '$lib/ipc/listen';
   import { disableMods } from '$lib/mods/mod-ops.svelte';
   import BusyButton from '$lib/ui/BusyButton.svelte';
+  import Spinner from '$lib/ui/Spinner.svelte';
   import StatusMessage from '$lib/ui/StatusMessage.svelte';
   import { type ResultRow, resultView } from './bisect-view';
 
@@ -148,6 +149,9 @@
       </li>
     {/each}
   </ul>
+{/if}
+{#if view.rows.length > 0 && enabled === null && listError === null}
+  <Spinner size="sm" labelPlacement="right" label={$t('common.loading')} class="text-secondary" />
 {/if}
 <StatusMessage message={listError} tone="warning" />
 

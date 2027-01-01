@@ -258,6 +258,7 @@ describe('the result', () => {
       shared_partner: [mod('B')],
     });
     expect(keys(end)).toEqual(['bisect.result.several', 'bisect.result.shared']);
+    expect(resultView(end, 0).lines[0]?.values).toEqual({ mods: 'A, C' });
     expect(rows(end)).toEqual([
       ['B', true],
       ['A', true],

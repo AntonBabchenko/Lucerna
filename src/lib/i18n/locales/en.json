@@ -5238,7 +5238,7 @@
       "couldNotTellTitle": "Lucerna can't tell",
       "one": "Without {mod} the problem is gone.",
       "alone": "{mod} breaks the game by itself, without a conflict with another mod.",
-      "several": "The problem goes away when all of these are off.",
+      "several": "The problem goes away when all of these are off: {mods}.",
       "group": "{count, plural, one {# mod is} other {# mods are}} left that can't be told apart: with some of them off, the game crashed in a different way.",
       "pair": "The problem appears only when {mod} and {other} are on together.",
       "together": "The problem appears when {mod} and {other} are on together.",
@@ -5261,7 +5261,7 @@
       "gone": "No longer installed",
       "show": "Show in the list",
       "showAria": "Show {mod} in the list",
-      "partnerOffer": "It may break only together with another mod. Finding out takes about {count, plural, one {# more launch} other {# more launches}}.",
+      "partnerOffer": "It may be a conflict with another mod. Finding out takes about {count, plural, one {# more launch} other {# more launches}}.",
       "askPartner": "Look for a conflict",
       "startOver": "Start over"
     },

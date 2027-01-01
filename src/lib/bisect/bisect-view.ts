@@ -216,7 +216,11 @@ function foundView(end: Found): ResultView {
   if (cure === 'unchecked') {
     lines.push({ key: 'bisect.result.unchecked', values: { mod } });
   } else if (many) {
-    lines.push({ key: 'bisect.result.several' });
+    // By name: the rows below can hold the other side of a conflict too.
+    lines.push({
+      key: 'bisect.result.several',
+      values: { mods: mod },
+    });
   } else if (only && !only.group) {
     lines.push(...oneCause(only, mod));
   }
