@@ -20,7 +20,8 @@ use specta::Type;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const MANIFEST_URL: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
+pub(crate) const MANIFEST_URL: &str =
+    "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
 const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq, Eq)]
@@ -43,6 +44,10 @@ pub struct VersionEntry {
     /// URL to the per-version JSON. Stored so slice 4 doesn't have to
     /// re-fetch the manifest to know where to install from.
     pub url: String,
+    /// SHA-1 of that JSON; it changes when Mojang re-issues the version. Empty
+    /// when the list gives none.
+    #[serde(skip)]
+    pub sha1: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -56,6 +61,8 @@ struct RawEntry {
     #[serde(rename = "type")]
     version_type: String,
     url: String,
+    #[serde(default)]
+    sha1: String,
     #[serde(rename = "releaseTime")]
     release_time: String,
 }
@@ -117,6 +124,7 @@ fn parse_and_sort(raw: RawManifest) -> Vec<VersionEntry> {
                 version_type,
                 release_date: r.release_time,
                 url: r.url,
+                sha1: r.sha1,
             })
         })
         .collect();
@@ -164,6 +172,7 @@ mod tests {
             id: id.into(),
             version_type: ty.into(),
             url: format!("https://example.com/{id}.json"),
+            sha1: String::new(),
             release_time: date.into(),
         }
     }

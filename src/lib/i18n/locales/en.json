@@ -375,6 +375,7 @@
         "notChanged": "Not changed. {reason}",
         "statusUnknown": "This instance isn't installed yet, so the Java it needs is unknown. Lucerna checks it at launch.",
         "gpuNote": "The graphics card choice in Lucerna's Settings → Game applies to Lucerna's Java only. For this Java, set it in Windows Settings → System → Display → Graphics.",
+        "mayBeExposed": "This Java may be vulnerable (CVE-2026-114938). Lucerna starts it with the vulnerable part switched off. To close the gap for good, update this Java.",
         "fileFilter": "Java executable",
         "savedMark": "Saved"
       }
@@ -930,6 +931,23 @@
     }
   },
   "launch": {
+    "prepare": {
+      "javaTitle": "Updating Java before the game starts",
+      "javaSkip": "Start on the old one",
+      "filesTitle": "Updating game files before the start",
+      "filesSkip": "Start without updating"
+    },
+    "java": {
+      "keptTitle": "Started on the old Java {version}",
+      "keptInUse": "Another game or server is using Lucerna's Java, so it was not updated. Lucerna updates it at the first launch after that one closes.",
+      "keptCheckFailed": "Lucerna could not check whether Mojang has a newer Java. It tries again at the next launch.",
+      "keptUpdateFailed": "The newer Java could not be installed. Lucerna tries again at the next launch.",
+      "keptUpdateFailedTo": "Java {available} could not be installed. Lucerna tries again at the next launch.",
+      "exposed": "This Java may be vulnerable (CVE-2026-114938). Lucerna started it with the vulnerable part switched off.",
+      "customTitle": "Your Java {version} may need an update",
+      "customUpdate": "You chose this Java yourself, so Lucerna does not update it: {path}",
+      "openSettings": "Java settings"
+    },
     "warning": {
       "title": "Launch another instance?",
       "launchAnyway": "Launch anyway",
@@ -4983,6 +5001,7 @@
   "tasks": {
     "kind": {
       "gameInstall": "Installing Minecraft",
+      "gamePrepare": "Getting ready to play",
       "modInstall": "Installing mods",
       "modUpdate": "Updating mods",
       "packImport": "Importing modpack",
@@ -5007,6 +5026,11 @@
       "game": "Game files"
     },
     "phase": {
+      "gamePrepare": {
+        "checking": "Checking for updates",
+        "gameFiles": "Updating game files",
+        "java": "Updating Java"
+      },
       "worldMigrate": {
         "moving": "Moving the world",
         "copying": "Copying files",

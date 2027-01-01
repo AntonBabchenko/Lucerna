@@ -48,7 +48,9 @@ pub struct AssetObject {
 }
 
 /// Fetch the asset index JSON (caches to `<assets>/indexes/<id>.json`)
-/// and download every missing object concurrently.
+/// and download every missing object concurrently. A new index replaces the
+/// cached one only after its objects are there: several versions share an index
+/// id, and a game must never start on an index whose files are missing.
 ///
 /// `on_progress(done, total, bytes_done)` is invoked after each object
 /// completes — the install orchestrator (Task 6) uses this to emit
@@ -72,20 +74,23 @@ pub async fn ensure_assets(
     let objects_dir = root.join("objects");
 
     let index_file = indexes_dir.join(format!("{}.json", asset_index.id));
-    if !file_matches_sha(&index_file, &asset_index.sha1).await {
+    let next_index = indexes_dir.join(format!("{}.json.next", asset_index.id));
+    let is_new = !file_matches_sha(&index_file, &asset_index.sha1).await;
+    if is_new && !file_matches_sha(&next_index, &asset_index.sha1).await {
         download_with_sha(
             app,
             &asset_index.url,
-            &index_file,
+            &next_index,
             &asset_index.sha1,
             "assets",
         )
         .await?;
     }
+    let read_from = if is_new { &next_index } else { &index_file };
 
-    let raw = tokio::fs::read(&index_file)
+    let raw = tokio::fs::read(read_from)
         .await
-        .map_err(|e| Error::io(index_file.display().to_string(), e))?;
+        .map_err(|e| Error::io(read_from.display().to_string(), e))?;
     let index: AssetIndex = serde_json::from_slice(&raw)
         .map_err(|e| Error::io(index_file.display().to_string(), format!("parse: {e}")))?;
 
@@ -155,6 +160,14 @@ pub async fn ensure_assets(
         // task to completion before surfacing the earliest failure.
         .try_collect::<Vec<()>>()
         .await?;
+    if is_new {
+        if let Err(e) = tokio::fs::rename(&next_index, &index_file).await {
+            // Another install with the same index renamed it first.
+            if !file_matches_sha(&index_file, &asset_index.sha1).await {
+                return Err(Error::io(index_file.display().to_string(), e));
+            }
+        }
+    }
     Ok(())
 }
 

@@ -81,11 +81,15 @@ pub(crate) async fn download_inner(
 ) -> Result<String> {
     crate::network::allowlist::check_url_allowed(url, initiator)?;
     // The constructor logs the failure with its whole cause chain.
-    let resp = http()
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| crate::network::failure::transport(initiator, "download", url, e))?;
+    let resp = if crate::network::cdn_key::wants_key(url) {
+        crate::network::cdn_key::get(url, initiator).await?
+    } else {
+        http()
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| crate::network::failure::transport(initiator, "download", url, e))?
+    };
 
     let status = resp.status();
     if !status.is_success() {

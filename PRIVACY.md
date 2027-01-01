@@ -125,7 +125,7 @@ deliberately. It is described in
   modpack browse and download.
 - **CurseForge.** `api.curseforge.com`, `edge.forgecdn.net`,
   `mediafilez.forgecdn.net` — same purpose. Uses a CurseForge API
-  key: release builds embed one at compile time so most users need
+  key, sent to the first two only: release builds embed one at compile time so most users need
   nothing, but you can supply your own key (stored in the OS keyring),
   which takes precedence when present.
 - **FTB (Feed The Beast) modpacks.** `api.modpacks.ch` (pack

@@ -45,6 +45,7 @@ const report = (path: string) => ({
   arch: 'x64',
   verdict: { kind: 'matches' as const },
   gpu_choice_ignored: false,
+  base64_guard: { flag: false, may_be_exposed: false },
 });
 const instance = (java: unknown) => ({ id: 'a', java }) as never;
 
@@ -120,6 +121,33 @@ describe('JavaPathField', () => {
     expect(
       await screen.findByRole('option', { name: /^Default \(follows Settings\)/ }),
     ).toBeTruthy();
+  });
+
+  // CVE-2026-114938: the verdict («fits») and the warning are two facts, side by side.
+  it('warns about a Java that may be vulnerable on this computer, beside its verdict', async () => {
+    setup({ kind: 'custom', path: '/opt/jdk-21/bin/java' });
+    vi.mocked(commands.javaCheck).mockResolvedValue({
+      status: 'ok',
+      data: {
+        ...report('/opt/jdk-21/bin/java'),
+        base64_guard: { flag: true, may_be_exposed: true },
+      },
+    });
+    expect(await screen.findByText(/may be vulnerable \(CVE-2026-114938\)/)).toBeTruthy();
+    expect(screen.getByText(/21\.0\.4/, { selector: 'p' })).toBeTruthy();
+  });
+
+  it('does not warn about a Java that is only started with the part switched off', async () => {
+    setup({ kind: 'custom', path: '/opt/jdk-21/bin/java' });
+    vi.mocked(commands.javaCheck).mockResolvedValue({
+      status: 'ok',
+      data: {
+        ...report('/opt/jdk-21/bin/java'),
+        base64_guard: { flag: true, may_be_exposed: false },
+      },
+    });
+    await screen.findByText(/21\.0\.4/, { selector: 'p' });
+    expect(screen.queryByText(/CVE-2026-114938/)).toBeNull();
   });
 
   it('choosing Default stores no choice of its own', async () => {

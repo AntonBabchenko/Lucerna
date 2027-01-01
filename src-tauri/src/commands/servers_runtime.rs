@@ -2079,6 +2079,8 @@ async fn provision_loader(
                 .await?
                 .component;
             crate::jre::ensure_jre(&component, app, |_, _, _| {}).await?;
+            // Until the installer is done, nothing may replace this runtime.
+            let _java_in_use = crate::jre::lease(&component);
             let java_bin = crate::jre::java_executable_path(&component, app)?;
             create::create_installer_server(base, file, &bytes, &java_bin, label).await?;
             // The install must leave one install Lucerna can start. Say so

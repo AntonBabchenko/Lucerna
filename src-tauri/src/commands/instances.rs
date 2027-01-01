@@ -29,6 +29,31 @@ pub async fn install_instance(
     .await
 }
 
+/// Bring Lucerna's Java and the version's files up to date before a launch.
+/// Never a reason not to launch: the caller launches whatever this answers.
+#[tauri::command]
+#[specta::specta]
+pub async fn prepare_launch(
+    app: tauri::AppHandle,
+    instance_id: String,
+    on_progress: tauri::ipc::Channel<crate::launch::prepare::PrepareProgress>,
+) -> Result<crate::launch::prepare::LaunchPreparation, crate::error::Error> {
+    crate::data_root::reject_if_root_unusable(&app)?;
+    crate::launch::prepare::prepare(&instance_id, &app, move |progress| {
+        // Nobody listens any more: the numbers are of no use then.
+        let _ = on_progress.send(progress);
+    })
+    .await
+}
+
+/// Start with what is installed instead of waiting for `prepare_launch`.
+#[tauri::command]
+#[specta::specta]
+pub async fn skip_launch_preparation(instance_id: String) -> Result<(), crate::error::Error> {
+    crate::launch::prepare::skip(&instance_id);
+    Ok(())
+}
+
 /// Launch the given instance. Assumes it is already installed (the UI
 /// only enables Play when `instance.ready == true`, which checks the
 /// effective version's profile JSON + parent MC client jar). Does NOT
@@ -100,7 +125,7 @@ pub async fn launch_instance(
     // Gate accounts Minecraft can't actually play with (e.g. an offline name it
     // rejects, like Cyrillic) — see ensure_account_launchable for the rationale.
     crate::accounts::ops::ensure_account_launchable(&account)?;
-    let pid = crate::launch::start(
+    let crate::launch::Started { pid, java_notice } = crate::launch::start(
         &instance,
         &effective_id,
         &account,
@@ -111,6 +136,17 @@ pub async fn launch_instance(
     .await?;
     // After the start, not before: a launch that then fails reports its own
     // error, and the user reads one message at a time.
+    if let Some(notice) = java_notice {
+        let event = super::JavaNoticed {
+            owner: super::JavaNoticeOwner::Instance {
+                id: instance_id.clone(),
+            },
+            notice,
+        };
+        if let Err(e) = event.emit(&app) {
+            crate::diag!("launch: could not announce the Java notice: {e}");
+        }
+    }
     if let Some(error) = not_renewed {
         let event = SignInNotRenewed {
             instance_id: instance_id.clone(),
@@ -236,15 +272,17 @@ pub async fn repair_instance(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<crate::verify::VerifyReport, crate::error::Error> {
-    // gates on ANY running instance: repair/verify touch SHARED libraries/versions dirs, not per-instance files
-    if crate::launch::spawn::is_any_running() {
-        return Err(crate::error::Error::InstanceBusy);
-    }
     // Mark repair-in-progress for the whole rewrite so a concurrent launch is
-    // rejected (closes the TOCTOU between the is_running() check above and the
-    // minutes-long file rewrite below). Also rejects a second concurrent repair.
+    // rejected. Also rejects a second concurrent repair.
     let _repair_guard =
         crate::verify::RepairGuard::acquire().ok_or(crate::error::Error::InstanceBusy)?;
+    // Gates on ANY instance: repair touches SHARED libraries/versions dirs, not
+    // per-instance files. Checked after the guard is up, while a launch and its
+    // preparation claim first and then look at the guard: one of the two always
+    // sees the other.
+    if crate::launch::spawn::is_any_running() || crate::launch::spawn::is_any_starting() {
+        return Err(crate::error::Error::InstanceBusy);
+    }
     let effective_id = resolve_instance_effective_id(&app, &instance_id)?;
     let (report, fixed) =
         crate::verify::repair_instance_report(&instance_id, &effective_id, &app).await?;

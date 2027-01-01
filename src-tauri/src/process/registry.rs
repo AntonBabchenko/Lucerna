@@ -141,6 +141,19 @@ impl<T> ProcessRegistry<T> {
             .is_empty()
     }
 
+    /// True iff an id other than `id` runs or is mid-start.
+    pub fn is_any_other_active(&self, id: &str) -> bool {
+        let running = self.running.lock().expect("registry running poisoned");
+        if running.keys().any(|k| k != id) {
+            return true;
+        }
+        self.starting
+            .lock()
+            .expect("registry starting poisoned")
+            .iter()
+            .any(|k| k != id)
+    }
+
     pub fn pid_of(&self, id: &str) -> Option<u32> {
         self.running
             .lock()

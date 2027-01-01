@@ -521,10 +521,6 @@ pub async fn execute_repair(
 ) -> Result<(), crate::error::Error> {
     use crate::logs::diagnose::repair::RepairChoice;
 
-    // gates on ANY running instance: repair/verify touch SHARED libraries/versions dirs, not per-instance files
-    if crate::launch::spawn::is_any_running() {
-        return Err(crate::error::Error::InstanceBusy);
-    }
     // Hold the repair guard for the whole rewrite. ReinstallLoader/Reinstall
     // write into the instance's shared library/jar dirs, so a concurrent
     // integrity repair must be excluded, and `launch_instance` reads this
@@ -532,6 +528,12 @@ pub async fn execute_repair(
     // repair on any instance. Dropped automatically on return.
     let _repair_guard =
         crate::verify::RepairGuard::acquire().ok_or(crate::error::Error::InstanceBusy)?;
+    // Gates on ANY instance: a repair touches SHARED libraries/versions dirs,
+    // not per-instance files. After the guard, as in `repair_instance`: a launch
+    // and its preparation claim first and look at the guard then.
+    if crate::launch::spawn::is_any_running() || crate::launch::spawn::is_any_starting() {
+        return Err(crate::error::Error::InstanceBusy);
+    }
     // The instance's shared maintenance claim for the repair: DisableMod,
     // Reinstall and InstallFixMod write `mods/` and the registry exactly as the
     // Mods view's toggle and install do, so a long operation holding the
