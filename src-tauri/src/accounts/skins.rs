@@ -79,16 +79,28 @@ fn profile_url(uuid_no_dashes: &str) -> String {
     )
 }
 
+/// Can Mojang have a profile for this UUID? Not for an offline account: its
+/// UUID is derived from the nickname (`offline::derive_offline_uuid`, version
+/// 3), while Mojang's own are random. Asking would only hand Mojang an
+/// identifier, so the answer is no for anything that is not a UUID as well.
+fn may_have_mojang_profile(uuid: &str) -> bool {
+    uuid::Uuid::parse_str(uuid).is_ok_and(|u| u.get_version_num() != 3)
+}
+
 /// Fetch the player's skin by UUID. Returns `Ok(None)` when there is no
-/// usable skin: the profile is absent (204 / non-2xx), carries no SKIN
+/// usable skin: the account is offline (nothing is requested then), the
+/// profile is absent (204 / non-2xx), carries no SKIN
 /// texture, or the texture itself is missing (non-2xx / empty body).
 /// `Err` only on a transport-level failure (no HTTP status received) — the
 /// orchestrator degrades that to `None` too.
 pub async fn fetch_skin(uuid: &str) -> Result<Option<AccountSkin>> {
+    if !may_have_mojang_profile(uuid) {
+        return Ok(None);
+    }
     let uuid_no_dashes = uuid.replace('-', "");
     let url = profile_url(&uuid_no_dashes);
     let resp = crate::network::request::get(&url, &[], "account_skin").await?;
-    // 204 (no such profile / offline UUID), empty body, or any non-2xx → no skin.
+    // 204 (no such profile), empty body, or any non-2xx → no skin.
     if resp.status == 204 || resp.body.is_empty() || !(200..300).contains(&resp.status) {
         return Ok(None);
     }
@@ -287,6 +299,26 @@ mod tests {
                 .unwrap(),
             vec![1u8, 2, 3, 4]
         );
+    }
+
+    #[tokio::test]
+    async fn fetch_skin_asks_nothing_for_an_offline_account() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(204))
+            .mount(&server)
+            .await;
+        let _seam = crate::test_seam::scope(&[
+            ("LUCERNA_EXTRA_ALLOWED_HOSTS", "127.0.0.1, localhost"),
+            ("LUCERNA_SESSIONSERVER_URL_OVERRIDE", &server.uri()),
+        ]);
+
+        let offline = crate::accounts::offline::derive_offline_uuid("Steve").to_string();
+        for uuid in [offline.as_str(), &offline.replace('-', ""), "not-a-uuid"] {
+            assert_eq!(fetch_skin(uuid).await.unwrap(), None, "{uuid}");
+        }
+        let asked = server.received_requests().await.unwrap();
+        assert!(asked.is_empty(), "{asked:?}");
     }
 
     #[tokio::test]
