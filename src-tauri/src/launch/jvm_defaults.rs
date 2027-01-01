@@ -8,6 +8,8 @@
 //! environment is read before the command line. Two collectors would stop the
 //! JVM, so a player who chose one gets none from here.
 //! Heap sizes are never taken: memory is Lucerna's setting.
+//! ZGC and pre-touched memory take far more of it (4.1 GB instead of 2.4 GB with
+//! a 3.3 GB heap), so a computer with less than 16 GB keeps Java's own choice.
 //!
 //! Read from the VANILLA version JSON. The merged loader profile on disk does
 //! not carry the section.
@@ -23,6 +25,8 @@ pub struct Host<'a> {
     pub arch: &'a str,
     /// Major, minor, build. `None` when it could not be read.
     pub version: Option<[u32; 3]>,
+    /// The memory the system can use. `None` when it could not be read.
+    pub ram_mb: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -249,6 +253,13 @@ pub fn fits_java(running: Option<u32>, required: u32) -> bool {
     running == Some(required)
 }
 
+/// Whether the computer was sold with 16 GB or more. The system sees less than
+/// that, because integrated graphics keep a part, so the line is drawn at the
+/// most a 12 GB computer can have. Unknown memory counts as too little.
+fn enough_memory(ram_mb: Option<u64>) -> bool {
+    ram_mb.is_some_and(|mb| mb > 12 * 1024)
+}
+
 /// What the launch of `mc` puts in front of the heap and the player's own
 /// arguments. Any trouble means none, as before there were defaults, and the
 /// log says why: a version file this cannot read still starts.
@@ -274,12 +285,21 @@ pub async fn for_launch(
     match read {
         Ok(groups) => {
             let flags = select(groups, players);
-            if !flags.is_empty() {
-                crate::diag!(
-                    "launch: Minecraft JVM defaults for {mc}: {}",
-                    flags.join(" ")
-                );
+            if flags.is_empty() {
+                return flags;
             }
+            if !enough_memory(host.ram_mb) {
+                crate::diag!(
+                    "launch: no Minecraft JVM defaults for {mc}: they are for 16 GB of memory or more, this computer has {}",
+                    host.ram_mb
+                        .map_or_else(|| "an unknown amount".to_string(), |mb| format!("{mb} MB"))
+                );
+                return Vec::new();
+            }
+            crate::diag!(
+                "launch: Minecraft JVM defaults for {mc}: {}",
+                flags.join(" ")
+            );
             flags
         }
         Err(e) => {
@@ -313,6 +333,7 @@ mod tests {
         os: "windows",
         arch: "x64",
         version: Some([10, 0, 26300]),
+        ram_mb: Some(32_000),
     };
 
     fn flags(json: &str, host: &Host, players: &[&str]) -> Vec<String> {
@@ -374,6 +395,7 @@ mod tests {
                 os,
                 arch: "x64",
                 version: None,
+                ram_mb: None,
             };
             assert!(has(&flags(V26_4_1, &host, &[]), "-XX:+UseZGC"), "{os}");
         }
@@ -506,6 +528,32 @@ mod tests {
         assert!(launch("26.4.1", (Some(21), 25)).await.is_empty());
         for mc in ["broken", "missing"] {
             assert!(launch(mc, (Some(25), 25)).await.is_empty(), "{mc}");
+        }
+    }
+
+    /// Computers sold with 16 GB and up.
+    /// The system sees less than was sold: the graphics take a part.
+    #[tokio::test]
+    async fn only_a_computer_with_16_gb_or_more_gets_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("26.4.1")).unwrap();
+        std::fs::write(dir.path().join("26.4.1/26.4.1.json"), V26_4_1).unwrap();
+        for (ram_mb, given) in [
+            (Some(65_300), true),
+            (Some(16_384), true),
+            (Some(15_700), true),
+            // 16 GB with 2 GB and with 3 GB kept for the graphics.
+            (Some(14_200), true),
+            (Some(13_200), true),
+            // 12 GB, all of it and as the system usually sees it.
+            (Some(12_288), false),
+            (Some(11_900), false),
+            (Some(8_000), false),
+            (None, false),
+        ] {
+            let host = Host { ram_mb, ..WIN11 };
+            let got = for_launch(dir.path(), "26.4.1", &host, (Some(25), 25), &[]).await;
+            assert_eq!(!got.is_empty(), given, "{ram_mb:?}: {got:?}");
         }
     }
 

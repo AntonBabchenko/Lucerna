@@ -45,9 +45,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   pack's mods, the ones you added and the libraries, and you can make groups of
   your own. A group of yours turns on or off as a whole, and Lucerna asks first
   when other mods need it.
-- **Minecraft's own Java settings on 26.1 and newer.** An instance now starts with
-  the Java settings Mojang ships for its version, unless you gave it another Java
-  version. The memory and Java arguments you set still come first.
+- **Minecraft's own Java settings on 26.1 and newer.** On a computer with 16 GB of
+  memory or more, an instance now starts with the Java settings Mojang ships for its
+  version, unless you gave it another Java version. The memory and Java arguments you
+  set still come first.
 
 ### Fixed
 

@@ -590,10 +590,8 @@ pub async fn start(
     // extra args are sanitised here, at the point of use, so a stale or
     // hostile instance file cannot produce a JVM that refuses to start or an
     // unbounded/control-char arg blob.
-    let heap_mb = crate::launch::args::clamp_heap_mb(
-        instance.max_heap_mb,
-        crate::platform::total_system_ram_mb(),
-    );
+    let ram_mb = crate::platform::total_system_ram_mb();
+    let heap_mb = crate::launch::args::clamp_heap_mb(instance.max_heap_mb, ram_mb);
     // Initial heap (-Xms, when set) + max heap (-Xmx). Built by a pure helper so
     // the clamp (Xms never exceeds Xmx, or the JVM refuses to start) is unit
     // tested. Both go BEFORE the manifest's JVM args so a manifest flag can
@@ -610,6 +608,7 @@ pub async fn start(
             os,
             arch,
             version: crate::platform::os_version::windows(),
+            ram_mb,
         },
         (java.major, required),
         &players,
