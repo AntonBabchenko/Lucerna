@@ -215,6 +215,22 @@ describe('formatError', () => {
     expect(msg.toLowerCase()).toContain('disabled');
   });
 
+  it('says what is wrong with a friend’s file', () => {
+    const say = (e: object) => formatError(e as never);
+    expect(say({ kind: 'friend_file_invalid', entry: 'mods/a.jar', details: 'listed twice' })).toBe(
+      'Lucerna does not make files like this one: it was changed or damaged, and nothing was taken from it: mods/a.jar: listed twice',
+    );
+    expect(say({ kind: 'friend_file_too_new', version: 2 })).toBe(
+      'This file was made by a newer Lucerna. Update Lucerna and open it again.',
+    );
+    expect(say({ kind: 'friend_file_changed' })).toBe(
+      'The file changed after you opened it. Nothing was done: open it again to see what is in it now.',
+    );
+    expect(say({ kind: 'friend_name_taken', filename: 'a.jar' })).toBe(
+      'Your file “a.jar” has the same name as a different file in the friend’s set. Nothing was changed: remove or rename yours and try again.',
+    );
+  });
+
   it('formats mods_filename_conflict with the filename', () => {
     const msg = formatError({
       kind: 'mods_filename_conflict',
@@ -505,6 +521,10 @@ describe('formatError', () => {
       },
       content_update_unfinished: { kind: 'content_update_unfinished', folder: 'f' },
       modpack_invalid_archive: { kind: 'modpack_invalid_archive', details: 'd' },
+      friend_file_invalid: { kind: 'friend_file_invalid', entry: 'mods/a.jar', details: 'd' },
+      friend_file_too_new: { kind: 'friend_file_too_new', version: 2 },
+      friend_file_changed: { kind: 'friend_file_changed' },
+      friend_name_taken: { kind: 'friend_name_taken', filename: 'a.jar' },
       modpack_format_unknown: { kind: 'modpack_format_unknown' },
       import_url_invalid: { kind: 'import_url_invalid', reason: 'unsupported scheme' },
       import_url_unsupported_source: { kind: 'import_url_unsupported_source', platform: 'ftb' },
