@@ -98,6 +98,10 @@ const ALLOWLIST: &[&str] = &[
     // protects. Same class, same temp-then-rename shape, and the same per-write
     // sequence number as `mods/installed.rs` above.
     "mods/hash_cache.rs",
+    // `{instance}/lucerna/share.json` and its temp sibling: what a host remembers
+    // about the file it saved for a friend. The instance's METADATA directory, as
+    // above; temp, then rename.
+    "mods/modpack/friend/state.rs",
     // `{instance}/lucerna/trash/<token>/record.json` and its `json.tmp.<pid>.<seq>`
     // sibling — the undo record of a user-facing uninstall. Writes no content
     // bytes: the path is built from `installed::registry_dir(instance_root)`, the
@@ -120,6 +124,9 @@ const ALLOWLIST: &[&str] = &[
     // Same class, same `lucerna/` directory, same temp-then-rename shape as
     // `mods/hash_cache.rs`; never a path inside `.minecraft/`.
     "mods/holds.rs",
+    // `{instance}/lucerna/mod-groups.json` — the user's mod groups.
+    // Same class, same `lucerna/` directory, same temp-then-rename shape as `mods/holds.rs`.
+    "mods/groups.rs",
     // `{instance}/lucerna/cross-ids.json` — the installed jars' ids on the other platform.
     // Same class, same `lucerna/` directory, same temp-then-rename shape as `mods/holds.rs`;
     // never a path inside `.minecraft/`.

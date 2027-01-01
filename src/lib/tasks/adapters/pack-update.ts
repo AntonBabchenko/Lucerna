@@ -17,7 +17,9 @@
 // so a thrown error still lands the task in a terminal state instead of
 // wedging it as permanently running.
 
-import type { ModpackProgress, ProgressTick } from '$lib/ipc/bindings';
+import type { FriendUpdateResult } from '$lib/friend/update-runner';
+import { runFriendUpdate } from '$lib/friend/update-runner';
+import type { ModpackProgress, ProgressTick, TaskDetail } from '$lib/ipc/bindings';
 import type { UpdateOutcome, UpdateProgressCb } from '$lib/modpacks/update-runner';
 import { runUpdate } from '$lib/modpacks/update-runner';
 import { advanceProgressDisplay, canShowRate, emptyProgressDisplay, toTaskRate } from '../rate';
@@ -93,12 +95,48 @@ export async function applyModpackUpdate(
    *  from them (spec D4: in-screen indicators keep their numbers). */
   onProgress?: UpdateProgressCb,
 ): Promise<PackUpdateTaskOutcome> {
+  return runPackTask(
+    name,
+    instanceId,
+    (report) => runUpdate(instanceId, tempPath, newVersionId, backupWorlds, report),
+    onProgress,
+  );
+}
+
+/** Bring an instance to a friend's newer file as a `pack-update` task. */
+export async function applyFriendUpdate(
+  name: string,
+  instanceId: string,
+  path: string,
+  /** Of the file the user was shown: another one is refused. */
+  sha256: string,
+  opts: { backupWorlds: boolean; takeSenderSettings: boolean },
+  onProgress?: UpdateProgressCb,
+): Promise<FriendUpdateResult | { status: 'cancelled' }> {
+  return runPackTask(
+    name,
+    instanceId,
+    (report) => runFriendUpdate(instanceId, path, sha256, opts, report),
+    onProgress,
+  );
+}
+
+type PackTaskResult =
+  | { status: 'ok'; details: TaskDetail[] }
+  | { status: 'error'; message: string };
+
+async function runPackTask<T extends PackTaskResult>(
+  name: string,
+  instanceId: string,
+  run: (report: UpdateProgressCb) => Promise<T>,
+  onProgress?: UpdateProgressCb,
+): Promise<T | { status: 'error'; message: string } | { status: 'cancelled' }> {
   const id = `pack-update-${crypto.randomUUID()}`;
   let display = emptyProgressDisplay();
 
   try {
     // Gate: a second serial task queues here and this call does not
-    // proceed to `runUpdate` until the registry promotes it — see
+    // proceed to `run` until the registry promotes it — see
     // `registry.svelte.ts`'s `start()` doc comment.
     await start({
       id,
@@ -110,28 +148,22 @@ export async function applyModpackUpdate(
       lane: 'serial',
     });
 
-    const outcome = await runUpdate(
-      instanceId,
-      tempPath,
-      newVersionId,
-      backupWorlds,
-      (phase, bytes) => {
-        onProgress?.(phase, bytes);
-        const { phase: taskPhase, progress } = translateProgress(phase, bytes);
-        let rate = null;
-        if (progress !== null && canShowRate(progress)) {
-          display = advanceProgressDisplay(
-            display,
-            progress.current,
-            progress.total,
-            Date.now(),
-            RATE_REFRESH_MS,
-          );
-          rate = toTaskRate(display);
-        }
-        upsertProgress(id, { phase: taskPhase, progress, rate });
-      },
-    );
+    const outcome = await run((phase, bytes) => {
+      onProgress?.(phase, bytes);
+      const { phase: taskPhase, progress } = translateProgress(phase, bytes);
+      let rate = null;
+      if (progress !== null && canShowRate(progress)) {
+        display = advanceProgressDisplay(
+          display,
+          progress.current,
+          progress.total,
+          Date.now(),
+          RATE_REFRESH_MS,
+        );
+        rate = toTaskRate(display);
+      }
+      upsertProgress(id, { phase: taskPhase, progress, rate });
+    });
 
     // Same `details` hand-off as pack-import.ts / mod-install.ts — an update
     // moves as many files as an import, so its report is worth as much.

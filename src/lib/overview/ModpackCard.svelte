@@ -26,7 +26,11 @@
   };
 
   const sourceLabel = $derived(
-    instance.mrpack_source ? (SOURCE_LABEL[instance.mrpack_source] ?? instance.mrpack_source) : '',
+    instance.from_friend
+      ? $t('friend.from')
+      : instance.mrpack_source
+        ? (SOURCE_LABEL[instance.mrpack_source] ?? instance.mrpack_source)
+        : '',
   );
 
   // Reads the shared store: a background sweep (startup / Imported tab) may
@@ -109,7 +113,7 @@
     <div data-testid="overview-modpack-updating">
       <ModpackUpdateProgress progress={updateFlow.progress} />
     </div>
-  {:else}
+  {:else if !instance.from_friend}
     <div class="flex items-center gap-3">
       {#if status?.kind === 'update_available'}
         <button

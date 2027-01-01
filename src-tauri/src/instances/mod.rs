@@ -15,6 +15,7 @@ pub mod store;
 pub mod transfer;
 
 use crate::error::{Error, Result};
+use crate::mods::modpack::friend::view::is_from_friend;
 use crate::paths;
 use schema::{InstanceFile, InstanceWithStatus, LoaderKind};
 use std::time::SystemTime;
@@ -31,7 +32,8 @@ pub fn list_instances_with_status(app: &tauri::AppHandle) -> Result<Vec<Instance
         .map(|f| {
             let ready = status::ready_status(&versions_dir, &f);
             let has_icon = icon::has_icon(&instances_dir.join(&f.id).join("icon.png"));
-            InstanceWithStatus::from_file(&f, ready, has_icon)
+            let from_friend = is_from_friend(&instances_dir.join(&f.id), &f);
+            InstanceWithStatus::from_file(&f, ready, has_icon, from_friend)
         })
         .collect())
 }
@@ -219,7 +221,7 @@ pub fn create_instance(
     let ready = status::ready_status(&versions_dir, &inst);
     cleanup.keep();
     // A freshly reserved instance directory cannot already contain icon.png.
-    Ok(InstanceWithStatus::from_file(&inst, ready, false))
+    Ok(InstanceWithStatus::from_file(&inst, ready, false, false))
 }
 
 /// This instance's rename-proof identity, creating and persisting one if the
@@ -297,7 +299,14 @@ pub fn read_with_status(app: &tauri::AppHandle, id: &str) -> Result<InstanceWith
     // false for an instance that already has a custom picture.
     let icon_path = paths::instance_icon_png(app, id).map_err(|e| Error::io("<icon_path>", e))?;
     let has_icon = icon::has_icon(&icon_path);
-    Ok(InstanceWithStatus::from_file(&inst, ready, has_icon))
+    let root = paths::instance_dir(app, id).map_err(|e| Error::io("<instance_dir>", e))?;
+    let from_friend = is_from_friend(&root, &inst);
+    Ok(InstanceWithStatus::from_file(
+        &inst,
+        ready,
+        has_icon,
+        from_friend,
+    ))
 }
 
 /// Point `app.json.active_instance` at `new_id`, but only if it currently names

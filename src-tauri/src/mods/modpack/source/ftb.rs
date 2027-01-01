@@ -615,6 +615,7 @@ mod tests {
             has_overrides: false,
             has_client_overrides: false,
             has_saves_in_overrides: false,
+            share: None,
         }
     }
 
@@ -806,6 +807,7 @@ mod tests {
             has_overrides: false,
             has_client_overrides: false,
             has_saves_in_overrides: false,
+            share: None,
         };
         resolve_cf_refs(&mut summary, "http://127.0.0.1:1", None).await;
         assert_eq!(

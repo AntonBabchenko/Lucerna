@@ -487,6 +487,25 @@ pub enum Error {
     #[error("Instance directory I/O error at {path}: {details}")]
     ModsInstancePath { path: String, details: String },
 
+    /// A group name the user typed cannot be used (`mods::groups`).
+    #[error("Invalid group name '{name}': {reason}")]
+    ModGroupNameInvalid {
+        name: String,
+        reason: crate::mods::groups::GroupNameProblem,
+    },
+
+    #[error("The mod group no longer exists")]
+    ModGroupNotFound,
+
+    /// A mod picked for a group was removed or replaced meanwhile.
+    #[error("The mod is no longer installed")]
+    ModGroupModGone,
+
+    /// `lucerna/mod-groups.json` could not be read, understood or written. Never
+    /// answered as "no groups": the next write would erase them.
+    #[error("The mod groups file {path} cannot be used: {details}")]
+    ModGroupsUnusable { path: String, details: String },
+
     /// A content root (`mods/`, `saves/`, `options.txt`, a registry file, …)
     /// is a link — a symlink, or a junction on Windows — whose target is
     /// missing: an unplugged drive, a deleted or moved folder. Refused rather
@@ -563,6 +582,37 @@ pub enum Error {
     /// files a newer update placed.
     #[error("An earlier update is still pending in {folder}")]
     ContentUpdateUnfinished { folder: String },
+
+    /// A file a friend sent carries something a host's Lucerna never writes, or its
+    /// own entry is broken. Refused whole: read as a plain pack, it would lose
+    /// mods without a word.
+    #[error("The friend's file is invalid at {entry}: {details}")]
+    FriendFileInvalid { entry: String, details: String },
+
+    /// Made by a newer Lucerna, in a format this one does not know.
+    #[error("The friend's file has format version {version}, which needs a newer Lucerna")]
+    FriendFileTooNew { version: u32 },
+
+    /// The file on disk is not the one the user was shown.
+    #[error("The friend's file changed after it was opened")]
+    FriendFileChanged,
+
+    /// A file of the host's that a friend's Lucerna would refuse to take.
+    #[error("{file} is larger than 200 MB and cannot go into a friend's file")]
+    FriendFilePartTooBig { file: String },
+
+    /// The same, for everything that would lie in the file together.
+    #[error("The files for the friend come to more than 2 GB")]
+    FriendFileTooBig,
+
+    /// A folder of the instance leads out of it, so nothing is written there.
+    #[error("The folder {folder} of the instance is a link to another place")]
+    FriendFolderLinked { folder: String },
+
+    /// The friend's own, different file holds a name the new set needs. Nothing
+    /// was changed.
+    #[error("{filename} in the instance is another file than the one the new set brings")]
+    FriendNameTaken { filename: String },
 
     #[error("Modpack archive is invalid: {details}")]
     ModpackInvalidArchive { details: String },

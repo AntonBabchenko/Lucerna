@@ -380,6 +380,7 @@ pub(crate) mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let statuses = vec![MissingModStatus {
             entry: e,
@@ -421,6 +422,7 @@ pub(crate) mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let statuses = vec![MissingModStatus {
             entry: e,

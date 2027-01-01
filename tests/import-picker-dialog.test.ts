@@ -648,3 +648,37 @@ describe('optional badge', () => {
     expect(install.disabled).toBe(true);
   });
 });
+
+describe("ImportPickerDialog — a friend's file", () => {
+  const open = (share: object | null) =>
+    render(ImportPickerDialog, {
+      props: {
+        summary: { ...baseSummary, share } as never,
+        onCancel: () => {},
+        onConfirm: () => {},
+      },
+    });
+  const share = (inside: string[]) => ({ share_id: 's', revision: 1, created_unix_ms: 1, inside });
+
+  it('says whose it is and names the jars no site has checked', () => {
+    const r = open(share(['own-mod.jar']));
+    expect(r.container.ownerDocument.body.textContent).toContain('From a friend');
+    expect(r.getByTestId('picker-friend-inside').textContent).toContain('own-mod.jar');
+  });
+
+  it('shows a linked mod by its file, not by the name the sender wrote', () => {
+    const r = open(share([]));
+    const body = r.container.ownerDocument.body.textContent;
+    expect(body).toContain('sodium.jar');
+    expect(body).not.toContain('Sodium');
+  });
+
+  it('has no such line for a file with links only, nor for a plain pack', () => {
+    const linked = open(share([]));
+    expect(linked.queryByTestId('picker-friend-inside')).toBeNull();
+    linked.unmount();
+    const plain = open(null);
+    expect(plain.queryByTestId('picker-friend-inside')).toBeNull();
+    expect(plain.container.ownerDocument.body.textContent).not.toContain('From a friend');
+  });
+});

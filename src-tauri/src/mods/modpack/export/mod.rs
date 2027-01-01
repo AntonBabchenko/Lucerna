@@ -254,6 +254,54 @@ mod tests {
     use super::*;
     use crate::mods::platform::ModSource;
 
+    /// The launcher's own notes about a profile (`lucerna/`, the mod groups among
+    /// them) stay on this computer: only the pack's content travels.
+    #[tokio::test]
+    async fn run_export_leaves_the_launchers_own_files_out() {
+        let td = tempfile::tempdir().unwrap();
+        let root = td.path().join("inst");
+        for rel in [".minecraft/config/a.toml", "lucerna/mod-groups.json"] {
+            let p = root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "x").unwrap();
+        }
+        let opts = ExportOptions {
+            format: ModpackFormat::Curseforge,
+            mode: ExportMode::Full,
+            include_config: true,
+            include_resourcepacks: true,
+            include_shaderpacks: true,
+            include_worlds: true,
+            bundle_shas: vec![],
+            metadata: ExportMetadata {
+                name: "P".into(),
+                version: "1".into(),
+                author: String::new(),
+                summary: String::new(),
+            },
+        };
+        let out = td.path().join("out.zip");
+        run_export(
+            &root,
+            "1.20.1",
+            LoaderKind::Forge,
+            None,
+            &[],
+            &opts,
+            &out,
+            &|_| {},
+        )
+        .await
+        .unwrap();
+        let zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();
+        let mut names: Vec<String> = zip
+            .file_names()
+            .map(|name| name.unwrap().into_owned())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(names, ["manifest.json", "overrides/config/a.toml"]);
+    }
+
     #[tokio::test]
     async fn run_export_refuses_an_unreadable_root_before_resolving() {
         let td = tempfile::tempdir().unwrap();

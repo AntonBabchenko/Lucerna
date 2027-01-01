@@ -209,6 +209,9 @@ pub enum PackVerdict {
     /// The version list could not be fetched, or does not contain the
     /// installed version. Never read as "matches" or as "differs".
     Unavailable { pack_name: String },
+    /// A friend's set (`friend`): no catalogue has another version of it, only
+    /// the friend's next file does.
+    FromFriend,
 }
 
 /// Judge the instance's platform against the installed pack version. Pure.

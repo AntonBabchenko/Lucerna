@@ -5,7 +5,14 @@ import type { BisectState } from '$lib/ipc/bindings';
 
 const readState = vi.hoisted(() => vi.fn());
 vi.mock('$lib/ipc/bindings', () => ({
-  commands: { modpacksCheckUpdates: vi.fn(), bisectState: readState },
+  commands: {
+    modpacksCheckUpdates: vi.fn(),
+    bisectState: readState,
+    friendStatus: vi.fn(async () => ({
+      status: 'ok',
+      data: { last: null, added: 0, removed: 0, updated: 0, version_changed: false },
+    })),
+  },
 }));
 
 import { __resetBisectForTests, bisectDialog, refreshBisect } from '$lib/bisect/bisect.svelte';
@@ -35,6 +42,7 @@ const props = (over: Record<string, unknown> = {}) => ({
     imported_from: null,
     created_from_server: null,
     java: null,
+    from_friend: false,
   },
   installedStats: { total: 18, enabled: 18, disabled: 0 },
   playtime: {

@@ -10,8 +10,7 @@ const ctx = {
   getLoader: () => null,
   refresh: async () => {},
   getFiltered: () => [],
-  setPage: () => {},
-  getPageSize: () => 20,
+  turnTo: () => {},
 };
 
 describe('createDepGraph expand', () => {

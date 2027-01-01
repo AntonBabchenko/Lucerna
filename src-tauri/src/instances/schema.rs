@@ -732,10 +732,13 @@ pub struct InstanceWithStatus {
     pub integrity: Option<crate::verify::IntegrityStatus>,
     pub imported_from: Option<ImportProvenance>,
     pub created_from_server: Option<String>,
+    /// Made from a file a friend saved in Lucerna: updated by the next such file,
+    /// never from a catalogue.
+    pub from_friend: bool,
 }
 
 impl InstanceWithStatus {
-    pub fn from_file(file: &InstanceFile, ready: bool, has_icon: bool) -> Self {
+    pub fn from_file(file: &InstanceFile, ready: bool, has_icon: bool, from_friend: bool) -> Self {
         Self {
             id: file.id.clone(),
             name: file.name.clone(),
@@ -758,6 +761,7 @@ impl InstanceWithStatus {
             integrity: file.integrity.clone(),
             imported_from: file.imported_from.clone(),
             created_from_server: file.created_from_server.clone(),
+            from_friend,
         }
     }
 }
@@ -1092,7 +1096,7 @@ mod tests {
     #[test]
     fn instance_with_status_from_file_preserves_fields() {
         let s = sample();
-        let w = InstanceWithStatus::from_file(&s, true, false);
+        let w = InstanceWithStatus::from_file(&s, true, false, false);
         assert_eq!(w.id, s.id);
         assert_eq!(w.mc_version, s.mc_version);
         assert_eq!(w.loader, s.loader);
@@ -1102,8 +1106,8 @@ mod tests {
     #[test]
     fn instance_with_status_carries_has_icon() {
         let s = sample();
-        assert!(InstanceWithStatus::from_file(&s, true, true).has_icon);
-        assert!(!InstanceWithStatus::from_file(&s, true, false).has_icon);
+        assert!(InstanceWithStatus::from_file(&s, true, true, false).has_icon);
+        assert!(!InstanceWithStatus::from_file(&s, true, false, false).has_icon);
     }
 
     #[test]
@@ -1194,7 +1198,7 @@ mod tests {
         let mut s = sample();
         s.mrpack_name = Some("Fabulously Optimized".into());
         s.mrpack_version = Some("5.9.0".into());
-        let w = InstanceWithStatus::from_file(&s, true, false);
+        let w = InstanceWithStatus::from_file(&s, true, false, false);
         assert_eq!(w.mrpack_name.as_deref(), Some("Fabulously Optimized"));
         assert_eq!(w.mrpack_version.as_deref(), Some("5.9.0"));
     }
@@ -1559,7 +1563,7 @@ mod tests {
     fn instance_with_status_carries_integrity() {
         let mut s = sample();
         s.integrity = Some(sample_integrity());
-        let w = InstanceWithStatus::from_file(&s, true, false);
+        let w = InstanceWithStatus::from_file(&s, true, false, false);
         assert_eq!(w.integrity, Some(sample_integrity()));
     }
 
@@ -1651,7 +1655,7 @@ mod tests {
     fn instance_with_status_carries_created_from_server() {
         let mut s = sample();
         s.created_from_server = Some("srv-xyz".into());
-        let w = InstanceWithStatus::from_file(&s, true, false);
+        let w = InstanceWithStatus::from_file(&s, true, false, false);
         assert_eq!(w.created_from_server.as_deref(), Some("srv-xyz"));
     }
 
