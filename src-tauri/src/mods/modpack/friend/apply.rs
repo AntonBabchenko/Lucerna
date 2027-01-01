@@ -84,8 +84,21 @@ pub(crate) struct Comparison {
 }
 
 pub(crate) async fn compare(a: &Compare<'_>, progress: &ProgressFn) -> Result<Comparison, Error> {
+    compare_within(a, progress, overrides::AGGREGATE_CAP).await
+}
+
+/// `cap`: how much may lie in the file, unpacked.
+async fn compare_within(
+    a: &Compare<'_>,
+    progress: &ProgressFn,
+    cap: u64,
+) -> Result<Comparison, Error> {
     let rows = installed::list(a.inst_root).await?;
-    let (incoming, sources, inside_ids) = incoming(a).await?;
+    let (incoming, sources, inside_ids) = incoming(a, cap).await?;
+    let left = sources.iter().fold(cap, |left, s| match s {
+        Source::Inside { size, .. } => left.saturating_sub(*size),
+        Source::Link(_) => left,
+    });
     let disk = on_disk(a, &rows, &incoming).await?;
 
     // The ids the loader reads in each jar: what makes two files one mod when no
@@ -164,7 +177,7 @@ pub(crate) async fn compare(a: &Compare<'_>, progress: &ProgressFn) -> Result<Co
                 || disk_ids(k).is_some_and(|ids| same_mod::same_mod(&incoming_ids[i], ids))
         },
     )?;
-    let settings = compare_settings(a).await?;
+    let settings = compare_settings(a, left).await?;
     Ok(Comparison {
         rows,
         incoming,
@@ -176,14 +189,10 @@ pub(crate) async fn compare(a: &Compare<'_>, progress: &ProgressFn) -> Result<Co
 }
 
 impl Comparison {
-    /// What the window calls an incoming file: a linked one by its name on the
-    /// site, one from the file itself by its file name, which nobody can claim to
-    /// be something else.
-    pub(crate) fn incoming_name(&self, summary: &ModpackSummary, at: usize) -> String {
-        match self.sources[at] {
-            Source::Link(file) => summary.files[file].name.clone(),
-            Source::Inside { .. } => file_name(&self.incoming[at].rel).to_string(),
-        }
+    /// What the window calls an incoming file: by its file name. The name in a
+    /// CurseForge item is what the sender wrote, and may say anything.
+    pub(crate) fn incoming_name(&self, at: usize) -> String {
+        file_name(&self.incoming[at].rel).to_string()
     }
 
     pub(crate) fn lies_inside(&self, at: usize) -> bool {
@@ -214,8 +223,9 @@ impl Comparison {
 type IncomingFiles = (Vec<Incoming>, Vec<Source>, Vec<BTreeSet<String>>);
 
 /// The files of the new set, and the loader ids of the jars that lie in the file.
-async fn incoming(a: &Compare<'_>) -> Result<IncomingFiles, Error> {
+async fn incoming(a: &Compare<'_>, cap: u64) -> Result<IncomingFiles, Error> {
     let mut out: IncomingFiles = Default::default();
+    let mut total = 0_u64;
     for (at, f) in a.summary.files.iter().enumerate() {
         out.0.push(Incoming {
             rel: f.install_path.clone(),
@@ -231,6 +241,10 @@ async fn incoming(a: &Compare<'_>) -> Result<IncomingFiles, Error> {
             continue;
         }
         let bytes = entry_bytes(&mut zip, entry, &rel)?;
+        total = total.saturating_add(bytes.len() as u64);
+        if total > cap {
+            return Err(settings::too_much(&rel));
+        }
         out.0.push(Incoming {
             sha1: hex::encode(Sha1::digest(&bytes)),
             identity: None,
@@ -306,10 +320,10 @@ async fn on_disk(
     Ok(out)
 }
 
-async fn compare_settings(a: &Compare<'_>) -> Result<Vec<Setting>, Error> {
+async fn compare_settings(a: &Compare<'_>, cap: u64) -> Result<Vec<Setting>, Error> {
     let synced = overrides::SyncedFiles::new(crate::settings_sync::synced_files(a.inst_root)?);
     let mut out = Vec::new();
-    for shipped in settings::shipped(a.archive)? {
+    for shipped in settings::shipped_within(a.archive, cap)? {
         if synced.covers(&shipped.rel) {
             continue;
         }
@@ -617,8 +631,9 @@ async fn write_content(root: &Path, rel: &str, bytes: &[u8]) -> Result<(), Error
         .map_err(|e| io_err(parent, e))?;
     let resolve = |p: &Path| crate::pathsafe::ResolvedPath::resolve(p).map_err(|e| io_err(p, e));
     if !resolve(parent)?.is_within(&resolve(&mc)?) {
-        return Err(Error::ModpackOverridesPathEscape {
-            entry: rel.to_string(),
+        // The path in the file was checked, so a folder on disk leads away.
+        return Err(Error::FriendFolderLinked {
+            folder: rel.split('/').next().unwrap_or(rel).to_string(),
         });
     }
     crate::mods::store::place_bytes(&target, bytes)
@@ -696,8 +711,9 @@ async fn dispose(kept: KeptAside, own: HashSet<String>, recycle: Arc<RecycleFn>)
         KeptAside::Moved(folder) => folder,
     };
     let at = folder.clone();
+    let nothing_of_users = own.is_empty();
     let done = crate::platform::recycle_bin::off_thread(folder.clone(), move |folder| {
-        if own.is_empty() {
+        if nothing_of_users {
             return std::fs::remove_dir_all(folder);
         }
         drop_others(&folder, &folder, &own)?;
@@ -708,7 +724,8 @@ async fn dispose(kept: KeptAside, own: HashSet<String>, recycle: Arc<RecycleFn>)
         Ok(()) => None,
         Err(e) => {
             crate::diag!("[friend] replaced files stay in {} ({e})", at.display());
-            Some(at.display().to_string())
+            // The set's own old files are only wasted space: the log is enough.
+            (!nothing_of_users).then(|| at.display().to_string())
         }
     }
 }
@@ -1177,6 +1194,83 @@ mod tests {
         assert!(!d.older && !d.same);
         assert_eq!(d.sha256, "sum");
         assert_eq!(fx.tree(), before, "looking changes nothing");
+    }
+
+    #[tokio::test]
+    async fn a_linked_file_is_shown_by_its_own_name_not_by_a_claimed_one() {
+        let (fx, origin) = Fx::new().await;
+        let claimed = ModpackFile {
+            name: "Just Enough Items".into(),
+            ..fx.linked("other.jar", "p-new", b"new").await
+        };
+        let d = fx.describe(&origin, 2, vec![claimed], &[]).await;
+        assert_eq!(d.added, ["other.jar"]);
+    }
+
+    #[tokio::test]
+    async fn the_cap_counts_jars_and_settings_together() {
+        let (fx, origin) = Fx::new().await;
+        let summary = fx.summary(2, vec![]);
+        let archive = archive(&[("mods/inside.jar", b"inside"), ("config/a.toml", b"two")]);
+        let c = Compare {
+            data_dir: fx.data.path(),
+            inst_root: fx.root(),
+            scan_cache: None,
+            summary: &summary,
+            includes: BOTH,
+            archive: &archive,
+            old_origin: &origin,
+        };
+        assert!(compare_within(&c, &nop(), 9).await.is_ok());
+        for cap in [8, 5] {
+            assert!(
+                matches!(
+                    compare_within(&c, &nop(), cap).await,
+                    Err(Error::FriendFileInvalid { .. })
+                ),
+                "{cap}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_linked_folder_is_named_and_nothing_changes() {
+        let (fx, origin) = Fx::new().await;
+        let elsewhere = TempDir::new().unwrap();
+        std::fs::write(elsewhere.path().join("a.toml"), b"one").unwrap();
+        let config = txn::content_path(fx.root(), "config");
+        std::fs::remove_dir_all(&config).unwrap();
+        crate::content_root::test_links::link_dir(elsewhere.path(), &config);
+        let err = fx
+            .apply(&origin, vec![], &[("config/a.toml", b"two")], false)
+            .await
+            .err()
+            .unwrap();
+        let Error::ModpackUpdateRolledBack { cause, .. } = &err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(
+            **cause,
+            Error::FriendFolderLinked {
+                folder: "config".into()
+            }
+        );
+        assert_eq!(
+            std::fs::read(elsewhere.path().join("a.toml")).unwrap(),
+            b"one"
+        );
+        assert_eq!(fx.read("mods/old.jar").as_deref(), Some("old"));
+    }
+
+    /// Only the user's own files are worth a word; the set's may just stay.
+    #[tokio::test]
+    async fn old_files_of_the_set_that_cannot_be_deleted_are_not_the_users() {
+        let gone = TempDir::new().unwrap().path().join("never-there");
+        let recycle: Arc<RecycleFn> = Arc::new(|_| panic!("the Recycle Bin is not asked"));
+        assert_eq!(
+            dispose(KeptAside::Moved(gone), HashSet::new(), recycle).await,
+            None
+        );
     }
 
     #[tokio::test]

@@ -226,6 +226,12 @@ pub fn parse(bytes: &[u8]) -> Result<ModpackSummary, Error> {
                     details: "its link does not lead to Modrinth".into(),
                 });
             }
+            if let Some(f) = files.iter().find(|f| !crate::mods::cache::is_sha1(&f.sha1)) {
+                return Err(Error::FriendFileInvalid {
+                    entry: f.install_path.clone(),
+                    details: "its SHA-1 is not one".into(),
+                });
+            }
             files.extend(entry.curseforge.iter().map(from_curseforge));
             Some(FriendFileInfo {
                 share_id: entry.share_id,
@@ -349,7 +355,7 @@ mod tests {
     #[test]
     fn a_friends_file_brings_its_curseforge_mods_and_says_what_lies_inside() {
         let bytes = make_mrpack(
-            SAMPLE_INDEX,
+            &friend_index(),
             &[
                 ("lucerna-share.json", &friend_entry("mods/jei.jar")),
                 ("overrides/mods/own.jar", b"own"),
@@ -381,19 +387,17 @@ mod tests {
     #[test]
     fn a_friends_file_with_anything_else_is_refused_whole() {
         for (index, entry, extra) in [
+            (friend_index(), "config/a.jar", "overrides/config/a.toml"),
+            (friend_index(), "mods/jei.jar", "overrides/options.txt"),
+            // Names a file in the shared cache: a path there is an attack.
             (
-                SAMPLE_INDEX.to_string(),
-                "config/a.jar",
-                "overrides/config/a.toml",
-            ),
-            (
-                SAMPLE_INDEX.to_string(),
+                SAMPLE_INDEX.replace("abc123", "../../instances/i/.minecraft/mods/x"),
                 "mods/jei.jar",
-                "overrides/options.txt",
+                "overrides/config/a.toml",
             ),
             // A link of another site would only be a "download by hand" row.
             (
-                SAMPLE_INDEX.replace("cdn.modrinth.com", "example.com"),
+                friend_index().replace("cdn.modrinth.com", "example.com"),
                 "mods/jei.jar",
                 "overrides/config/a.toml",
             ),
@@ -407,6 +411,11 @@ mod tests {
                 "{entry} {extra}"
             );
         }
+    }
+
+    /// The index as a host writes it, with a real SHA-1.
+    fn friend_index() -> String {
+        SAMPLE_INDEX.replace("abc123", &"b".repeat(40))
     }
 
     #[test]

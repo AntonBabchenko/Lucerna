@@ -114,6 +114,11 @@ pub fn target(
     })
 }
 
+/// By `instance.json` alone: attached to a pack that no catalogue is named for.
+pub fn may_be_from_friend(inst: &InstanceFile) -> bool {
+    inst.mrpack_name.is_some() && inst.mrpack_source.is_none()
+}
+
 /// Whether the instance was made from a friend's file. Reads the pack record only
 /// for a pack no catalogue is named for, so a list of instances stays cheap.
 pub fn is_from_friend(instance_root: &Path, inst: &InstanceFile) -> bool {
@@ -127,7 +132,7 @@ pub fn is_from_friend(instance_root: &Path, inst: &InstanceFile) -> bool {
         #[serde(default)]
         share: Option<serde::de::IgnoredAny>,
     }
-    if inst.mrpack_name.is_none() || inst.mrpack_source.is_some() {
+    if !may_be_from_friend(inst) {
         return false;
     }
     let path = registry_path(instance_root);
@@ -183,7 +188,7 @@ pub(crate) fn describe(
             .place
             .iter()
             .filter(|p| p.replaces == replaces)
-            .map(|p| found.incoming_name(summary, p.incoming))
+            .map(|p| found.incoming_name(p.incoming))
             .collect()
     };
     let count = |steps: &[SettingStep]| {
@@ -231,7 +236,7 @@ pub(crate) fn describe(
             .place
             .iter()
             .filter(|p| found.lies_inside(p.incoming))
-            .map(|p| found.incoming_name(summary, p.incoming))
+            .map(|p| found.incoming_name(p.incoming))
             .collect(),
         settings_taken,
         settings_conflicts,

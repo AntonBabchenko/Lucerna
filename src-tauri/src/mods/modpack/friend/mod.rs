@@ -28,6 +28,10 @@ use crate::mods::modpack::schema::FriendFileInfo;
 /// file. e4mc stays in: on both sides it connects them directly.
 pub const HOST_ONLY_PROJECTS: [&str; 1] = ["RTWpcTBp"];
 
+/// The same mod from another site, or added by hand: by its file name, which
+/// starts with its loader id.
+pub(crate) const HOST_ONLY_FILES: [&str; 1] = ["mcwifipnp"];
+
 /// The mods that connect two players keep invite codes, profiles and passwords
 /// in their configs. Never written to a file for a friend, never taken from one.
 pub(crate) fn is_connection_config(rel: &str) -> bool {

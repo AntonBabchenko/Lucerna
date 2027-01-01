@@ -79,7 +79,18 @@ describe('stateOf', () => {
     expect(stateOf('e4all', [row('e4mc', { enabled: false })], build).kind).toBe('available');
   });
 
-  it('does not take a mod of another site for one of the three', () => {
-    expect(stateOf('e4mc', [row('e4mc', { source: 'curseforge' })], build).kind).toBe('available');
+  it('knows the same mod from another site, or added by hand, by its file', () => {
+    for (const source of ['curseforge', null] as const) {
+      const by = (id: ConnectId, filename: string) =>
+        row(id, { source, project_id: source && '1', filename });
+      const e4mc = by('e4mc', 'E4MC-forge-5.0.jar');
+      expect(stateOf('e4mc', [e4mc], build)).toEqual({ kind: 'installed' });
+      expect(stateOf('e4all', [e4mc], build)).toEqual({ kind: 'blocked', by: 'e4mc' });
+      expect(stateOf('e4mc', [by('e4mc', 'jei.jar')], build).kind).toBe('available');
+    }
+  });
+
+  it('does not take another Modrinth project for one of the three', () => {
+    expect(stateOf('e4mc', [row('e4mc', { project_id: 'other' })], build).kind).toBe('available');
   });
 });

@@ -1136,6 +1136,23 @@ pub async fn get_pack_origin(instance_root: &Path) -> Result<Option<PackOrigin>,
     Ok(state.pack_origin)
 }
 
+/// [`get_pack_origin`], but a registry that is there and is not one is an error:
+/// "made from no pack" would be a guess.
+pub async fn get_pack_origin_checked(instance_root: &Path) -> Result<Option<PackOrigin>, Error> {
+    let path = registry_path(instance_root);
+    match fs::read(&path).await {
+        Ok(bytes) => {
+            serde_json::from_slice::<OnDisk>(&bytes).map_err(|e| Error::ModsDecode {
+                platform: "installed-mods.json".into(),
+                details: e.to_string(),
+            })?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(io_err(&path, e)),
+    }
+    get_pack_origin(instance_root).await
+}
+
 fn io_err(path: &Path, e: std::io::Error) -> Error {
     Error::ModsInstancePath {
         path: path.display().to_string(),
@@ -1771,6 +1788,19 @@ mod tests {
         let td = TempDir::new().unwrap();
         let got = get_pack_origin(td.path()).await.unwrap();
         assert!(got.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_damaged_registry_is_not_an_instance_without_a_pack() {
+        let td = TempDir::new().unwrap();
+        assert!(get_pack_origin_checked(td.path()).await.unwrap().is_none());
+        std::fs::create_dir_all(registry_dir(td.path())).unwrap();
+        std::fs::write(registry_path(td.path()), b"{\"mods\": [").unwrap();
+        assert!(get_pack_origin_checked(td.path()).await.is_err());
+        assert_eq!(
+            std::fs::read(registry_path(td.path())).unwrap(),
+            b"{\"mods\": ["
+        );
     }
 
     #[tokio::test]

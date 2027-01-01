@@ -17,6 +17,7 @@ use crate::mods::modpack::friend::format::{
 use crate::mods::modpack::friend::is_connection_config;
 use crate::mods::modpack::friend::state::{self, LastShare, SharedMod};
 use crate::mods::modpack::friend::travel::{self, Travel};
+use crate::mods::modpack::overrides;
 use crate::mods::platform::InstalledMod;
 
 /// Settings and scripts. Scripts always go: they can register items, and a
@@ -189,6 +190,18 @@ fn folders(opts: FriendSaveOptions) -> Vec<&'static str> {
     dirs
 }
 
+/// What the friend's Lucerna takes from a file (`overrides`): said now, to the
+/// one who can change it, not to the friend later.
+fn check_sizes(files: &[(String, u64)], each: u64, all: u64) -> Result<(), Error> {
+    if let Some((file, _)) = files.iter().find(|(_, size)| *size > each) {
+        return Err(Error::FriendFilePartTooBig { file: file.clone() });
+    }
+    if files.iter().map(|(_, size)| *size).sum::<u64>() > all {
+        return Err(Error::FriendFileTooBig);
+    }
+    Ok(())
+}
+
 /// Build the archive beside `dest` and rename it into place.
 fn write(mut job: Job, dest: &Path) -> Result<(), Error> {
     let mut refs: Vec<MrpackRef> = Vec::new();
@@ -242,6 +255,20 @@ fn write(mut job: Job, dest: &Path) -> Result<(), Error> {
                 }),
         );
     }
+    let mut sizes = Vec::new();
+    for e in &entries {
+        if let ZipSource::File(path) = &e.source {
+            let size = std::fs::metadata(path)
+                .map_err(|err| Error::io(path.display().to_string(), err))?
+                .len();
+            let rel = e
+                .archive_path
+                .strip_prefix("overrides/")
+                .unwrap_or(&e.archive_path);
+            sizes.push((rel.to_string(), size));
+        }
+    }
+    check_sizes(&sizes, overrides::PER_FILE_CAP, overrides::AGGREGATE_CAP)?;
     let index = build_mrpack_index(
         &job.meta,
         &job.mc_version,
@@ -550,6 +577,37 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!e.includes.resourcepacks && e.includes.shaderpacks);
+    }
+
+    #[test]
+    fn what_a_friend_would_refuse_is_not_saved() {
+        let files = [("a".to_string(), 6), ("b".to_string(), 4)];
+        check_sizes(&files, 6, 10).unwrap();
+        assert_eq!(
+            check_sizes(&files, 5, 10),
+            Err(Error::FriendFilePartTooBig { file: "a".into() })
+        );
+        assert_eq!(check_sizes(&files, 6, 9), Err(Error::FriendFileTooBig));
+    }
+
+    #[tokio::test]
+    async fn a_pack_too_big_for_a_friends_file_stops_the_save() {
+        let fx = Fx::new().await;
+        fx.answers(Fx::known()).await;
+        fx.put("resourcepacks/big.zip", b"");
+        std::fs::File::options()
+            .write(true)
+            .open(fx.root().join(".minecraft/resourcepacks/big.zip"))
+            .unwrap()
+            .set_len(crate::mods::modpack::overrides::PER_FILE_CAP + 1)
+            .unwrap();
+        assert_eq!(
+            fx.save(&[], ALL).await.unwrap_err(),
+            Error::FriendFilePartTooBig {
+                file: "resourcepacks/big.zip".into()
+            }
+        );
+        assert!(!fx.dest().exists());
     }
 
     #[tokio::test]

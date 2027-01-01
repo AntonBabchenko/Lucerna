@@ -151,7 +151,7 @@ async fn read_friend_file(path: &str) -> Result<FriendFile, Error> {
 /// The pack record of an instance made from this very set.
 async fn origin_of(root: &std::path::Path, file: &FriendFile) -> Result<PackOrigin, Error> {
     let share_id = file.summary.share.as_ref().map(|s| s.share_id.as_str());
-    installed::get_pack_origin(root)
+    installed::get_pack_origin_checked(root)
         .await?
         .filter(|o| o.share.as_ref().map(|s| s.share_id.as_str()) == share_id)
         .ok_or_else(|| Error::ModsNotFound {
@@ -182,8 +182,11 @@ pub async fn friend_find_targets(
         unreadable: Vec::new(),
     };
     for inst in crate::instances::scan::list_all(&dir) {
+        if !view::may_be_from_friend(&inst) {
+            continue;
+        }
         let root = instance_root(&app, &inst.id)?;
-        match installed::get_pack_origin(&root).await {
+        match installed::get_pack_origin_checked(&root).await {
             Ok(origin) => out
                 .targets
                 .extend(view::target(&inst, origin.as_ref(), &share_id)),

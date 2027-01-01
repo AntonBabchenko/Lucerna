@@ -37,10 +37,14 @@ pub enum Travel {
 
 /// Whether this mod goes to the friend at all.
 pub(crate) fn travels(m: &InstalledMod) -> bool {
-    let host_only = m.source == Some(ModSource::Modrinth)
-        && m.project_id
+    let host_only = if m.source == Some(ModSource::Modrinth) {
+        m.project_id
             .as_deref()
-            .is_some_and(|id| super::HOST_ONLY_PROJECTS.contains(&id));
+            .is_some_and(|id| super::HOST_ONLY_PROJECTS.contains(&id))
+    } else {
+        let file = m.filename.to_ascii_lowercase();
+        super::HOST_ONLY_FILES.iter().any(|id| file.starts_with(id))
+    };
     m.enabled && !host_only
 }
 
@@ -222,6 +226,15 @@ mod tests {
             Some(ModSource::Modrinth),
             Some(("qANg5Jrr", "v"))
         )));
+        // The same mod from another site, or added by hand.
+        for source in [Some(ModSource::Curseforge), None] {
+            let named = |filename: &str| InstalledMod {
+                filename: filename.into(),
+                ..jar('a', source, None)
+            };
+            assert!(!travels(&named("MCWiFiPnP-1.7.3-1.20.1-forge.jar")));
+            assert!(travels(&named("e4mc-forge-5.0.jar")));
+        }
     }
 
     #[test]

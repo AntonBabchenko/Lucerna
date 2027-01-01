@@ -123,6 +123,9 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   friend_file_too_new: 'clean',
   friend_file_changed: 'clean',
   friend_name_taken: 'clean',
+  friend_file_part_too_big: 'clean',
+  friend_file_too_big: 'clean',
+  friend_folder_linked: 'clean',
   modpack_manifest_invalid: 'opaque',
   modpack_instance_creation_failed: 'opaque',
   // Names the unfinished profile and its folder; the import's own failure is the tail.
@@ -855,6 +858,12 @@ export function formatError(e: IpcError): string {
       return translate('errors.friendFileChanged');
     case 'friend_name_taken':
       return translate('errors.friendNameTaken', { filename: e.filename });
+    case 'friend_file_part_too_big':
+      return translate('errors.friendFilePartTooBig', { file: e.file });
+    case 'friend_file_too_big':
+      return translate('errors.friendFileTooBig');
+    case 'friend_folder_linked':
+      return translate('errors.friendFolderLinked', { folder: e.folder });
     case 'modpack_invalid_archive':
       return withDetailTail(translate('errors.modpackInvalidArchive'), e.details);
     case 'modpack_format_unknown':

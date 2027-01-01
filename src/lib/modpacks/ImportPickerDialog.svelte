@@ -79,6 +79,10 @@
   // overrides bundle, or the mods it names for completing by hand; with neither
   // it has nothing to install. Mirrors `import::selection_refusal`.
   const listsFiles = $derived(summary.files.length > 0);
+
+  // A friend's file can call a mod anything: what is shown is the file it is.
+  const shownName = (f: { name: string; filename: string }) =>
+    summary.share ? f.filename : f.name;
   const bundlesContent = $derived(summary.has_overrides || summary.has_client_overrides);
   const nothingToInstall = $derived(!listsFiles && unresolvable.length === 0 && !bundlesContent);
 
@@ -266,9 +270,11 @@
                 checked={selected.has(f.sha1)}
                 onchange={() => toggle(f.sha1)}
                 class="mr-2"
-                aria-label={$t('modpacks.import.picker.installModAriaLabel', { name: f.name })}
+                aria-label={$t('modpacks.import.picker.installModAriaLabel', {
+                  name: shownName(f),
+                })}
               />
-              <span>{f.name}</span>
+              <span>{shownName(f)}</span>
               {#if f.env_client === 'required' && group.key === 'groupMods'}
                 <span class="ml-2 text-[10px] uppercase tracking-wide text-placeholder"
                   >{$t('modpacks.import.picker.requiredBadge')}</span

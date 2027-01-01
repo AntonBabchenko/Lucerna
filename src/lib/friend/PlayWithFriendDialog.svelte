@@ -155,6 +155,7 @@
         <BusyButton
           class="btn-primary btn-sm flex-shrink-0"
           busy={saving}
+          disabled={!preview}
           data-testid="friend-save"
           onclick={() => void saveFile()}>{$t('friend.set.save')}</BusyButton
         >

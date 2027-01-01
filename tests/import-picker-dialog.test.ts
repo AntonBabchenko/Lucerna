@@ -666,6 +666,13 @@ describe("ImportPickerDialog — a friend's file", () => {
     expect(r.getByTestId('picker-friend-inside').textContent).toContain('own-mod.jar');
   });
 
+  it('shows a linked mod by its file, not by the name the sender wrote', () => {
+    const r = open(share([]));
+    const body = r.container.ownerDocument.body.textContent;
+    expect(body).toContain('sodium.jar');
+    expect(body).not.toContain('Sodium');
+  });
+
   it('has no such line for a file with links only, nor for a plain pack', () => {
     const linked = open(share([]));
     expect(linked.queryByTestId('picker-friend-inside')).toBeNull();

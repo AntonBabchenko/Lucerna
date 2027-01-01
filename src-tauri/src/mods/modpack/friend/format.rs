@@ -118,7 +118,7 @@ pub fn validate(
         if !is_mod_path(&item.path) {
             return Err(invalid(&item.path, "a CurseForge mod goes into mods/"));
         }
-        if item.sha1.len() != 40 || !item.sha1.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if !crate::mods::cache::is_sha1(&item.sha1) {
             return Err(invalid(&item.path, "its SHA-1 is not one"));
         }
         if !is_curseforge_link(&item.url) {
@@ -184,11 +184,17 @@ fn is_mod_path(rel: &str) -> bool {
         .is_some_and(|name| is_safe_filename(name) && name.ends_with(".jar"))
 }
 
+/// Safe and spelled the one way a host spells it: `config/./a` and `config//a`
+/// are `config/a` on disk, but would pass the checks made by name.
+fn is_plain(rel: &str) -> bool {
+    is_safe_relative_path(rel) && rel.split('/').all(|part| !part.is_empty() && part != ".")
+}
+
 /// What the index may name. Not a config: a download would replace the friend's
 /// without asking (spec §5.2).
 fn is_downloadable(rel: &str) -> bool {
     is_mod_path(rel)
-        || (is_safe_relative_path(rel)
+        || (is_plain(rel)
             && ["resourcepacks/", "shaderpacks/"]
                 .iter()
                 .any(|d| rel.starts_with(d)))
@@ -196,7 +202,7 @@ fn is_downloadable(rel: &str) -> bool {
 
 fn is_shipped(rel: &str) -> bool {
     is_downloadable(rel)
-        || (is_safe_relative_path(rel)
+        || (is_plain(rel)
             && ["config/", "defaultconfigs/", "kubejs/", "scripts/"]
                 .iter()
                 .any(|d| rel.starts_with(d)))
@@ -334,6 +340,9 @@ mod tests {
             "overrides/saves/W/level.dat",
             "overrides/config/../mods/x.jar",
             "overrides/config\\a.toml",
+            // Spelled past the check for the connecting mods' configs.
+            "overrides/config/./e4all/profiles.json",
+            "overrides/config//e4all/profiles.json",
             "client-overrides/config/a.toml",
             "server-overrides/config/a.toml",
         ] {

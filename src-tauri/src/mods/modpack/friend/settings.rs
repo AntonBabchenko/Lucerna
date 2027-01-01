@@ -91,9 +91,22 @@ pub(crate) fn read_entry(
     Ok((bytes.len() as u64 <= overrides::PER_FILE_CAP).then_some(bytes))
 }
 
+/// A host refuses to save such a file, so it was made by something else.
+pub(crate) fn too_much(rel: &str) -> Error {
+    Error::FriendFileInvalid {
+        entry: rel.to_string(),
+        details: "more than 2 GB lies in the file".into(),
+    }
+}
+
 /// Every file of a friend's archive that the pack record does not list one by
 /// one: exactly what `overrides::extract` writes besides jars and zipped packs.
 pub fn shipped(archive: &[u8]) -> Result<Vec<Shipped>, Error> {
+    shipped_within(archive, overrides::AGGREGATE_CAP)
+}
+
+/// `cap`: how much these files may come to, unpacked.
+pub(crate) fn shipped_within(archive: &[u8], cap: u64) -> Result<Vec<Shipped>, Error> {
     let mut zip = overrides::open_archive(archive)?;
     let mut out = Vec::new();
     let mut total = 0_u64;
@@ -105,12 +118,8 @@ pub fn shipped(archive: &[u8]) -> Result<Vec<Shipped>, Error> {
             continue;
         };
         total = total.saturating_add(bytes.len() as u64);
-        if total > overrides::AGGREGATE_CAP {
-            return Err(Error::ModpackOverridesTooLarge {
-                entry: "<aggregate>".into(),
-                size: total as f64,
-                cap: overrides::AGGREGATE_CAP as f64,
-            });
+        if total > cap {
+            return Err(too_much(&rel));
         }
         let hash = content_hash(&rel, &bytes);
         out.push(Shipped { index, rel, hash });

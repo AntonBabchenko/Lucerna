@@ -115,6 +115,8 @@ describe('a new set from a friend', () => {
     await go();
     expect(screen.getByTestId('friend-set-inside').textContent).toContain('own-mod.jar');
     expect(screen.getByTestId('friend-set-replaces').textContent).toContain('mine.jar');
+    // Not "the mods you added stay" right under one that does not.
+    expect(screen.getByTestId('friend-set-stays').textContent).toContain('the rest of');
   });
 
   it('has nothing to do for the file that is already in place', async () => {

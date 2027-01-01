@@ -207,7 +207,9 @@
           {$t('friend.update.replacesOwn', { names: diff.replaces_own.join(', ') })}
         </p>
       {/if}
-      <p>{$t('friend.update.stays')}</p>
+      <p data-testid="friend-set-stays">
+        {$t(diff.replaces_own.length > 0 ? 'friend.update.restStays' : 'friend.update.stays')}
+      </p>
       {#if diff.settings_conflicts > 0}
         <div class="flex flex-col gap-1">
           <label class="flex items-start gap-2 text-primary">

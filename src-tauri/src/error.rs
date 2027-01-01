@@ -544,6 +544,18 @@ pub enum Error {
     #[error("The friend's file changed after it was opened")]
     FriendFileChanged,
 
+    /// A file of the host's that a friend's Lucerna would refuse to take.
+    #[error("{file} is larger than 200 MB and cannot go into a friend's file")]
+    FriendFilePartTooBig { file: String },
+
+    /// The same, for everything that would lie in the file together.
+    #[error("The files for the friend come to more than 2 GB")]
+    FriendFileTooBig,
+
+    /// A folder of the instance leads out of it, so nothing is written there.
+    #[error("The folder {folder} of the instance is a link to another place")]
+    FriendFolderLinked { folder: String },
+
     /// The friend's own, different file holds a name the new set needs. Nothing
     /// was changed.
     #[error("{filename} in the instance is another file than the one the new set brings")]

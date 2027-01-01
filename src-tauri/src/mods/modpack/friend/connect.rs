@@ -82,7 +82,7 @@ pub async fn build_for(
 mod tests {
     use super::*;
     use wiremock::matchers::{method, path, query_param};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::{Mock, ResponseTemplate};
 
     fn listed(id: &str, kind: &str, day: u32) -> serde_json::Value {
         serde_json::json!({

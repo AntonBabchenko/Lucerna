@@ -45,9 +45,16 @@ export function offer(licence: Licence): { first: ConnectId; others: ConnectId[]
   };
 }
 
+/** From Modrinth by its project; from another site, or added by hand, by its
+ *  file, which the three name after themselves. */
+function isMod(id: ConnectId, m: InstalledMod): boolean {
+  return m.source === 'modrinth'
+    ? m.project_id === CONNECT_MODS[id].projectId
+    : m.filename.toLowerCase().startsWith(id);
+}
+
 export function stateOf(id: ConnectId, installed: InstalledMod[], answer: BuildAnswer): ModState {
-  const row = (of: ConnectId) =>
-    installed.find((m) => m.source === 'modrinth' && m.project_id === CONNECT_MODS[of].projectId);
+  const row = (of: ConnectId) => installed.find((m) => isMod(of, m));
   const own = row(id);
   if (own?.enabled) return { kind: 'installed' };
   const rival = CONNECT_MODS[id].excludes;

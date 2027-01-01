@@ -59,6 +59,7 @@ const open = (over: object = {}) => {
 };
 const mod = (id: string) => screen.findByTestId(`friend-mod-${id}`);
 const text = (id: string) => screen.getByTestId(id).textContent ?? '';
+const ready = () => waitFor(() => expect(text('friend-set')).toContain('48 mods'));
 
 beforeEach(() => {
   for (const f of [...Object.values(m.commands), m.save, m.installModWithDeps]) f.mockReset();
@@ -192,7 +193,8 @@ describe('the file for a friend', () => {
   it('does nothing when the file dialog is cancelled', async () => {
     m.save.mockResolvedValue(null);
     const { onSaved } = open();
-    await fireEvent.click(await screen.findByTestId('friend-save'));
+    await ready();
+    await fireEvent.click(screen.getByTestId('friend-save'));
     await waitFor(() => expect(m.save).toHaveBeenCalled());
     expect(m.commands.friendSave).not.toHaveBeenCalled();
     expect(onSaved).not.toHaveBeenCalled();
@@ -204,7 +206,8 @@ describe('the file for a friend', () => {
       ok({ path: 'D:\\set.mrpack', inside: [], remembered: false }),
     );
     open();
-    await fireEvent.click(await screen.findByTestId('friend-save'));
+    await ready();
+    await fireEvent.click(screen.getByTestId('friend-save'));
     await waitFor(() => expect(m.pushWarning).toHaveBeenCalledOnce());
   });
 
@@ -212,15 +215,27 @@ describe('the file for a friend', () => {
     m.save.mockResolvedValue('D:\\set.mrpack');
     m.commands.friendSave.mockResolvedValue(offline);
     const { onSaved } = open();
-    await fireEvent.click(await screen.findByTestId('friend-save'));
+    await ready();
+    await fireEvent.click(screen.getByTestId('friend-save'));
     await waitFor(() => expect(text('friend-set')).toContain('down'));
     expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('saves only after it has said what goes into the file', async () => {
+    let answer: (v: unknown) => void = () => {};
+    m.commands.friendPreview.mockReturnValue(new Promise((r) => (answer = r)));
+    open();
+    const button = await screen.findByTestId<HTMLButtonElement>('friend-save');
+    expect(button.disabled).toBe(true);
+    answer(preview());
+    await waitFor(() => expect(button.disabled).toBe(false));
   });
 
   it('offers to ask again when the sites did not answer', async () => {
     m.commands.friendPreview.mockResolvedValue(offline);
     open();
     await waitFor(() => expect(text('friend-set')).toContain('down'));
+    expect(screen.getByTestId<HTMLButtonElement>('friend-save').disabled).toBe(true);
     m.commands.friendPreview.mockResolvedValue(preview());
     await fireEvent.click(within(screen.getByTestId('friend-set')).getByText('Retry'));
     await waitFor(() => expect(text('friend-set')).toContain('48 mods'));
