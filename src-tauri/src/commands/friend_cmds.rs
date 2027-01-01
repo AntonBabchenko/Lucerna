@@ -303,17 +303,13 @@ pub async fn friend_apply_update(
         &install_progress,
     )
     .await;
-    let applied = match applied {
-        Ok(applied) => applied,
-        Err(e) => {
-            // The views that read the instance mid-swap read it again.
-            let _ = crate::commands::ModsReconciled {
-                instance_id: instance_id.clone(),
-            }
-            .emit(&app);
-            return Err(e);
-        }
-    };
+    // Either way the views read the instance again: it changed, or they may have
+    // read it mid-swap.
+    let _ = crate::commands::ModsReconciled {
+        instance_id: instance_id.clone(),
+    }
+    .emit(&app);
+    let applied = applied?;
     let instance = crate::instances::read_with_status(&app, &instance_id)?;
     let report = crate::reports::mint_and_record(&root, applied.details.clone());
     crate::journal::record(

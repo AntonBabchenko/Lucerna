@@ -89,6 +89,11 @@ describe('+page — the instance Settings tab', () => {
 });
 
 describe('+page — play with a friend', () => {
+  it('an update in the Modpacks window counts the mods of the shown instance again', () => {
+    const at = src.indexOf('onListChanged={', src.indexOf('<ModpacksTab'));
+    expect(src.slice(at, src.indexOf('}}', at))).toContain('debouncedModSetStats.call()');
+  });
+
   it('the card counts again whenever the mods may have changed', () => {
     for (const name of ['ModSetStats', 'ModToggleStats', 'ExternalChangeStats']) {
       const at = src.indexOf(`const debounced${name} = `);

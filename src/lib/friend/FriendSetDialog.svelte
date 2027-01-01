@@ -246,13 +246,15 @@
     <button type="button" class="btn-secondary btn-sm" onclick={onCancel} disabled={applying}
       >{$t(diff?.same ? 'common.close' : 'common.cancel')}</button
     >
-    <button
-      type="button"
-      class="btn-secondary btn-sm"
-      onclick={onSeparate}
-      disabled={applying}
-      data-testid="friend-set-separate">{$t('friend.update.separate')}</button
-    >
+    {#if !diff?.same}
+      <button
+        type="button"
+        class="btn-secondary btn-sm"
+        onclick={onSeparate}
+        disabled={applying}
+        data-testid="friend-set-separate">{$t('friend.update.separate')}</button
+      >
+    {/if}
     {#if diff && !diff.same && !applying}
       <button
         type="button"

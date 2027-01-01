@@ -2307,6 +2307,8 @@
       }}
       onListChanged={() => {
         void refreshInstances();
+        // An update may have changed the mods of the instance that is shown.
+        debouncedModSetStats.call();
       }}
     />
   </ModpacksModal>

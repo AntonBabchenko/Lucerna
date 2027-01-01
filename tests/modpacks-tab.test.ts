@@ -187,7 +187,7 @@ describe("ModpacksTab — a friend's file", () => {
     render(ModpacksTab, { props: { instances: [], onInstanceCreated: () => {} } });
     droppedModpack.value = '/x/set.mrpack';
   }
-  const SHARE = { share_id: 's', revision: 2, created_unix_ms: 2 };
+  const SHARE = { share_id: 's', revision: 2, created_unix_ms: 2, inside: [] };
 
   it('updates the instance made from the same set, or makes a separate one', async () => {
     vi.mocked(commands.friendFindTargets).mockResolvedValue(found([mine]));

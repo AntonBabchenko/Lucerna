@@ -124,6 +124,7 @@ describe('a new set from a friend', () => {
     open();
     await waitFor(() => expect(body()).toContain('already'));
     expect(screen.queryByTestId('friend-set-apply')).toBeNull();
+    expect(screen.getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Close']);
   });
 
   it('says that an older file takes the set back', async () => {

@@ -182,13 +182,15 @@
     <h2 id="import-picker-title" class="text-lg font-semibold text-primary">{summary.name}</h2>
     <div class="text-sm text-muted">
       {displayVersion(summary.version)} ·
-      {summary.format === 'modrinth'
-        ? 'Modrinth .mrpack'
-        : summary.format === 'ftb'
-          ? 'FTB'
-          : summary.format === 'atlauncher'
-            ? 'ATLauncher'
-            : 'CurseForge .zip'}
+      {summary.share
+        ? $t('friend.from')
+        : summary.format === 'modrinth'
+          ? 'Modrinth .mrpack'
+          : summary.format === 'ftb'
+            ? 'FTB'
+            : summary.format === 'atlauncher'
+              ? 'ATLauncher'
+              : 'CurseForge .zip'}
       · MC {summary.game_version} · {summary.loader}{summary.loader_version
         ? ` ${summary.loader_version}`
         : ''}
@@ -201,6 +203,16 @@
     >
       <Icon name="warning" size={14} class="flex-shrink-0 mt-0.5" />
       <span>{$t('modpacks.import.picker.savesWarning')}</span>
+    </div>
+  {/if}
+
+  {#if summary.share && summary.share.inside.length > 0}
+    <div
+      class="m-4 mb-0 p-3 bg-warning-bg border border-warning-text/30 rounded text-sm text-warning-text flex items-start gap-1.5"
+      data-testid="picker-friend-inside"
+    >
+      <Icon name="warning" size={14} class="flex-shrink-0 mt-0.5" />
+      <span>{$t('friend.update.inside', { names: summary.share.inside.join(', ') })}</span>
     </div>
   {/if}
 

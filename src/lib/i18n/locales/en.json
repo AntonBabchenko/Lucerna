@@ -5120,7 +5120,7 @@
     "title": "Play with a friend",
     "card": {
       "none": "Give a friend the same mods and let them join your world, without a server of your own.",
-      "last": "Last file for a friend: {date}.",
+      "last": "Last file for a friend: {date}",
       "changed": "The set has changed since: {changes}.",
       "added": "{count, plural, one {# mod added} other {# mods added}}",
       "removed": "{count, plural, one {# mod removed} other {# mods removed}}",
@@ -5197,7 +5197,7 @@
       "unreadable": "Lucerna could not read where these instances came from, so they are not offered: {names}.",
       "comparing": "Comparing with your instance…",
       "same": "This file is already in place. There is nothing to update.",
-      "older": "This file is older than the one your instance is on: it was saved on {date}. Updating takes the set back.",
+      "older": "This file is older than the one your instance is on. It was saved on {date} and takes the set back.",
       "added": "Added:",
       "updated": "Updated:",
       "removed": "Removed:",
