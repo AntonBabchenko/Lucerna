@@ -10,6 +10,11 @@ name: Release
 # them, generates the SBOM + SHA256SUMS, cosign-signs every artifact, and
 # creates one Release. Centralizing signing keeps one identity and one
 # SHA256SUMS for all platforms.
+#
+# Windows code signing (Authenticode, through SignPath Foundation) is a separate
+# thing and is OFF until the repository variable SIGNPATH_SIGNING is `true`. It
+# changes the files, so it happens in the `build` job, before the checksums and
+# the cosign signatures are made. See docs/CODE-SIGNING.md.
 on:
   push:
     tags: ["v*"]
@@ -21,9 +26,18 @@ on:
 permissions:
   contents: read
 
+env:
+  # none | test-signing | release-signing. The last two are the slugs of the
+  # SignPath signing policies. A release candidate takes the test certificate, so
+  # the whole path is rehearsed before a final tag needs the real one.
+  WINDOWS_SIGNING: ${{ vars.SIGNPATH_SIGNING != 'true' && 'none' || (contains(github.ref_name, '-rc.') && 'test-signing' || 'release-signing') }}
+
 jobs:
   build:
     name: build (${{ matrix.os }})
+    permissions:
+      contents: read
+      actions: read   # the SignPath action reads this run and its artifacts
     strategy:
       fail-fast: true
       matrix:
@@ -34,6 +48,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+
+      # A typo in the variable or a missing secret must stop the release here, not
+      # quietly produce an unsigned one.
+      - name: Check the signing configuration
+        shell: bash
+        env:
+          SWITCH: ${{ vars.SIGNPATH_SIGNING }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: |
+          case "$SWITCH" in
+            ""|false) echo "Windows code signing is off."; exit 0;;
+            true) ;;
+            *) echo "ERROR: SIGNPATH_SIGNING is '$SWITCH'; expected true, false or nothing"; exit 1;;
+          esac
+          [ -n "$ORGANIZATION" ] || { echo "ERROR: SIGNPATH_ORGANIZATION_ID is not set"; exit 1; }
+          [ "$HAS_TOKEN" = true ] || { echo "ERROR: the SIGNPATH_API_TOKEN secret is not set"; exit 1; }
+          echo "Windows code signing: $WINDOWS_SIGNING"
 
       - name: Install pnpm
         uses: pnpm/action-setup@fe02b34f77f8bc703788d5817da081398fad5dd2  # v4.0.0
@@ -110,9 +142,12 @@ jobs:
             echo "MS client_id: secret unset/empty; using built-in public default"
           fi
           # Universal2 (arm64 + x86_64, lipo'd by Tauri) on macOS; host-default
-          # bundles elsewhere.
+          # bundles elsewhere. With Windows signing on, only the program is built
+          # here: it has to be signed before it is packed.
           if [ "$RUNNER_OS" = "macOS" ]; then
             pnpm tauri build --target universal-apple-darwin
+          elif [ "$RUNNER_OS" = "Windows" ] && [ "$WINDOWS_SIGNING" != "none" ]; then
+            pnpm tauri build --no-bundle
           else
             pnpm tauri build
           fi
@@ -142,6 +177,101 @@ jobs:
           }
           echo "macOS .app is ad-hoc signed: $app"
 
+      # ---- Windows code signing. Skipped as a whole while WINDOWS_SIGNING is none.
+      # The order is the point: the bundler edits lucerna.exe while packing, which
+      # would break a signature made earlier, so that edit is made first.
+      - name: Mark the program for NSIS (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        shell: bash
+        run: |
+          set -e
+          node tools/mark-nsis-bundle.mjs src-tauri/target/release/lucerna.exe
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Upload the unsigned program (Windows signing)
+        id: unsigned-program
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: unsigned-program
+          path: src-tauri/target/release/lucerna.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign the program (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb  # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: lucerna
+          signing-policy-slug: ${{ env.WINDOWS_SIGNING }}
+          artifact-configuration-slug: program
+          github-artifact-id: ${{ steps.unsigned-program.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(env.APP_VERSION) }}
+          # A person approves every release signature; give them two hours.
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed/program
+
+      - name: Verify the signed program (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        shell: pwsh
+        run: |
+          ./tools/verify-authenticode.ps1 -Path signed/program/lucerna.exe -Mode $env:WINDOWS_SIGNING -ProductVersion $env:APP_VERSION
+          Copy-Item signed/program/lucerna.exe src-tauri/target/release/lucerna.exe -Force
+
+      - name: Bundle the signed program (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        shell: bash
+        run: pnpm tauri bundle --bundles nsis
+
+      - name: Check the packed program (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        shell: bash
+        run: |
+          set -e
+          # Unpack the installer and compare: a program edited after it was signed
+          # has a broken signature, and the bundler would not report it.
+          installer="src-tauri/target/release/bundle/nsis/Lucerna_${APP_VERSION}_x64-setup.exe"
+          7z e -y -ounpacked "$installer" lucerna.exe > /dev/null
+          cmp unpacked/lucerna.exe signed/program/lucerna.exe \
+            || { echo "ERROR: the packed lucerna.exe is not the signed one"; exit 1; }
+          echo "The installer contains the signed lucerna.exe."
+
+      - name: Upload the unsigned installer (Windows signing)
+        id: unsigned-installer
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: unsigned-installer
+          path: src-tauri/target/release/bundle/nsis/Lucerna_${{ env.APP_VERSION }}_x64-setup.exe
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign the installer (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb  # v3.3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: lucerna
+          signing-policy-slug: ${{ env.WINDOWS_SIGNING }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(env.APP_VERSION) }}
+          # A person approves every release signature; give them two hours.
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed/installer
+
+      - name: Replace the unsigned installer (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        shell: bash
+        run: cp "signed/installer/Lucerna_${APP_VERSION}_x64-setup.exe" src-tauri/target/release/bundle/nsis/
+      # ---- End of Windows code signing, except the last check after staging.
+
       - name: Assert NSIS installer is per-user (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -162,6 +292,14 @@ jobs:
           set -e
           mkdir -p dist
           cp src-tauri/target/release/bundle/nsis/*-setup.exe dist/
+
+      - name: Verify the staged installer (Windows signing)
+        if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
+        shell: pwsh
+        run: |
+          foreach ($file in Get-ChildItem dist -Filter *.exe) {
+            ./tools/verify-authenticode.ps1 -Path $file.FullName -Mode $env:WINDOWS_SIGNING -ProductVersion $env:APP_VERSION
+          }
 
       - name: Stage installers (Linux)
         if: runner.os == 'Linux'
@@ -224,6 +362,9 @@ jobs:
       - name: Download all installer artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
         with:
+          # Only the finished installers. With Windows signing on, the run also
+          # holds the unsigned files that were sent to SignPath.
+          pattern: installers-*
           path: artifacts
       - name: Collect installers into dist/
         shell: bash
@@ -277,44 +418,9 @@ jobs:
       - name: Compose release notes
         shell: bash
         run: |
-          cat > notes.md <<'NOTES'
-          Lucerna ${APP_VERSION}.
-
-          See CHANGELOG.md for the full feature list (in Russian:
-          src/lib/changelog/locales/ru.md). This release ships
-          Windows (NSIS `-setup.exe`), Linux (`.AppImage`, `.deb`, `.rpm`),
-          and macOS (Universal2 `.dmg`, unsigned) artifacts.
-
-          ## Verifying this release
-
-          Every artifact is signed with cosign (keyless, sigstore) by this
-          repo's GitHub Actions OIDC identity. To verify any artifact:
-
-          ```
-          cosign verify-blob \
-            --bundle <artifact>.cosign.bundle \
-            --certificate-identity-regexp 'https://github.com/AntonBabchenko/Lucerna/.github/workflows/release.yml@.*' \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            <artifact>
-          ```
-
-          Checksums are in `SHA256SUMS`. A CycloneDX SBOM is attached as
-          `lucerna-${APP_VERSION}.cdx.json`.
-
-          ## Note on unsigned binaries
-
-          Artifacts are **not** OS-level notarized/code-signed (no
-          Authenticode, no Apple Developer ID + notarization). Windows
-          SmartScreen may warn on first run; click "More info" → "Run
-          anyway". The macOS `.dmg` is Universal2 and only **ad-hoc**-signed,
-          so Gatekeeper quarantines a freshly downloaded copy — clear it with
-          `xattr -dr com.apple.quarantine /Applications/Lucerna.app`, or
-          right-click → Open on first launch. Verify any artifact with cosign
-          and SHA256SUMS above. See docs/SECURITY.md.
-          NOTES
-          # Replace the literal ${APP_VERSION} placeholders now that the
-          # heredoc is closed and APP_VERSION is in scope.
-          sed -i "s/\${APP_VERSION}/${APP_VERSION}/g" notes.md
+          set -e
+          node tools/release-notes.mjs "$APP_VERSION" "$WINDOWS_SIGNING" > notes.md
+          cat notes.md
 
       - name: Create GitHub Release
         shell: bash
