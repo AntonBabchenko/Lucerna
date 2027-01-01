@@ -26,6 +26,9 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
+- **Shared game options on Minecraft 26.4 and 26.4.1.** They were refused there as
+  too new. The new "Improved Fog" setting is shared too, and the key for the Social
+  Interactions screen carries over to its new name, Other Players.
 
 ### Security
 

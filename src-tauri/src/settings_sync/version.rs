@@ -279,11 +279,19 @@ mod tests {
             Ok(5023)
         );
         assert_eq!(
-            facts("26.4", Version { n: 5100 }, Some(true)).options_version(),
+            facts("26.4", Version { n: 5136 }, Some(true)).options_version(),
+            Ok(5136)
+        );
+        assert_eq!(
+            facts("26.4.1", Version { n: 5141 }, Some(true)).options_version(),
+            Ok(5141)
+        );
+        assert_eq!(
+            facts("a later release", Version { n: NEWEST_DV + 1 }, Some(true)).options_version(),
             Err(O::TooNew)
         );
         assert_eq!(
-            facts("26.4-pre1", DataVersion::NotRelease, Some(false)).options_version(),
+            facts("26.5-pre1", DataVersion::NotRelease, Some(false)).options_version(),
             Err(O::NotRelease)
         );
         assert_eq!(
