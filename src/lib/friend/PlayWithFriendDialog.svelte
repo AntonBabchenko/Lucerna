@@ -95,7 +95,7 @@
 <Modal
   ariaLabelledby="friend-title"
   {onClose}
-  panelClass="w-[min(620px,92vw)] max-h-[calc(100vh-2rem)] flex flex-col"
+  panelClass="w-[min(620px,92vw)] max-h-[var(--dialog-max-h)] flex flex-col"
   closeOnBackdrop={!saving}
   closeOnEscape={!saving}
 >
