@@ -27,6 +27,12 @@ behaviour is worth knowing, it is stated as a property of the feature under
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
 
+### Fixed
+
+- **Offline accounts no longer ask Mojang for a skin.** The launcher sent the
+  account's UUID on startup to look for a picture that could not exist. The
+  lookup for Microsoft accounts is now described in `PRIVACY.md`.
+
 ### Security
 
 - Bumped `zbus` 5.19.2 → 5.19.3 for RUSTSEC-2026-0752, a deadlock in Linux

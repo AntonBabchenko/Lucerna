@@ -292,6 +292,17 @@ pnpm lint
 See [`docs/TESTING.md`](docs/TESTING.md) for the full test layout, including
 when a single-threaded run is required.
 
+## Code signing policy
+
+Lucerna's Windows releases are not code-signed yet. Once SignPath Foundation
+accepts the project, they will be signed like this:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+[`docs/CODE-SIGNING.md`](docs/CODE-SIGNING.md) says what is signed, who approves
+it and how to check a signature. What Lucerna sends over the network, and where,
+is in [`PRIVACY.md`](PRIVACY.md).
+
 ## License
 
 GPL-3.0-or-later. See [`LICENSE`](LICENSE).
