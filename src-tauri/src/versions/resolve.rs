@@ -50,7 +50,7 @@ fn merge_arguments(parent: Option<Arguments>, child: Option<Arguments>) -> Optio
 ///     version-blind dedup collapses them into the last-inserted entry,
 ///     which on Windows ends up being the osx-only one → lwjgl missing
 ///     from classpath → `NoClassDefFoundError: org/lwjgl/opengl/...`.
-fn dedupe_by_maven_coord(parent: Vec<Library>, child: Vec<Library>) -> Vec<Library> {
+pub(crate) fn dedupe_by_maven_coord(parent: Vec<Library>, child: Vec<Library>) -> Vec<Library> {
     let mut by_coord: HashMap<String, Library> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     for lib in parent.into_iter().chain(child.into_iter()) {

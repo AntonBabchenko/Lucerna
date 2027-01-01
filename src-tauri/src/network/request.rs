@@ -9,7 +9,7 @@
 //! buffering the body.
 
 use crate::error::Result;
-use crate::network::client::http;
+use crate::network::client::{http, http_with_key};
 
 /// A received HTTP response: the status code and the fully-buffered body.
 #[derive(Debug)]
@@ -151,6 +151,19 @@ fn should_log_status(status: u16) -> bool {
     !(200..300).contains(&status) && status != 404
 }
 
+/// The client for a request with these headers: a key must not travel on to
+/// another host with a redirect.
+fn client_for(headers: &[(&str, &str)]) -> &'static reqwest::Client {
+    if headers
+        .iter()
+        .any(|(name, _)| name.eq_ignore_ascii_case("x-api-key"))
+    {
+        http_with_key()
+    } else {
+        http()
+    }
+}
+
 /// GET `url` on the shared chokepoint client with `headers` applied.
 ///
 /// Returns `Ok(HttpResponse)` for any received HTTP status (2xx or not);
@@ -158,7 +171,7 @@ fn should_log_status(status: u16) -> bool {
 ///
 /// `initiator` is the module name that triggered the request.
 pub async fn get(url: &str, headers: &[(&str, &str)], initiator: &str) -> Result<HttpResponse> {
-    let mut req = http().get(url);
+    let mut req = client_for(headers).get(url);
     for (name, value) in headers {
         req = req.header(*name, *value);
     }
@@ -174,7 +187,7 @@ pub async fn post(
     body: &[u8],
     initiator: &str,
 ) -> Result<HttpResponse> {
-    let mut req = http().post(url).body(body.to_vec());
+    let mut req = client_for(headers).post(url).body(body.to_vec());
     for (name, value) in headers {
         req = req.header(*name, *value);
     }

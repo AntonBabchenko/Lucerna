@@ -21,10 +21,18 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn build_client_with(read_timeout: Option<Duration>) -> reqwest::Client {
+    build_client(read_timeout, reqwest::redirect::Policy::default())
+}
+
+fn build_client(
+    read_timeout: Option<Duration>,
+    redirects: reqwest::redirect::Policy,
+) -> reqwest::Client {
     let version = env!("CARGO_PKG_VERSION");
     let user_agent = format!("Lucerna/{version} (+https://github.com/AntonBabchenko/Lucerna)");
     let builder = reqwest::Client::builder()
         .user_agent(user_agent)
+        .redirect(redirects)
         .connect_timeout(CONNECT_TIMEOUT);
     let builder = match read_timeout {
         Some(t) => builder.read_timeout(t),
@@ -51,6 +59,26 @@ pub fn http() -> &'static reqwest::Client {
 pub fn http_generation() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| build_client_with(None))
+}
+
+/// For every request that carries `x-api-key`. reqwest drops `Authorization` and
+/// cookies when a redirect leaves the host, but not other headers, so this
+/// client stops there and hands the 3xx back.
+pub(crate) fn http_with_key() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        let same_origin = reqwest::redirect::Policy::custom(|attempt| {
+            let asked = attempt.previous().first().map(reqwest::Url::origin);
+            if asked != Some(attempt.url().origin()) {
+                attempt.stop()
+            } else if attempt.previous().len() > 10 {
+                attempt.error("too many redirects")
+            } else {
+                attempt.follow()
+            }
+        });
+        build_client(Some(READ_TIMEOUT), same_origin)
+    })
 }
 
 #[cfg(test)]

@@ -266,6 +266,7 @@ pub async fn ensure_instance_jre(app: tauri::AppHandle, id: String) -> Result<()
     let major = crate::java::required_major(&details);
     crate::jre::ensure_jre(&component, &app, |_, _, _| {})
         .await
+        .map(|_| ())
         .map_err(|e| {
             crate::jre::unavailable(
                 e,

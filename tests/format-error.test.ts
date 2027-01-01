@@ -507,6 +507,13 @@ describe('formatError', () => {
         target: 't-gone',
         is_file: false,
       },
+      bisect_program_open: { kind: 'bisect_program_open' },
+      bisect_nothing_to_do: { kind: 'bisect_nothing_to_do' },
+      bisect_game_running: { kind: 'bisect_game_running' },
+      bisect_ask_game_closed: { kind: 'bisect_ask_game_closed' },
+      bisect_instance_changed: { kind: 'bisect_instance_changed' },
+      bisect_unreadable: { kind: 'bisect_unreadable' },
+      bisect_no_space: { kind: 'bisect_no_space', needed: 4 * 1024 ** 3, free: 1024 ** 3 },
       addon_entry_is_link: { kind: 'addon_entry_is_link', name: 'Dev Pack' },
       modpack_update_rolled_back: {
         kind: 'modpack_update_rolled_back',

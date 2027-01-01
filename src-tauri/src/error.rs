@@ -493,6 +493,33 @@ pub enum Error {
         is_file: bool,
     },
 
+    /// The temporary copy of a mod search is still used by a program: the game
+    /// of the last test, or a window it left behind.
+    #[error("a program from the last test launch is still open")]
+    BisectProgramOpen,
+
+    /// The search for the mod that breaks the game is not where this step
+    /// belongs: no search, its end, or a test launch still running.
+    #[error("the mod search has no such step now")]
+    BisectNothingToDo,
+    /// The game of the last test launch is still running.
+    #[error("the game of the last test launch is still running")]
+    BisectGameRunning,
+    /// Lucerna was restarted during a test launch and cannot tell whether that
+    /// game is closed.
+    #[error("the game of the last test launch may still be running")]
+    BisectAskGameClosed,
+    /// The instance has another Minecraft or loader than when the search began.
+    #[error("the instance's Minecraft or loader changed since the search began")]
+    BisectInstanceChanged,
+    /// The record of the search cannot be read: damaged, or written by a later
+    /// Lucerna.
+    #[error("the record of the mod search cannot be read")]
+    BisectUnreadable,
+    /// Not enough room for the temporary copy.
+    #[error("not enough disk space for the temporary copy")]
+    BisectNoSpace { needed: f64, free: f64 },
+
     /// An entry of a resource-pack or shader folder is a link (a symlink, or a
     /// junction on Windows): the launcher neither deletes nor recycles through
     /// one — the user removes it in the file manager.

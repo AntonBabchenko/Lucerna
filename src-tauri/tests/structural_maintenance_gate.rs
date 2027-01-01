@@ -15,7 +15,7 @@
 //!
 //!   - LAUNCH must not refuse on `is_running` at command entry (a second
 //!     launch of the SAME id is refused inside `launch::start` by
-//!     `claim_start`), so `launch_instance` checks `maintenance_is_active`
+//!     `claim_start`), so `launch_gates` checks `maintenance_is_active`
 //!     alone — and `start` checks it again right after `claim_start`,
 //!     Dekker-paired with the migration's claim-then-check.
 //!   - `delete_backup` only touches `<instance>/backups/`, never the world
@@ -489,10 +489,29 @@ const GATED: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "commands/instances.rs",
-        "launch_instance",
+        "launch_gates",
         ACTIVE_GATE,
-        "must not refuse on is_running (claim_start refuses a same-id relaunch inside \
-         start); the maintenance claim alone is checked at command entry",
+        "the checks `launch_instance` and `bisect_launch` open with; must not refuse on \
+         is_running (claim_start refuses a same-id relaunch inside start); the maintenance \
+         claim alone is checked at command entry",
+    ),
+    (
+        "commands/bisect.rs",
+        "bisect_begin",
+        CLAIM_WRITE_GATE,
+        "copies the instance for a mod search: nothing may change what is being copied",
+    ),
+    (
+        "commands/bisect.rs",
+        "prepare_launch_folder",
+        CLAIM_WRITE_GATE,
+        "reads the instance's world and links its mods into the copy before a test launch",
+    ),
+    (
+        "commands/bisect.rs",
+        "bisect_finish",
+        CLAIM_WRITE_GATE,
+        "deletes the copy a test launch may be running from",
     ),
     (
         "launch/spawn.rs",

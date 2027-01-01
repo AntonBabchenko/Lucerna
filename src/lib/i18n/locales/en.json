@@ -375,6 +375,7 @@
         "notChanged": "Not changed. {reason}",
         "statusUnknown": "This instance isn't installed yet, so the Java it needs is unknown. Lucerna checks it at launch.",
         "gpuNote": "The graphics card choice in Lucerna's Settings → Game applies to Lucerna's Java only. For this Java, set it in Windows Settings → System → Display → Graphics.",
+        "mayBeExposed": "This Java may be vulnerable (CVE-2026-114938). Lucerna starts it with the vulnerable part switched off. To close the gap for good, update this Java.",
         "fileFilter": "Java executable",
         "savedMark": "Saved"
       }
@@ -930,6 +931,23 @@
     }
   },
   "launch": {
+    "prepare": {
+      "javaTitle": "Updating Java before the game starts",
+      "javaSkip": "Start on the old one",
+      "filesTitle": "Updating game files before the start",
+      "filesSkip": "Start without updating"
+    },
+    "java": {
+      "keptTitle": "Started on the old Java {version}",
+      "keptInUse": "Another game or server is using Lucerna's Java, so it was not updated. Lucerna updates it at the first launch after that one closes.",
+      "keptCheckFailed": "Lucerna could not check whether Mojang has a newer Java. It tries again at the next launch.",
+      "keptUpdateFailed": "The newer Java could not be installed. Lucerna tries again at the next launch.",
+      "keptUpdateFailedTo": "Java {available} could not be installed. Lucerna tries again at the next launch.",
+      "exposed": "This Java may be vulnerable (CVE-2026-114938). Lucerna started it with the vulnerable part switched off.",
+      "customTitle": "Your Java {version} may need an update",
+      "customUpdate": "You chose this Java yourself, so Lucerna does not update it: {path}",
+      "openSettings": "Java settings"
+    },
     "warning": {
       "title": "Launch another instance?",
       "launchAnyway": "Launch anyway",
@@ -2289,6 +2307,26 @@
           "explanation": "Forge tags every mod-loading feature set with a \"language provider\" version (javafml). One or more of your mod jars were built for a newer Forge than this instance is running, so Forge refused to load them during pre-loading. This is the usual symptom of changing an instance's Minecraft/Forge version while jars built for the old version are still sitting in the mods folder.",
           "recommendation": "Open the Installed tab for this instance — mods that don't match its current Minecraft/Forge version are flagged there, and Lucerna can walk you through migrating or removing them so they match this instance again."
         },
+        "noGraphicsBackend": {
+          "title": "Minecraft couldn't start any graphics",
+          "explanation": "Neither OpenGL nor Vulkan started, so the game had nothing to draw with. Usually the graphics driver is missing or too old, or the game ran on the wrong graphics chip. Some mods also refuse one of the two.",
+          "recommendation": "Install the latest graphics driver. On Windows, take it from NVIDIA, AMD or Intel, not only from Windows Update. On a laptop with two graphics chips, make the game use the faster one. If that doesn't help, disable mods that change graphics and try again."
+        },
+        "openglFailedModNeedsIt": {
+          "title": "OpenGL didn't start, and a mod needs it",
+          "explanation": "Minecraft couldn't start OpenGL and went on with Vulkan. Then a mod called OpenGL directly, and that closes the game at once.",
+          "recommendation": "Update the graphics driver so that OpenGL starts again. If it keeps happening, disable the mod named in the lines below the error, often a shader or graphics mod."
+        },
+        "modNeedsOpengl": {
+          "title": "A mod needs OpenGL, but the game ran on Vulkan",
+          "explanation": "A mod called OpenGL directly while Minecraft was drawing with Vulkan, and that closes the game at once. Minecraft 26.4 and newer choose Vulkan unless told otherwise.",
+          "recommendation": "Switch this instance to OpenGL in the game: Video Settings → Graphics API. If a launch argument chooses Vulkan, remove it first. Or look for an update of the mod named in the lines below the error: a newer version may work with Vulkan."
+        },
+        "vulkanDeviceLost": {
+          "title": "The graphics card stopped responding under Vulkan",
+          "explanation": "Minecraft lost the graphics card while drawing with Vulkan, and the game can't continue after that. The cause is usually the driver or a mod that draws with Vulkan itself.",
+          "recommendation": "Update the graphics driver and the mods that change graphics. On Minecraft 26.2 and newer, OpenGL can help too, if it works on this computer: Video Settings → Graphics API in the game."
+        },
         "forgeDuplicateMods": {
           "title": "Two copies of the same mod are installed",
           "explanation": "The mod loader found the same mod twice in the mods folder — usually an old version left behind next to a newer one. It refuses to start until you delete one copy.",
@@ -2469,6 +2507,7 @@
       "raiseHeap": "Raise this instance's memory from {from} MB to {to} MB.",
       "reinstallLoader": "Reinstall the {loader} loader for this instance.",
       "redownloadMod": "Re-download {file} (replaces the corrupt copy, verified by checksum).",
+      "switchToOpengl": "Switch this instance to OpenGL in the game's own settings (Video Settings → Graphics API). You can change it back there.",
       "conflictPrompt": "These two mods conflict — pick one fix:",
       "compatHint": "may not fit this instance",
       "disableNamed": "Disable {name}",
@@ -3327,7 +3366,14 @@
     },
     "manualDownloadsFolderUnreadable": "Couldn't read the folder {path}",
     "manualDownloadsFolderUnknown": "Couldn't find your downloads folder",
-    "themeNotFound": "Theme “{id}” was not found."
+    "themeNotFound": "Theme “{id}” was not found.",
+    "bisectProgramOpen": "A program from the last test launch is still open. Close it and try again.",
+    "bisectNothingToDo": "The search has moved on. Here is where it stands now.",
+    "bisectGameRunning": "The test game is still running. Close it first.",
+    "bisectAskGameClosed": "Lucerna can't tell whether the game of the last test launch is closed.",
+    "bisectInstanceChanged": "This instance has another Minecraft or loader version than when the search began.",
+    "bisectUnreadable": "Lucerna can't read the record of this search.",
+    "bisectNoSpace": "Not enough disk space for the temporary copy: {needed} needed, {free} free."
   },
   "settings": {
     "title": "Settings",
@@ -4990,6 +5036,7 @@
   "tasks": {
     "kind": {
       "gameInstall": "Installing Minecraft",
+      "gamePrepare": "Getting ready to play",
       "modInstall": "Installing mods",
       "modUpdate": "Updating mods",
       "packImport": "Importing modpack",
@@ -5014,6 +5061,11 @@
       "game": "Game files"
     },
     "phase": {
+      "gamePrepare": {
+        "checking": "Checking for updates",
+        "gameFiles": "Updating game files",
+        "java": "Updating Java"
+      },
       "worldMigrate": {
         "moving": "Moving the world",
         "copying": "Copying files",
@@ -5222,5 +5274,160 @@
     "from": "From a friend",
     "restoreDisabled": "It came inside your friend’s file. Open that file again to get it back.",
     "migrationReason": "Your friend’s set installs this version of the mod. If the game won’t start with it, disable it. A newer file from your friend can replace it."
+  },
+  "bisect": {
+    "title": "Which mod breaks the game?",
+    "retry": "Try again",
+    "hide": "Hide",
+    "later": "Continue later",
+    "end": "End the search",
+    "endAndDelete": "End and delete the copy",
+    "changed": "This instance has another Minecraft or loader version now, so the earlier launches say nothing about it. End this search and start a new one.",
+    "unreadable": "Lucerna can't read the record of this search: the file is damaged or was written by a newer version. Your instance is fine. You can only delete the temporary copy and start again.",
+    "askClosed": "Lucerna was restarted during a test launch and can't tell whether that game is still open. Close it first if it is: the temporary copy is rebuilt before the next launch.",
+    "entry": {
+      "find": "Find the mod that breaks the game",
+      "continue": "Continue the search",
+      "noneOn": "No mods are turned on",
+      "logsHint": "Can't tell which mod is to blame? Lucerna can find it in a few test launches."
+    },
+    "line": {
+      "unfinished": "The search for the mod that breaks the game isn't finished",
+      "running": "A test launch is running: the search for the mod that breaks the game",
+      "question": "The mod search is waiting for your answer about the last launch",
+      "result": "The mod search has a result"
+    },
+    "start": {
+      "intro": "Lucerna starts the game several times with different mods turned on and narrows down which one is to blame.",
+      "symptom": "What goes wrong?",
+      "crash": "The game crashes",
+      "misbehaves": "The game runs, but something is broken",
+      "where": "Where does it show?",
+      "anywhere": "Before the menu or in any world",
+      "inWorld": "In one of my worlds",
+      "noWorlds": "In one of my worlds (this instance has none)",
+      "worldLabel": "World",
+      "facts": "{mods, plural, one {# mod is} other {# mods are}} turned on. It takes about {launches, plural, one {# launch} other {# launches}}.",
+      "size": "The temporary copy takes {size}. It is deleted when the search ends.",
+      "alwaysOn": "{count, plural, one {# file in the mods folder isn't in Lucerna's list and can't be turned off: it stays} other {# files in the mods folder aren't in Lucerna's list and can't be turned off: they stay}} on in every launch.",
+      "skipped": "{count, plural, one {# linked folder or file isn't} other {# linked folders and files aren't}} copied.",
+      "measuring": "Counting mods and files…",
+      "safe": "Your instance and your worlds don't change: every test launch runs in the copy, and whatever you do there is deleted.",
+      "noMods": "No mods are turned on, so there is nothing to search.",
+      "noRoom": "Not enough disk space: {needed} needed, {free} free.",
+      "knownFix": "Lucerna already knows what this crash is and has a fix for it. Try it first: it is quicker than a search.",
+      "knownMemory": "The game ran out of memory. A search would only name whichever mod came last. Give the game more memory first.",
+      "openLogs": "Open logs",
+      "start": "Start"
+    },
+    "preparing": {
+      "copying": "Copying…",
+      "game": "Starting the game…",
+      "bytes": "{done} of {total}",
+      "canClose": "You can hide this window: the work goes on."
+    },
+    "progress": {
+      "launch": "Test launch {number} of about {total}",
+      "suspicion": "Under suspicion: {count} of {total, plural, one {# mod} other {# mods}}",
+      "label": "Progress of the search"
+    },
+    "ready": {
+      "interrupted": "The last test launch has no answer: Lucerna was closed, or it could not save how the game ended. Start it once more.",
+      "launch": "Start launch {number}"
+    },
+    "step": {
+      "all": "All mods are on. This first launch checks that the problem shows in the copy too.",
+      "none": "All mods are off. This launch shows whether a mod is to blame at all.",
+      "halve": "{on} of {total} mods are on, the ones they need included.",
+      "cure": "Everything is on except what was found. If the problem is gone, that is the cause.",
+      "needed": "More than one mod was found. This launch checks whether each of them matters.",
+      "recheck": "The same mods as in an earlier launch: the result rests on that one answer, so it is checked again.",
+      "partner": "{on, plural, one {# mod is} other {# mods are}} on. This launch looks for the mod that the one found conflicts with."
+    },
+    "play": {
+      "crash": "Play to the point where the game usually crashes. If it doesn't crash, close it yourself.",
+      "misbehaves": "Play to the point where the problem usually shows, then close the game.",
+      "world": "World: {world}. If it doesn't open by itself, open it from the menu."
+    },
+    "running": {
+      "stop": "Stop the game"
+    },
+    "question": {
+      "closedCrash": "The game was closed without a crash. Did the same problem appear?",
+      "closedMisbehaves": "Did the problem appear?",
+      "sameCrash": "The game crashed the same way as before. Is it the problem you're looking for?",
+      "differentFirst": "The copy crashed, but not the way your game did last time. Search for this crash?",
+      "differentCrash": "The game crashed in a different way. That happens when the turned-off mods are missing, so it is best not to count this launch.",
+      "unknownCrash": "The game crashed, but its report doesn't say why, so Lucerna can't compare it. Is it the problem you're looking for?",
+      "crashInstead": "The game crashed, and you're looking for a problem without a crash. It is best not to count this launch.",
+      "yes": "Yes",
+      "no": "No",
+      "sameProblem": "It is the same problem",
+      "noProblem": "The problem was not there",
+      "dontCount": "Don't count",
+      "searchThis": "Yes, search for it",
+      "unsure": "Not sure?",
+      "again": "Repeat this launch"
+    },
+    "answers": {
+      "title": "What is already checked ({count})",
+      "problem": "the problem was there",
+      "problemAuto": "the same crash (Lucerna counted it)",
+      "noProblem": "no problem",
+      "dontCount": "not counted",
+      "undo": "Change the last answer",
+      "step": {
+        "all": "All mods:",
+        "none": "No mods:",
+        "some": "{on, plural, one {# mod on} other {# mods on}}:",
+        "without": "Everything except what was found:",
+        "again": "Checked again, {on, plural, one {# mod on} other {# mods on}}:"
+      }
+    },
+    "result": {
+      "foundTitle": "The mod is found",
+      "foundManyTitle": "The mods are found",
+      "likelyTitle": "The most likely cause",
+      "stillThereTitle": "Something is found, but not everything",
+      "notReproducedTitle": "The problem didn't appear",
+      "notModsTitle": "The mods are not to blame",
+      "couldNotTellTitle": "Lucerna can't tell",
+      "one": "Without {mod} the problem is gone.",
+      "alone": "{mod} breaks the game by itself, without a conflict with another mod.",
+      "several": "The problem goes away when all of these are off: {mods}.",
+      "group": "{count, plural, one {# mod is} other {# mods are}} left that can't be told apart: with some of them off, the game crashed in a different way.",
+      "pair": "The problem appears only when {mod} and {other} are on together.",
+      "together": "The problem appears when {mod} and {other} are on together.",
+      "pairOfSeveral": "{mod} conflicts with {other}.",
+      "eitherOff": "{count, plural, one {Turning off either one is enough} other {Turning off {mod} or any one of these is enough: {other}}}.",
+      "thisOff": "Turning off {mod} is enough.",
+      "otherNotEnough": "Turning off {other} instead doesn't help: {mod} breaks the game with something else too.",
+      "shared": "They all conflict with {mod}: turning it off is enough.",
+      "partnerUnknown": "Lucerna couldn't find out whether it conflicts with another mod.",
+      "unchecked": "Most likely it is {mod}. The launch without it wasn't counted, so this isn't certain.",
+      "stillThere": "{count, plural, one {{mod} causes the problem, but it is still there without it} other {These mods cause the problem, but it is still there without them}}: something else causes it too.",
+      "notReproduced": "With all mods on, the copy ran without the problem. It may depend on a world, a map or a certain moment in the game.",
+      "notMods": "The problem is there without any mods too.",
+      "notModsButAlwaysOn": "The problem is there without the mods Lucerna can turn off. {count, plural, one {# file} other {# files}} in the mods folder stayed on all the time and may be the cause.",
+      "notModsNext": "What is left: game settings and resource packs (the copy has them too), Java, the graphics driver, or the game itself.",
+      "couldNotTell": "The game breaks with every set of mods, and without mods it broke in a different way. That says nothing about any one mod.",
+      "turnOff": "Turn off {mod}",
+      "turnOffAll": "{count, plural, one {Turn off # mod} other {Turn off all # mods}}",
+      "off": "Turned off",
+      "gone": "No longer installed",
+      "show": "Show in the list",
+      "showAria": "Show {mod} in the list",
+      "partnerOffer": "It may be a conflict with another mod. Finding out takes about {count, plural, one {# more launch} other {# more launches}}.",
+      "askPartner": "Look for a conflict",
+      "startOver": "Start over"
+    },
+    "confirmEnd": {
+      "title": "End the search?",
+      "body": "The answers so far are lost and the temporary copy is deleted. Your instance stays as it is."
+    },
+    "finish": {
+      "leftTitle": "The temporary copy couldn't be deleted",
+      "left": "{path} is still on the disk. Lucerna tries again the next time it starts."
+    }
   }
 }

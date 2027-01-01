@@ -79,6 +79,11 @@ const GATED: &[(&str, &str, &str)] = &[
         "same store as save / update",
     ),
     (
+        "commands/instances.rs",
+        "prepare_launch",
+        "writes game files and a Java runtime into the session dir before a launch that is refused",
+    ),
+    (
         "commands/themes.rs",
         "theme_save",
         "user content lost with the session dir",

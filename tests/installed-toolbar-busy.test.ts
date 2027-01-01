@@ -26,6 +26,7 @@ const base = () => ({
   onCheckUpdates: vi.fn(),
   onUpdateAll: vi.fn(),
   onRecheckAll: vi.fn(),
+  onFindBreaking: vi.fn(),
 });
 
 const spinnerIn = (btn: HTMLElement | null) => btn?.querySelector('[role="status"]') ?? null;
@@ -64,16 +65,29 @@ describe('InstalledToolbar', () => {
     expect(screen.queryByTestId('updates-checked-at')).toBeNull();
   });
 
-  // The mods folder opens from the Add-ons sub-tab row now, so ⋯ holds the re-check alone.
+  // The mods folder opens from the Add-ons sub-tab row now, so ⋯ holds the two rare searches.
   it('the ⋯ menu re-checks compatibility and dependencies', async () => {
     const p = base();
     render(InstalledToolbar, { props: p });
     await fireEvent.click(more());
     expect(screen.getAllByRole('menuitem').map((m) => m.textContent?.trim())).toEqual([
       'Re-check compatibility and dependencies',
+      'Find the mod that breaks the game',
     ]);
     await fireEvent.click(screen.getByRole('menuitem', { name: /re-check/i }));
     expect(p.onRecheckAll).toHaveBeenCalledOnce();
+  });
+
+  it('the ⋯ menu starts a mod search, and not when no mod is on', async () => {
+    const p = base();
+    const { rerender } = render(InstalledToolbar, { props: p });
+    await fireEvent.click(more());
+    await fireEvent.click(screen.getByTestId('installed-find-breaking'));
+    expect(p.onFindBreaking).toHaveBeenCalledOnce();
+    await rerender({ ...p, counts: { ...p.counts, enabled: 0 } });
+    await fireEvent.click(more());
+    await fireEvent.click(screen.getByTestId('installed-find-breaking'));
+    expect(p.onFindBreaking).toHaveBeenCalledOnce();
   });
 
   it('while the re-check runs, a labelled spinner shows and the item is off', async () => {

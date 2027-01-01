@@ -1582,8 +1582,41 @@ impl ParsedInstance {
 /// Would `row`, switched on, answer for `dep_id`? The same three routes
 /// [`ProviderIndex::is_provided`] accepts: an own id, an embedded (JIJ) id, or an
 /// umbrella alias of either.
-fn row_provides(row: &ParsedRow, dep_id: &str) -> bool {
+pub(crate) fn row_provides(row: &ParsedRow, dep_id: &str) -> bool {
     ids_provide(&provided_ids(row), dep_id)
+}
+
+/// Does `row` alone answer `dep`: does it provide the id, in a version inside
+/// the declared range? An unknown version satisfies, as in [`resolve`].
+pub(crate) fn row_satisfies(
+    row: &ParsedRow,
+    dep: &DeclaredDep,
+    loader: LoaderKind,
+    era: DescriptorEra,
+) -> bool {
+    if !row_provides(row, &dep.dep_id) {
+        return false;
+    }
+    let jij: Vec<(String, Option<String>)> = row
+        .jij_provided
+        .iter()
+        .map(|p| (p.mod_id.clone(), p.version.clone()))
+        .collect();
+    let index = ProviderIndex::build(std::slice::from_ref(&row.parsed), &jij, loader, era);
+    match index.get(&dep.dep_id) {
+        Some(Some(version)) => satisfies(version, &dep.range, dep.family) != Satisfaction::Violated,
+        _ => true,
+    }
+}
+
+/// The canonical ids `row` declares itself, without its embedded libraries.
+pub(crate) fn own_ids(row: &ParsedRow) -> HashSet<String> {
+    row.parsed
+        .manifest
+        .provided
+        .iter()
+        .map(|p| canon_id(&p.mod_id))
+        .collect()
 }
 
 /// The canonical ids `row`, switched on, answers for: its own and its embedded

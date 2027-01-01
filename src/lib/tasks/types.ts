@@ -6,6 +6,7 @@ import type { TaskDetail } from '$lib/ipc/bindings';
 
 export const TASK_KINDS = [
   'game-install',
+  'game-prepare',
   'mod-install',
   'mod-update',
   'pack-import',
@@ -69,6 +70,7 @@ export type Task = {
 /** Record, not a lookup function: a new kind without a label must not compile. */
 export const KIND_LABEL_KEY: Record<TaskKind, TranslationKey> = {
   'game-install': 'tasks.kind.gameInstall',
+  'game-prepare': 'tasks.kind.gamePrepare',
   'mod-install': 'tasks.kind.modInstall',
   'mod-update': 'tasks.kind.modUpdate',
   'pack-import': 'tasks.kind.packImport',
