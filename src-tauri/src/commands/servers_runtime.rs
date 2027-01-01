@@ -2009,7 +2009,7 @@ pub async fn server_public_address(app: AppHandle, id: String) -> Result<ServerP
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| crate::error::Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).runtime;
     tokio::fs::create_dir_all(&dir)
@@ -2327,7 +2327,7 @@ pub fn server_read_log(app: AppHandle, id: String, file_name: String) -> Result<
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_logs_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).logs;
     tokio::fs::create_dir_all(&dir)
@@ -3885,7 +3885,7 @@ pub fn server_delete_plugin(app: AppHandle, id: String, filename: String) -> Res
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_plugins_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).plugins;
     tokio::fs::create_dir_all(&dir)
@@ -3905,7 +3905,7 @@ pub async fn server_open_plugins_folder(app: AppHandle, id: String) -> Result<()
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_mods_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).mods;
     tokio::fs::create_dir_all(&dir)

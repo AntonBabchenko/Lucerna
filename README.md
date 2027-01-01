@@ -256,13 +256,33 @@ asks once whether to erase it all. Keeping your data is the default answer.
 
 Beta builds for other platforms are published to the same Release:
 
-- **Linux** (beta) — `.AppImage` (portable), `.deb`, or `.rpm`.
+- **Linux** (beta) — `.AppImage` (portable), `.deb`, or `.rpm`, for x86_64
+  systems with glibc 2.39 or newer: Ubuntu 24.04, Linux Mint 22, Debian 13,
+  Fedora 40, SteamOS 3.7 and later. See
+  [Linux: if the window is empty](#linux-if-the-window-is-empty) when it starts
+  but shows nothing.
 - **macOS** (beta) — `Lucerna_<version>_universal.dmg` (Universal2, Apple
   Silicon + Intel). The app is ad-hoc signed, not notarized, so clear the
   Gatekeeper quarantine after dragging **Lucerna** to `/Applications`:
   `xattr -dr com.apple.quarantine /Applications/Lucerna.app`.
 
 Prefer to compile it yourself? See [Build from source](#build-from-source).
+
+### Linux: if the window is empty
+
+WebKitGTK, which draws Lucerna's window on Linux, can show an empty window or
+close at once with NVIDIA's own driver. When that driver runs the screen,
+Lucerna sets `__NV_DISABLE_EXPLICIT_SYNC=1` (Wayland) or
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` (X11) for its own window; the game does not
+get them. If the window is still empty, start Lucerna from a terminal with the
+stronger switch:
+
+```bash
+WEBKIT_DISABLE_DMABUF_RENDERER=1 lucerna
+```
+
+With the AppImage, put the path of the file in place of `lucerna`. A value you
+set yourself always wins: Lucerna then adds nothing.
 
 ## Build from source
 

@@ -136,7 +136,7 @@ pub async fn open_saves_folder(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let dir = crate::worlds::saves_dir(&app, &instance_id)?;
     tokio::fs::create_dir_all(&dir)
         .await
@@ -157,7 +157,7 @@ pub async fn open_backups_folder(
     instance_id: String,
     world_folder_name: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     crate::worlds::fs::validate_segment(&world_folder_name)?;
     let dir = crate::worlds::backups_root(&app, &instance_id)?.join(&world_folder_name);
     tokio::fs::create_dir_all(&dir)

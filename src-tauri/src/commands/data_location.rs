@@ -202,7 +202,7 @@ pub async fn data_root_size_bytes(app: AppHandle) -> Result<f64> {
 #[tauri::command]
 #[specta::specta]
 pub async fn open_data_folder(app: AppHandle) -> Result<FolderShown> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     crate::data_root::reject_if_root_unusable(&app)?;
     let root = app
         .state::<crate::data_root::DataRoot>()
@@ -605,7 +605,7 @@ pub async fn retry_data_move_cleanup() -> Result<RelocationStatus> {
 #[tauri::command]
 #[specta::specta]
 pub async fn open_data_move_leftovers(app: AppHandle) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let RelocationStatus::RestartRequired { old_root, .. } = state::global().status() else {
         return Err(Error::io(
             "<open_data_move_leftovers>",

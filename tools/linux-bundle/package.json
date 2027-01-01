@@ -1,0 +1,8 @@
+{
+  "name": "lucerna-linux-bundle",
+  "private": true,
+  "description": "The Tauri CLI that packs the Linux builds. Newer than the root one: see docs/BUILDING.md, section Linux.",
+  "dependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

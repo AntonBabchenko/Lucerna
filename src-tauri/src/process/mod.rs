@@ -4,10 +4,22 @@
 //! `docs/PRINCIPLES.md` Appendix A. Enforced by the structural test
 //! `tests/structural_no_raw_spawn.rs`.
 
+#[cfg(target_os = "linux")]
+mod child_env;
 pub mod registry;
 
 use crate::error::{Error, Result};
 use std::path::{Path, PathBuf};
+
+/// Every program started here is the user's or the system's, not a part of the
+/// launcher, so it gets the environment of the user's session: see
+/// `child_env`. Nothing to do outside Linux.
+fn clean_env(cmd: &mut std::process::Command) {
+    #[cfg(target_os = "linux")]
+    child_env::clean(cmd);
+    #[cfg(not(target_os = "linux"))]
+    let _ = cmd;
+}
 
 /// Run a Java processor: `java -cp <classpath> <main_class> <args...>`,
 /// wait for it, and map a spawn failure or non-zero exit to
@@ -39,6 +51,7 @@ pub async fn run_java_processor(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    clean_env(cmd.as_std_mut());
     cmd.arg("-cp").arg(&cp);
     cmd.arg(main_class);
     cmd.args(args);
@@ -81,6 +94,7 @@ pub async fn install_server(
     loader_label: &str,
 ) -> Result<()> {
     let mut cmd = tokio::process::Command::new(java_bin);
+    clean_env(cmd.as_std_mut());
     cmd.arg("-jar")
         .arg(installer_jar)
         .arg("--installServer")
@@ -134,6 +148,7 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>) -> std::i
 /// decides what the answer means (`java::verdict`).
 pub async fn probe_java(console_exe: &Path) -> std::result::Result<String, String> {
     let mut cmd = tokio::process::Command::new(console_exe);
+    clean_env(cmd.as_std_mut());
     cmd.args(["-XshowSettings:properties", "-version"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -193,6 +208,8 @@ pub fn spawn_minecraft(
     log_stderr: std::fs::File,
 ) -> Result<tokio::process::Child> {
     let mut cmd = tokio::process::Command::new(java_path);
+    // Before `extra_env`, which adds what this game should have.
+    clean_env(cmd.as_std_mut());
     cmd.args(argv)
         .current_dir(game_dir)
         .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -221,6 +238,7 @@ pub fn spawn_server(
     work_dir: &Path,
 ) -> Result<tokio::process::Child> {
     let mut cmd = tokio::process::Command::new(java_bin);
+    clean_env(cmd.as_std_mut());
     cmd.args(argv)
         .current_dir(work_dir)
         .stdin(std::process::Stdio::piped())
@@ -307,8 +325,9 @@ pub fn spawn_appimage_relaunch(appimage: &Path) -> Result<()> {
     let script = format!(
         "while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; exec \"$LUCERNA_NEW_APPIMAGE\""
     );
-    std::process::Command::new("sh")
-        .arg("-c")
+    let mut cmd = std::process::Command::new("sh");
+    clean_env(&mut cmd);
+    cmd.arg("-c")
         .arg(&script)
         .env("LUCERNA_NEW_APPIMAGE", appimage)
         .stdin(Stdio::null())
@@ -330,6 +349,67 @@ pub fn spawn_appimage_relaunch(appimage: &Path) -> Result<()> {
     Err(Error::UpdateInstallFailed {
         details: format!("AppImage relaunch is Linux-only ({})", appimage.display()),
     })
+}
+
+/// Hand `target` (a folder or an `https://` address) to the desktop, from
+/// inside an AppImage: `xdg-open`, then `gio open`, each with the session's
+/// own environment. Everywhere else `platform::opener` leaves this to the
+/// opener plugin, which cannot change the environment.
+///
+/// Waits a moment for the answer: both programs report a missing handler by
+/// their exit code, and it is the only sign there is. One that is still running
+/// after that is showing the target.
+#[cfg(target_os = "linux")]
+pub fn open_with_desktop(target: &std::ffi::OsStr) -> std::io::Result<()> {
+    open_with(&[("xdg-open", &[]), ("gio", &["open"])], target)
+}
+
+#[cfg(target_os = "linux")]
+fn open_with(openers: &[(&str, &[&str])], target: &std::ffi::OsStr) -> std::io::Result<()> {
+    use std::process::Stdio;
+    const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+    let mut failures = Vec::new();
+    for (program, args) in openers {
+        let mut cmd = std::process::Command::new(program);
+        clean_env(&mut cmd);
+        cmd.args(*args)
+            .arg(target)
+            // Ours is the AppImage's mount, which could not be unmounted while
+            // a browser started from here keeps it as its own.
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                failures.push(format!("{program}: {e}"));
+                continue;
+            }
+        };
+        let started = std::time::Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => {
+                    failures.push(format!("{program}: {status}"));
+                    break;
+                }
+                Ok(None) if started.elapsed() >= ANSWER_WITHIN => {
+                    // Collect it when it ends, or it stays a zombie.
+                    std::thread::spawn(move || child.wait());
+                    return Ok(());
+                }
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                Err(e) => {
+                    failures.push(format!("{program}: {e}"));
+                    break;
+                }
+            }
+        }
+    }
+    Err(std::io::Error::other(failures.join("; ")))
 }
 
 /// Terminate `pid` and its child processes via `taskkill`. Best-effort: a
@@ -589,6 +669,26 @@ mod tests {
             matches!(r, Err(Error::UpdateInstallFailed { .. })),
             "got {r:?}"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_next_opener_is_tried_and_a_total_failure_is_said() {
+        let target = std::ffi::OsStr::new("/");
+        open_with(
+            &[
+                ("lucerna-no-such-opener", &[]),
+                ("false", &[]),
+                ("true", &[]),
+            ],
+            target,
+        )
+        .expect("the third one works");
+        let err = open_with(&[("lucerna-no-such-opener", &[]), ("false", &[])], target)
+            .expect_err("nothing opened it");
+        let text = err.to_string();
+        assert!(text.contains("lucerna-no-such-opener: "), "{text}");
+        assert!(text.contains("false: exit status: 1"), "{text}");
     }
 
     #[test]

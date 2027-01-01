@@ -109,7 +109,7 @@ pub fn set_active_instance(app: &tauri::AppHandle, id: &str) -> Result<()> {
 /// Create `<instance>/.minecraft/` if missing, then open it in the OS
 /// file manager. Errors `InstanceNotFound` if `id` is unknown.
 pub async fn open_instance_folder(app: &tauri::AppHandle, id: &str) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let all = list_instances_with_status(app)?;
     if !all.iter().any(|i| i.id == id) {
         return Err(Error::InstanceNotFound { id: id.to_string() });

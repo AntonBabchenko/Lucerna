@@ -27,7 +27,11 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # Linux is pinned: the packages need at least the glibc of the machine
+        # that built them. `ubuntu-latest` became 26.04 before v0.29.0, and its
+        # AppImage no longer started on Ubuntu 24.04. Raise it on purpose, with
+        # GLIBC_MAX in tools/check-linux-bundle.mjs and the README.
+        os: [windows-latest, ubuntu-24.04, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ github.ref_name }}
@@ -76,6 +80,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # A newer CLI than the root one, for the Linux packages only: see
+      # docs/BUILDING.md, section Linux.
+      - name: Install the Linux packing tool
+        if: runner.os == 'Linux'
+        run: pnpm --dir tools/linux-bundle install --frozen-lockfile --ignore-workspace
+
       - name: Build bundles
         shell: bash
         env:
@@ -113,6 +123,8 @@ jobs:
           # bundles elsewhere.
           if [ "$RUNNER_OS" = "macOS" ]; then
             pnpm tauri build --target universal-apple-darwin
+          elif [ "$RUNNER_OS" = "Linux" ]; then
+            tools/linux-bundle/node_modules/.bin/tauri build
           else
             pnpm tauri build
           fi
@@ -162,6 +174,10 @@ jobs:
           set -e
           mkdir -p dist
           cp src-tauri/target/release/bundle/nsis/*-setup.exe dist/
+
+      - name: Check what the AppImage needs (Linux)
+        if: runner.os == 'Linux'
+        run: node tools/check-linux-bundle.mjs src-tauri/target/release/bundle/appimage/*.AppImage
 
       - name: Stage installers (Linux)
         if: runner.os == 'Linux'
