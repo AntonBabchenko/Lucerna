@@ -168,6 +168,7 @@ describe('JavaRescuePanel', () => {
         arch: 'x64',
         verdict: { kind: 'matches' },
         gpu_choice_ignored: true,
+        base64_guard: { flag: false, may_be_exposed: false },
       },
     });
     setup(noRuntime, [quiet]);

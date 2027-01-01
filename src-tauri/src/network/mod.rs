@@ -10,6 +10,7 @@
 
 pub mod allowlist;
 pub mod bytes;
+pub(crate) mod cdn_key;
 pub mod client;
 pub mod consent;
 pub mod download;

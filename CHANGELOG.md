@@ -26,15 +26,62 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
+- **Shared game options on Minecraft 26.4 and 26.4.1.** They were refused there as
+  too new. The new "Improved Fog" setting is shared too, and the key for the Social
+  Interactions screen carries over to its new name, Other Players.
+- **Vulkan crashes explained (Minecraft 26.2 and newer).** Lucerna now recognises a
+  mod that needs OpenGL, a graphics card that stopped responding, and a game that
+  found no working graphics. Where OpenGL can help, one button switches the instance
+  to it in the game's own settings.
 - **Minecraft's own Java settings on 26.1 and newer.** An instance now starts with
   the Java settings Mojang ships for its version. The memory and Java arguments you
   set still come first.
 
+### Fixed
+
+- **Offline accounts no longer ask Mojang for a skin.** The launcher sent the
+  account's UUID on startup to look for a picture that could not exist. The
+  lookup for Microsoft accounts is now described in `PRIVACY.md`.
+- **The AppImage starts on Ubuntu 24.04 again.** Those of 0.29.0 and 0.30.0 asked
+  for a newer system library and closed at once there and on other systems of
+  that age.
+- **The AppImage starts on Wayland without X11.** It used to insist on X11 and
+  close with an error when there was none.
+- **Links and folders open from the AppImage.** On some distributions nothing
+  happened, and signing in with Microsoft was impossible because its page never
+  appeared.
+- **The AppImage no longer passes its own libraries to the game, Java and
+  servers.** They now get the settings of your session.
+- **Desktop shortcuts made from the AppImage keep working after you close
+  Lucerna.** Delete the old ones and create them again. A `%` or a quote in a
+  world's name no longer breaks a shortcut either.
+- **An empty window with an NVIDIA card on Linux is less likely.** Lucerna sets
+  the switch WebKitGTK needs there, unless you set one yourself.
+
 ### Security
 
+- **Lucerna's Java stays up to date (CVE-2026-114938, "Java4Shell").** Before a
+  game or your own server starts, Lucerna installs the newer Java if Mojang has
+  one. A game can be started on the old one instead, and offline play still works.
+- **A vulnerable Java runs with the affected part switched off.** If you chose
+  that Java yourself, Lucerna also warns you, at launch and under the Java
+  choice, because only you can update it.
 - Bumped `zbus` 5.19.2 → 5.19.3 for RUSTSEC-2026-0752, a deadlock in Linux
   programs that add or remove D-Bus objects while they answer calls. Lucerna
   adds its only one at startup, so it was not affected.
+
+### Fixed
+
+- **Updated game files reach versions you already installed.** Mojang re-issued
+  282 versions on 2026-12-28; Lucerna now fetches such changes before the game
+  starts, without touching mods or worlds.
+- **CurseForge downloads follow the new key rule.** Lucerna sends the CurseForge
+  key with each download, and says so when a download needs a key and there is
+  none.
+- **Java is no longer lost to an interrupted update.** A new build replaces the
+  old one only once it is complete, and never while a game or server uses it.
+- **Your own server starts while Mojang is down,** if the Java it needs is already
+  there.
 
 ## [0.30.0] — 2026-12-31
 

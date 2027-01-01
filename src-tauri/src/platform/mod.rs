@@ -8,12 +8,17 @@
 //! launcher calls. Enforced by `tests/structural_platform_chokepoint.rs`
 //! (and, for the recycle bin, `tests/structural_no_raw_spawn.rs`).
 
+#[cfg(target_os = "linux")]
+pub(crate) mod appimage;
 pub mod encoding;
 pub mod gpu;
 pub mod java_registry;
+pub mod opener;
 pub mod os_version;
 pub mod protocol;
 pub mod recycle_bin;
+#[cfg(target_os = "linux")]
+pub(crate) mod webview_env;
 
 pub use encoding::path_launchable;
 
@@ -146,8 +151,8 @@ pub enum InstallKind {
     NotifyOnly,
 }
 
-/// Determine this run's install mechanism. Pure aside from reading `$APPIMAGE`
-/// + a single `stat` on Linux. Exactly one cfg arm compiles per target, each
+/// Determine this run's install mechanism. Pure aside from reading the AppImage
+/// runtime's variables + a `stat` on Linux. Exactly one cfg arm compiles per target, each
 /// the function's tail expression — no unreachable tail, so no platform gets a
 /// spurious `unreachable_code`/`unused allow` warning.
 pub fn install_kind() -> InstallKind {
@@ -157,7 +162,7 @@ pub fn install_kind() -> InstallKind {
     }
     #[cfg(target_os = "linux")]
     {
-        match running_appimage_path() {
+        match appimage::running_file() {
             Some(path) => InstallKind::LinuxAppImage { path },
             None => InstallKind::NotifyOnly,
         }
@@ -174,22 +179,47 @@ pub fn supports_in_app_install() -> bool {
     !matches!(install_kind(), InstallKind::NotifyOnly)
 }
 
-/// The absolute path of the running AppImage, taken from the `APPIMAGE`
-/// environment variable the AppImage runtime exports. `None` when not running
-/// as an AppImage (`.deb`/`.rpm` install, dev build) — the prerequisite for
-/// in-app self-update on Linux.
-#[cfg(target_os = "linux")]
-pub(crate) fn running_appimage_path() -> Option<PathBuf> {
-    appimage_path_from(std::env::var_os("APPIMAGE"))
+/// The file to start when something outside has to start Lucerna again (a
+/// desktop shortcut). Inside an AppImage that is the AppImage itself: our own
+/// executable lies in a mount that is gone once we close.
+pub fn launcher_program() -> std::io::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(file) = appimage::running_file() {
+        return Ok(file);
+    }
+    std::env::current_exe()
 }
 
-/// Pure validation of the `APPIMAGE` value: `Some(path)` iff it is an absolute
-/// path to an existing file. Split out so it is testable without mutating the
-/// process environment.
-#[cfg(target_os = "linux")]
-fn appimage_path_from(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
-    let p = PathBuf::from(var?);
-    (p.is_absolute() && p.is_file()).then_some(p)
+/// Start the launcher again and end this run, like Tauri's `restart`, which it
+/// is outside Linux. Call it off the main thread, as Tauri asks too.
+///
+/// On Linux Tauri would hand the new run this run's environment: the new one
+/// would take the NVIDIA switch we set (`webview_env`) for the user's own and
+/// pass it on to the game, and an AppImage would keep the old mount in its
+/// library path. Tauri also believes an `APPIMAGE` of another program.
+pub fn restart(app: &tauri::AppHandle) -> ! {
+    #[cfg(target_os = "linux")]
+    {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        let started = launcher_program().and_then(|program| {
+            // The path of a file a package update has replaced ends in
+            // " (deleted)"; Tauri remembers the original one.
+            if !program.is_file() {
+                return Err(std::io::Error::other(format!("{program:?} is gone")));
+            }
+            crate::process::spawn_relaunch(&program, &args)
+        });
+        match started {
+            Ok(()) => {
+                app.exit(0);
+                loop {
+                    std::thread::sleep(std::time::Duration::MAX);
+                }
+            }
+            Err(e) => crate::diag!("restart: {e}; restarting with the same environment"),
+        }
+    }
+    app.restart()
 }
 
 /// Mark `path` executable. No-op on Windows (the `.exe`/`.dll` extensions
@@ -411,6 +441,140 @@ pub fn process_image_probe(pid: u32, needle: &str) -> ImageMatch {
         let _ = (pid, verdict);
         ImageMatch::Unknown
     }
+}
+
+/// Whether a process runs from one of Lucerna's Java runtimes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeUse {
+    /// None was found. On Windows a rename of the folder is still the last
+    /// word: the system refuses it while a process runs from there.
+    Free,
+    /// One does, or it could not be ruled out.
+    InUse,
+}
+
+/// Does any process run from `root`? `exes` are the executables it could be
+/// running. Sees every process of this user, so also a game that outlived the
+/// launcher that started it. Blocking.
+pub fn runtime_in_use(root: &Path, exes: &[std::path::PathBuf]) -> RuntimeUse {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = root;
+        // Windows maps a running executable and refuses to open it for
+        // writing (ERROR_SHARING_VIOLATION). Nothing is written.
+        let running = exes.iter().any(|exe| {
+            matches!(
+                std::fs::OpenOptions::new().write(true).open(exe),
+                Err(e) if e.raw_os_error() == Some(32)
+            )
+        });
+        if running {
+            RuntimeUse::InUse
+        } else {
+            RuntimeUse::Free
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = exes;
+        // Process images are reported by their real path; a data folder behind
+        // a link would otherwise never match.
+        let root = match std::fs::canonicalize(root) {
+            Ok(root) => root,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RuntimeUse::Free,
+            Err(e) => {
+                crate::diag!("platform: cannot resolve {}: {e}", root.display());
+                return RuntimeUse::InUse;
+            }
+        };
+        match own_process_images() {
+            Ok(images) if images.iter().any(|i| i.starts_with(&root)) => RuntimeUse::InUse,
+            Ok(_) => RuntimeUse::Free,
+            Err(e) => {
+                crate::diag!("platform: cannot list the running programs: {e}");
+                RuntimeUse::InUse
+            }
+        }
+    }
+}
+
+/// The executables of the running processes.
+///
+/// A process may refuse to have its executable read, and on a desktop some of
+/// this user's own always do (`ssh-agent`, `(sd-pam)`: they are marked not
+/// dumpable). That says nothing about Java, which never marks itself so; such a
+/// process is taken by the program its command line names, which stays readable.
+#[cfg(target_os = "linux")]
+fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
+    let mut images = Vec::new();
+    for entry in std::fs::read_dir("/proc")? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if !name
+            .to_str()
+            .is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        {
+            continue;
+        }
+        match std::fs::read_link(entry.path().join("exe")) {
+            Ok(path) => images.push(path),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+                images.extend(program_named_by(&entry.path().join("cmdline")));
+            }
+            // Ended meanwhile, or a zombie: it has no image any more.
+            Err(_) => continue,
+        }
+    }
+    Ok(images)
+}
+
+/// The first argument of a `/proc/<pid>/cmdline`, if it has one.
+#[cfg(target_os = "linux")]
+fn program_named_by(cmdline: &Path) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = std::fs::read(cmdline).ok()?;
+    let program = bytes.split(|b| *b == 0).next().filter(|p| !p.is_empty())?;
+    Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(
+        program,
+    )))
+}
+
+#[cfg(target_os = "macos")]
+fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
+    use std::os::unix::ffi::OsStrExt;
+    const PATH_MAX: usize = 4096;
+    // SAFETY: a null buffer of size 0 asks for the count only.
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // Room for processes that start between the two calls.
+    let mut pids = vec![0 as libc::pid_t; count as usize + 64];
+    let bytes = (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int;
+    // SAFETY: `pids` is a writable buffer of exactly `bytes` bytes.
+    let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+    if filled <= 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    let mut images = Vec::new();
+    for pid in pids.into_iter().take(filled as usize).filter(|p| *p > 0) {
+        let mut buf = [0u8; PATH_MAX];
+        // SAFETY: `buf` is writable for the length passed with it.
+        let len = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), PATH_MAX as u32) };
+        // A process that ended, or the system's own, has no path to give.
+        if len > 0 {
+            images.push(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(
+                &buf[..len as usize],
+            )));
+        }
+    }
+    Ok(images)
+}
+
+/// No source of process images here: nothing can be ruled out.
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
+fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
+    Err(std::io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(target_os = "windows")]
@@ -764,6 +928,54 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_is_in_use_while_a_program_runs_from_it() {
+        let me = std::env::current_exe().unwrap();
+        let dir = me.parent().unwrap();
+        assert_eq!(
+            runtime_in_use(dir, std::slice::from_ref(&me)),
+            RuntimeUse::InUse
+        );
+        let idle = tempfile::tempdir().unwrap();
+        assert_eq!(runtime_in_use(idle.path(), &[]), RuntimeUse::Free);
+    }
+
+    /// Every Linux desktop has processes of the user whose executable the user
+    /// may not read. One of them must not make each runtime look busy.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_hides_its_executable_does_not_make_every_folder_busy() {
+        // SAFETY: the child calls async-signal-safe functions only, and never
+        // returns into the test.
+        let child = unsafe { libc::fork() };
+        assert!(child >= 0, "fork: {}", std::io::Error::last_os_error());
+        if child == 0 {
+            unsafe {
+                libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+                loop {
+                    libc::pause();
+                }
+            }
+        }
+        // Until it hides; root may read it all the same, and then this proves
+        // nothing but does no harm.
+        let exe = format!("/proc/{child}/exe");
+        for _ in 0..100 {
+            if std::fs::read_link(&exe).is_err() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let idle = tempfile::tempdir().unwrap();
+        let answer = runtime_in_use(idle.path(), &[]);
+        // SAFETY: `child` is this test's own child, not yet waited for.
+        unsafe {
+            libc::kill(child, libc::SIGKILL);
+            libc::waitpid(child, std::ptr::null_mut(), 0);
+        }
+        assert_eq!(answer, RuntimeUse::Free);
+    }
+
+    #[test]
     fn kill_process_tree_unknown_pid_does_not_panic() {
         // Regression sentinel for the POSIX broadcast footgun. u32::MAX must
         // not reach a signal (rejected by positive_pid). pid 0 and pid 1 must
@@ -890,31 +1102,6 @@ mod tests {
         wait_for_window_ready(123_456).await;
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn appimage_path_from_accepts_only_absolute_existing_file() {
-        use super::appimage_path_from;
-        // Unset → not running as an AppImage.
-        assert_eq!(appimage_path_from(None), None);
-        // Relative path → rejected (must be absolute).
-        assert_eq!(
-            appimage_path_from(Some("relative/Lucerna.AppImage".into())),
-            None
-        );
-        // Absolute but missing → rejected.
-        assert_eq!(
-            appimage_path_from(Some("/nonexistent/zzz/Lucerna.AppImage".into())),
-            None
-        );
-        // Absolute path to a real file → accepted.
-        let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("Lucerna.AppImage");
-        std::fs::write(&f, b"x").unwrap();
-        assert_eq!(
-            appimage_path_from(Some(f.clone().into_os_string())),
-            Some(f)
-        );
-    }
     #[test]
     fn image_probe_of_this_very_process_is_never_a_confident_no_for_its_own_name() {
         let exe = std::env::current_exe().unwrap();

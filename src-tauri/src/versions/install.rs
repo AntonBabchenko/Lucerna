@@ -6,7 +6,6 @@
 //! (every file passes the SHA precheck and is skipped).
 
 use crate::error::{Error, Result};
-use crate::network::get_json;
 use crate::paths::versions_dir;
 use crate::tasks::TaskDetail;
 use crate::versions::manifest::list_manifest;
@@ -126,6 +125,7 @@ pub async fn install_version(
     // `ensure_version_json` returns, "was it already there" is unrecoverable.
     let json_path = version_json_path(app, version_id)?;
     let json_was_cached = tokio::fs::metadata(&json_path).await.is_ok();
+    take_over_reissue(version_id, app).await;
     let details = ensure_version_json(version_id, app).await?;
     emit(app, version_id, InstallPhase::Manifest, 1, 1, 0.0);
 
@@ -205,11 +205,11 @@ pub async fn install_version(
         ));
     } else {
         let major = crate::java::required_major(&details);
-        // `ensure_jre` returns `()`, and its byte total surfaces only through this
-        // progress callback. Latch the last tick here rather than widening a
-        // function other call sites share.
+        // The byte total of `ensure_jre` surfaces only through its progress
+        // callback. Latch the last tick here rather than widening a function
+        // other call sites share.
         let jre_bytes = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-        {
+        let outcome = {
             let app_clone = app.clone();
             let version_id_owned = version_id.to_string();
             let jre_bytes = std::sync::Arc::clone(&jre_bytes);
@@ -235,11 +235,13 @@ pub async fn install_version(
                     crate::error::JreStage::GameRuntime,
                     app,
                 )
-            })?;
+            })?
+        };
+        // A download ends with total/total on its last file; nothing to
+        // download emits nothing.
+        if outcome != crate::jre::JreOutcome::Installed {
+            emit(app, version_id, InstallPhase::Jre, 1, 1, 0.0);
         }
-        // No explicit "Jre done" emit — the per-file callback fires
-        // total/total on the last file. For a fully-cached install,
-        // ensure_jre's marker-fast-path itself emits (1, 1, 0).
         report.push(super::report::phase_row(
             format!("runtime/{component}"),
             format!("runtime/{component}"),
@@ -344,6 +346,26 @@ pub async fn install_version(
 
     emit(app, version_id, InstallPhase::Complete, 1, 1, 0.0);
     Ok(report)
+}
+
+/// Install and Repair ask for the version as Mojang has it now, like a launch
+/// does (`versions::refresh`). Without the network, or with a game running,
+/// they work on the cached one.
+async fn take_over_reissue(version_id: &str, app: &tauri::AppHandle) {
+    let mc = crate::versions::loaders::parse_synth_id(version_id)
+        .map_or_else(|| version_id.to_string(), |(_, _, mc)| mc);
+    let done = match list_manifest().await {
+        Ok(list) => {
+            let playing = || {
+                crate::launch::spawn::is_any_running() || crate::launch::spawn::is_any_starting()
+            };
+            crate::versions::refresh::refresh_version(&mc, &list, playing, app, |_, _, _| {}).await
+        }
+        Err(e) => Err(e),
+    };
+    if let Err(e) = done {
+        crate::diag!("versions: could not look for a re-issue of {mc}: {e}");
+    }
 }
 
 /// Fetch + cache the per-version JSON. Stored at
@@ -499,13 +521,12 @@ async fn ensure_version_json_inner(
                 id: version_id.to_string(),
             })?;
 
-    let json: serde_json::Value = get_json(&entry.url, "versions").await?;
-    let text = serde_json::to_string(&json)
-        .map_err(|e| Error::io(path.display().to_string(), format!("serialise: {e}")))?;
-
+    let (text, details) = crate::versions::refresh::fetch_upstream(entry).await?;
     write_cache_atomic(&path, &text).await?;
-
-    parse(&text).map_err(|e| Error::io(path.display().to_string(), format!("parse: {e}")))
+    if !entry.sha1.is_empty() {
+        crate::versions::refresh::write_sidecar(&path, &entry.sha1).await?;
+    }
+    Ok(details)
 }
 
 /// Write the cached version JSON atomically: create the parent dir, stream
@@ -513,7 +534,7 @@ async fn ensure_version_json_inner(
 /// crash/power-loss mid-write from leaving a truncated JSON that the disk
 /// fast-path would later reject (self-healed above, but avoided entirely
 /// here). Same-directory temp keeps the rename a cheap same-volume move.
-async fn write_cache_atomic(path: &std::path::Path, text: &str) -> Result<()> {
+pub(crate) async fn write_cache_atomic(path: &std::path::Path, text: &str) -> Result<()> {
     if let Some(parent_dir) = path.parent() {
         tokio::fs::create_dir_all(parent_dir)
             .await

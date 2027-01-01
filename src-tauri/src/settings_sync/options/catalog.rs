@@ -2,9 +2,9 @@
 //! and value codec in each release, and the one version-neutral value the
 //! shared copy keeps for each. Ranges are DataVersion half-open intervals,
 //! the first release that writes the key, from game-written files of every
-//! release and Mojang's client jars (2026-10-17; `evidence.rs` checks the
-//! table against them). A key outside this catalog is never read into the
-//! shared copy and never written.
+//! release and Mojang's client jars (2026-10-17; 26.4 and 26.4.1 added
+//! 2027-01-01; `evidence.rs` checks the table against them). A key outside
+//! this catalog is never read into the shared copy and never written.
 
 use serde::{Deserialize, Serialize};
 
@@ -13,10 +13,10 @@ use super::keys::{self, Modifier};
 /// Strings are JSON-quoted from 1.19 (verified on game-written files).
 pub(crate) const QUOTED_FROM_DV: i32 = 3105;
 
-/// The oldest and the newest release the catalog knows: 1.13 and 26.3. A
+/// The oldest and the newest release the catalog knows: 1.13 and 26.4.1. A
 /// newer release waits for the catalog to learn it (spec §C3).
 pub(crate) const OLDEST_DV: i32 = 1519;
-pub(crate) const NEWEST_DV: i32 = 5023;
+pub(crate) const NEWEST_DV: i32 = 5141;
 
 /// One synced value, the same in every release.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -133,6 +133,7 @@ const V1_21_2: i32 = 4080;
 const V1_21_6: i32 = 4435;
 const V1_21_9: i32 = 4554;
 const V1_21_11: i32 = 4671;
+const V26_4: i32 = 5136;
 
 use Codec::*;
 
@@ -157,6 +158,7 @@ pub(crate) const FIXED: &[Entry<'static>] = &[
         None,
         Bool,
     ),
+    e("improvedFog", "improvedFog", V26_4, None, Bool),
     e("ao", "ao", ALL, Some(V1_19_3), AoInt),
     e("ao", "ao", V1_19_3, None, Bool),
     e("renderClouds", "renderClouds", ALL, None, Str),
@@ -371,6 +373,22 @@ pub(crate) const FIXED: &[Entry<'static>] = &[
         "key_key.swapOffhand",
         "key_key.swapOffhand",
         V1_16,
+        None,
+        Key,
+    ),
+    // `socialInteractions` became `otherPlayers` in 26.4. The neutral key keeps
+    // the old name: shared copies saved before 26.4 hold it.
+    e(
+        "key_key.socialInteractions",
+        "key_key.socialInteractions",
+        V1_16_4,
+        Some(V26_4),
+        Key,
+    ),
+    e(
+        "key_key.socialInteractions",
+        "key_key.otherPlayers",
+        V26_4,
         None,
         Key,
     ),

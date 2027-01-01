@@ -86,6 +86,7 @@ mod tests {
             version_type: VersionType::Release,
             release_date: String::new(),
             url: "https://example.invalid/1.20.1.json".to_string(),
+            sha1: String::new(),
         }]
     }
 

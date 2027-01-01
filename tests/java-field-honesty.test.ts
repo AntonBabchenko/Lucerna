@@ -37,6 +37,7 @@ const report = (verdict: unknown, path = JDK21.path) => ({
   arch: 'x64',
   verdict,
   gpu_choice_ignored: false,
+  base64_guard: { flag: false, may_be_exposed: false },
 });
 
 function instanceField(java: unknown = null) {

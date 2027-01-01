@@ -256,13 +256,36 @@ asks once whether to erase it all. Keeping your data is the default answer.
 
 Beta builds for other platforms are published to the same Release:
 
-- **Linux** (beta) — `.AppImage` (portable), `.deb`, or `.rpm`.
+- **Linux** (beta) — `.AppImage` (portable), `.deb`, or `.rpm`, for x86_64
+  systems with glibc 2.39 or newer: Ubuntu 24.04, Linux Mint 22, Debian 13,
+  Fedora 40, SteamOS 3.7 and later. Install the packages with
+  `sudo apt install ./Lucerna_<version>_amd64.deb` or
+  `sudo dnf install ./Lucerna-<version>-1.x86_64.rpm`; plain `rpm` refuses the
+  file on Fedora 45 and later, because it carries no GPG signature. See
+  [Linux: if the window is empty](#linux-if-the-window-is-empty) when Lucerna
+  starts but shows nothing.
 - **macOS** (beta) — `Lucerna_<version>_universal.dmg` (Universal2, Apple
   Silicon + Intel). The app is ad-hoc signed, not notarized, so clear the
   Gatekeeper quarantine after dragging **Lucerna** to `/Applications`:
   `xattr -dr com.apple.quarantine /Applications/Lucerna.app`.
 
 Prefer to compile it yourself? See [Build from source](#build-from-source).
+
+### Linux: if the window is empty
+
+WebKitGTK, which draws Lucerna's window on Linux, can show an empty window or
+close at once with NVIDIA's own driver. When that driver is loaded, Lucerna sets
+`__NV_DISABLE_EXPLICIT_SYNC=1` on Wayland, or `WEBKIT_DISABLE_DMABUF_RENDERER=1`
+on X11 if the NVIDIA card runs the screen. Only Lucerna's own window gets them,
+the game does not. If the window is still empty, start Lucerna from a terminal
+with the stronger switch:
+
+```bash
+WEBKIT_DISABLE_DMABUF_RENDERER=1 lucerna
+```
+
+With the AppImage, put the path of the file in place of `lucerna`. A value you
+set yourself always wins: Lucerna then adds nothing.
 
 ## Build from source
 
@@ -291,6 +314,17 @@ pnpm lint
 
 See [`docs/TESTING.md`](docs/TESTING.md) for the full test layout, including
 when a single-threaded run is required.
+
+## Code signing policy
+
+Lucerna's Windows releases are not code-signed yet. Once SignPath Foundation
+accepts the project, they will be signed like this:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)
+
+[`docs/CODE-SIGNING.md`](docs/CODE-SIGNING.md) says what is signed, who approves
+it and how to check a signature. What Lucerna sends over the network, and where,
+is in [`PRIVACY.md`](PRIVACY.md).
 
 ## License
 

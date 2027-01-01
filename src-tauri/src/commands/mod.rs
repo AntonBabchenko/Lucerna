@@ -464,6 +464,22 @@ pub struct SignInNotRenewed {
     pub error: crate::error::Error,
 }
 
+/// Who started on the Java a [`JavaNoticed`] is about.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum JavaNoticeOwner {
+    Instance { id: String },
+    Server { id: String },
+}
+
+/// Emitted once a game or an own server has started on a Java the user should
+/// know about. Nothing was held back for it.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct JavaNoticed {
+    pub owner: JavaNoticeOwner,
+    pub notice: crate::java::notice::JavaNotice,
+}
+
 /// Per-instance root, e.g. `<app_data>/instances/<id>/`. The mod install
 /// pipeline writes under `{root}/.minecraft/mods/` and tracks state in
 /// `{root}/lucerna/installed-mods.json`.

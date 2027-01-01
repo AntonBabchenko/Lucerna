@@ -13,6 +13,7 @@ pub mod error;
 pub mod file_identity;
 pub mod forge;
 pub mod gpu_pref;
+pub mod graphics_backend;
 pub mod instances;
 pub mod java;
 pub mod journal;
@@ -100,6 +101,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::list_versions,
             commands::install_version,
             commands::install_instance,
+            commands::prepare_launch,
+            commands::skip_launch_preparation,
             commands::launch_instance,
             commands::instance_quick_play_support,
             commands::stop_instance,
@@ -501,6 +504,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::ModInstallFailed,
             commands::GpuPrefApplied,
             commands::SignInNotRenewed,
+            commands::JavaNoticed,
             servers_runtime::runtime::ServerLogLine,
             servers_runtime::runtime::ServerSpawned,
             servers_runtime::runtime::ServerExited,
@@ -567,6 +571,11 @@ fn maybe_export_bindings_from_args(builder: &Builder<tauri::Wry>) -> Option<i32>
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First of all: it changes the environment, which is only sound while there
+    // is one thread, and WebKit reads it when it starts.
+    #[cfg(target_os = "linux")]
+    platform::webview_env::prepare();
+
     let context = tauri::generate_context!();
 
     // Headless uninstall cleanup: `lucerna.exe --uninstall-cleanup [--list]`,
@@ -629,7 +638,7 @@ pub fn run() {
                 }
             }
         }))
-        .plugin(tauri_plugin_opener::init())
+        .plugin(platform::opener::plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(builder.invoke_handler())

@@ -323,6 +323,13 @@
     }
   });
 
+  // Apart from the verdict: a Java that fits the version can still be one to update.
+  const exposed = $derived(
+    savedPath !== null && !busy && report?.base64_guard.may_be_exposed
+      ? $t('instance.manage.java.mayBeExposed')
+      : null,
+  );
+
   const message = $derived(
     refusal ?? (busy ? $t('instance.manage.java.checking') : (status?.text ?? null)),
   );
@@ -380,6 +387,12 @@
     {tone}
     class="mt-1 text-xs"
     dataTestid="{testid}-status"
+  />
+  <StatusMessage
+    message={exposed}
+    tone="warning"
+    class="mt-1 text-xs"
+    dataTestid="{testid}-exposed"
   />
   {#if gpuNote && savedPath !== null && report?.gpu_choice_ignored}
     <p class="mt-1 text-xs text-muted">{$t('instance.manage.java.gpuNote')}</p>

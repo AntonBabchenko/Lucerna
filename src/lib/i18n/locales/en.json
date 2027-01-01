@@ -375,6 +375,7 @@
         "notChanged": "Not changed. {reason}",
         "statusUnknown": "This instance isn't installed yet, so the Java it needs is unknown. Lucerna checks it at launch.",
         "gpuNote": "The graphics card choice in Lucerna's Settings → Game applies to Lucerna's Java only. For this Java, set it in Windows Settings → System → Display → Graphics.",
+        "mayBeExposed": "This Java may be vulnerable (CVE-2026-114938). Lucerna starts it with the vulnerable part switched off. To close the gap for good, update this Java.",
         "fileFilter": "Java executable",
         "savedMark": "Saved"
       }
@@ -930,6 +931,23 @@
     }
   },
   "launch": {
+    "prepare": {
+      "javaTitle": "Updating Java before the game starts",
+      "javaSkip": "Start on the old one",
+      "filesTitle": "Updating game files before the start",
+      "filesSkip": "Start without updating"
+    },
+    "java": {
+      "keptTitle": "Started on the old Java {version}",
+      "keptInUse": "Another game or server is using Lucerna's Java, so it was not updated. Lucerna updates it at the first launch after that one closes.",
+      "keptCheckFailed": "Lucerna could not check whether Mojang has a newer Java. It tries again at the next launch.",
+      "keptUpdateFailed": "The newer Java could not be installed. Lucerna tries again at the next launch.",
+      "keptUpdateFailedTo": "Java {available} could not be installed. Lucerna tries again at the next launch.",
+      "exposed": "This Java may be vulnerable (CVE-2026-114938). Lucerna started it with the vulnerable part switched off.",
+      "customTitle": "Your Java {version} may need an update",
+      "customUpdate": "You chose this Java yourself, so Lucerna does not update it: {path}",
+      "openSettings": "Java settings"
+    },
     "warning": {
       "title": "Launch another instance?",
       "launchAnyway": "Launch anyway",
@@ -2289,6 +2307,26 @@
           "explanation": "Forge tags every mod-loading feature set with a \"language provider\" version (javafml). One or more of your mod jars were built for a newer Forge than this instance is running, so Forge refused to load them during pre-loading. This is the usual symptom of changing an instance's Minecraft/Forge version while jars built for the old version are still sitting in the mods folder.",
           "recommendation": "Open the Installed tab for this instance — mods that don't match its current Minecraft/Forge version are flagged there, and Lucerna can walk you through migrating or removing them so they match this instance again."
         },
+        "noGraphicsBackend": {
+          "title": "Minecraft couldn't start any graphics",
+          "explanation": "Neither OpenGL nor Vulkan started, so the game had nothing to draw with. Usually the graphics driver is missing or too old, or the game ran on the wrong graphics chip. Some mods also refuse one of the two.",
+          "recommendation": "Install the latest graphics driver. On Windows, take it from NVIDIA, AMD or Intel, not only from Windows Update. On a laptop with two graphics chips, make the game use the faster one. If that doesn't help, disable mods that change graphics and try again."
+        },
+        "openglFailedModNeedsIt": {
+          "title": "OpenGL didn't start, and a mod needs it",
+          "explanation": "Minecraft couldn't start OpenGL and went on with Vulkan. Then a mod called OpenGL directly, and that closes the game at once.",
+          "recommendation": "Update the graphics driver so that OpenGL starts again. If it keeps happening, disable the mod named in the lines below the error, often a shader or graphics mod."
+        },
+        "modNeedsOpengl": {
+          "title": "A mod needs OpenGL, but the game ran on Vulkan",
+          "explanation": "A mod called OpenGL directly while Minecraft was drawing with Vulkan, and that closes the game at once. Minecraft 26.4 and newer choose Vulkan unless told otherwise.",
+          "recommendation": "Switch this instance to OpenGL in the game: Video Settings → Graphics API. If a launch argument chooses Vulkan, remove it first. Or look for an update of the mod named in the lines below the error: a newer version may work with Vulkan."
+        },
+        "vulkanDeviceLost": {
+          "title": "The graphics card stopped responding under Vulkan",
+          "explanation": "Minecraft lost the graphics card while drawing with Vulkan, and the game can't continue after that. The cause is usually the driver or a mod that draws with Vulkan itself.",
+          "recommendation": "Update the graphics driver and the mods that change graphics. On Minecraft 26.2 and newer, OpenGL can help too, if it works on this computer: Video Settings → Graphics API in the game."
+        },
         "forgeDuplicateMods": {
           "title": "Two copies of the same mod are installed",
           "explanation": "The mod loader found the same mod twice in the mods folder — usually an old version left behind next to a newer one. It refuses to start until you delete one copy.",
@@ -2469,6 +2507,7 @@
       "raiseHeap": "Raise this instance's memory from {from} MB to {to} MB.",
       "reinstallLoader": "Reinstall the {loader} loader for this instance.",
       "redownloadMod": "Re-download {file} (replaces the corrupt copy, verified by checksum).",
+      "switchToOpengl": "Switch this instance to OpenGL in the game's own settings (Video Settings → Graphics API). You can change it back there.",
       "conflictPrompt": "These two mods conflict — pick one fix:",
       "compatHint": "may not fit this instance",
       "disableNamed": "Disable {name}",
@@ -4983,6 +5022,7 @@
   "tasks": {
     "kind": {
       "gameInstall": "Installing Minecraft",
+      "gamePrepare": "Getting ready to play",
       "modInstall": "Installing mods",
       "modUpdate": "Updating mods",
       "packImport": "Importing modpack",
@@ -5007,6 +5047,11 @@
       "game": "Game files"
     },
     "phase": {
+      "gamePrepare": {
+        "checking": "Checking for updates",
+        "gameFiles": "Updating game files",
+        "java": "Updating Java"
+      },
       "worldMigrate": {
         "moving": "Moving the world",
         "copying": "Copying files",

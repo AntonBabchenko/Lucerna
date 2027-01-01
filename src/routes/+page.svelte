@@ -95,12 +95,21 @@
   import type { ReasonLine } from '$lib/format/reason-lines';
   import { warningLines } from '$lib/launch/pre-launch-warning';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
-  import type { AppFile, PreflightReport, QuickPlay, SignInNotRenewed } from '$lib/ipc/bindings';
+  import type {
+    AppFile,
+    JavaNotice,
+    JavaNoticeOwner,
+    PreflightReport,
+    QuickPlay,
+    SignInNotRenewed,
+  } from '$lib/ipc/bindings';
   import { listen } from '@tauri-apps/api/event';
   import { dispatchIntent } from '$lib/launch/intent';
   import CreateShortcutDialog from '$lib/instances/CreateShortcutDialog.svelte';
   import { classifySignInError } from '$lib/accounts/sign-in-error';
   import { signInNotRenewedToast } from '$lib/accounts/sign-in-not-renewed';
+  import { firstTimeSaid, javaNoticeToast } from '$lib/java/java-notice';
+  import { prepareLaunch } from '$lib/launch/prepare';
   import { quickPlayDisabledKey } from '$lib/worlds/quick-play-gating';
   import { sweepPings, type PingState } from '$lib/worlds/server-ping';
   import { createQuickWorlds } from '$lib/worlds/quick-worlds.svelte';
@@ -486,6 +495,7 @@
   let exitUnlisten: (() => void) | null = null;
   let syncExitUnlisten: (() => void) | null = null;
   let signInNotRenewedUnlisten: (() => void) | null = null;
+  let javaNoticedUnlisten: (() => void) | null = null;
   let modInstalledUnlisten: (() => void) | null = null;
   let modUninstalledUnlisten: (() => void) | null = null;
   let modToggleUnlisten: (() => void) | null = null;
@@ -996,6 +1006,39 @@
     }
   }
 
+  function showJavaNotice(notice: JavaNotice, owner: JavaNoticeOwner) {
+    if (!firstTimeSaid(notice)) return;
+    const tr = get(t);
+    const toast = javaNoticeToast(notice);
+    const title = tr(toast.titleKey, toast.params);
+    const lines = [
+      ...toast.lineKeys.map((key) => tr(key, toast.params)),
+      ...(toast.cause ? [formatError(toast.cause)] : []),
+    ];
+    if (toast.settings) {
+      pushActionToast(
+        'warning',
+        title,
+        { label: tr('launch.java.openSettings'), run: () => openJavaSettings(owner) },
+        lines,
+      );
+    } else {
+      pushWarning(title, lines);
+    }
+  }
+
+  // Where the Java of whoever started on it is chosen.
+  function openJavaSettings(owner: JavaNoticeOwner) {
+    if (owner.kind === 'server') {
+      serversUi.setMode('servers');
+      serversUi.selectServer(owner.id);
+      serversUi.activeTab = 'settings';
+      return;
+    }
+    requestInstanceSettings(owner.id, 'java');
+    if (owner.id !== activeInstance?.id) void onSelectInstance(owner.id);
+  }
+
   // Keep the compact strip's height synced to its live content (status row
   // appearing/disappearing, etc.). Separate from the async onMount below so
   // Svelte actually uses the returned disposer for cleanup.
@@ -1327,6 +1370,14 @@
         signInNotRenewedUnlisten = u;
       });
 
+    // A game or an own server started on a Java worth a word: one the user
+    // chose that may be vulnerable, or Lucerna's own that is not up to date.
+    events.javaNoticed
+      .listen(({ payload }) => showJavaNotice(payload.notice, payload.owner))
+      .then((u) => {
+        javaNoticedUnlisten = u;
+      });
+
     // Independent of settings — start these before the settings round-trip so
     // the MC version-manifest fetch and the account reads overlap it instead
     // of queueing behind it (cold start used to serialize 4 IPC hops before
@@ -1368,6 +1419,7 @@
     exitUnlisten?.();
     syncExitUnlisten?.();
     signInNotRenewedUnlisten?.();
+    javaNoticedUnlisten?.();
     modInstalledUnlisten?.();
     modUninstalledUnlisten?.();
     modToggleUnlisten?.();
@@ -1597,13 +1649,18 @@
     ask?.answer(closed);
   }
 
-  // Every launch thunk's one IPC call: the launch, run again with the user's
-  // answer when settings sync stops it. `cancelled` = they backed out.
-  function launchSynced(
+  // Every launch thunk's one way to start the game: what it starts with is
+  // brought up to date once, then the launch itself, run again with the user's
+  // answer when settings sync stops it. `cancelled` = they backed out, or this
+  // was a second press while the first is still getting ready.
+  async function launchSynced(
     id: string,
     quickPlay: Parameters<typeof commands.launchInstance>[1],
   ): Promise<SyncLaunchOutcome> {
-    return launchWithSettingsSync({
+    const name = instances.find((i) => i.id === id)?.name ?? '';
+    const prepared = await prepareLaunch(id, name, get(t));
+    if (prepared === null) return { status: 'cancelled' };
+    const outcome = await launchWithSettingsSync({
       launch: (options) => commands.launchInstance(id, quickPlay, options),
       // One question at a time: a second launch (a shortcut while the first
       // asks) backs out instead of replacing the open question, whose launch
@@ -1621,6 +1678,11 @@
       stopSyncing: (kind) => commands.settingsSyncStop(id, kind),
       repair: (kind, how, confirmed) => commands.settingsSyncRepair(id, kind, how, confirmed),
     });
+    // Said only about a game that started: a failed launch has its own message.
+    if (outcome.status === 'ok' && prepared.java) {
+      showJavaNotice(prepared.java, { kind: 'instance', id });
+    }
+    return outcome;
   }
 
   // Shared launch path: used by the normal (no violations) flow AND by
