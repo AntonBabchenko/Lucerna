@@ -5315,7 +5315,7 @@
       "heading": "2. Mods for your friend",
       "looking": "Checking which mods can be downloaded…",
       "mods": "{count, plural, one {# mod} other {# mods}} with their settings.",
-      "inside": "{count, plural, one {One lies in the file itself, because no site gives it out: {names}.} other {# lie in the file itself, because no site gives them out: {names}.}}",
+      "inside": "{count, plural, one {One lies in the file itself, because no site gives it out} other {# lie in the file itself, because no site gives them out}}: {names}.",
       "save": "Save a file for your friend…",
       "sendYourself": "Send the file yourself, in a messenger for example. Your friend opens it in Lucerna.",
       "fileType": "Mods for a friend",

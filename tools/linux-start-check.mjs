@@ -9,7 +9,7 @@
 // opened on another distribution, the Microsoft sign-in page included, and the
 // launcher reported success. A program of ours stands in for the browser.
 //
-// Needs `WebKitWebDriver` (Debian/Ubuntu: webkit2gtk-driver) and xdg-utils.
+// Needs `WebKitWebDriver` (Debian/Ubuntu: webkit2gtk-driver, from 26.04 webkitgtk-webdriver) and xdg-utils.
 // Everything the launcher writes goes to a home directory of its own.
 
 import { spawn } from 'node:child_process';

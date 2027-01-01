@@ -86,7 +86,7 @@ tools/linux-bundle/node_modules/.bin/tauri build
 ```
 
 To check that a packed AppImage starts and opens links, install `xvfb`,
-`webkit2gtk-driver` and `xdg-utils`, then run:
+`webkit2gtk-driver` (`webkitgtk-webdriver` from Ubuntu 26.04) and `xdg-utils`, then run:
 
 ```bash
 xvfb-run -a dbus-run-session -- node tools/linux-start-check.mjs <file>.AppImage
