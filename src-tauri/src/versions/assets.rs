@@ -161,9 +161,12 @@ pub async fn ensure_assets(
         .try_collect::<Vec<()>>()
         .await?;
     if is_new {
-        tokio::fs::rename(&next_index, &index_file)
-            .await
-            .map_err(|e| Error::io(index_file.display().to_string(), e))?;
+        if let Err(e) = tokio::fs::rename(&next_index, &index_file).await {
+            // Another install with the same index renamed it first.
+            if !file_matches_sha(&index_file, &asset_index.sha1).await {
+                return Err(Error::io(index_file.display().to_string(), e));
+            }
+        }
     }
     Ok(())
 }

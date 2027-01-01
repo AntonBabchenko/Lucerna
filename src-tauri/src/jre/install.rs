@@ -123,7 +123,8 @@ pub enum JreOutcome {
 /// Have `component` installed and current on this platform.
 ///
 /// Errors only when there is no working runtime to fall back on. Emits progress
-/// only while it downloads.
+/// only when something is downloaded: 0 of 0 while the download, or another
+/// caller's download of the same runtime, is being waited for.
 pub async fn ensure_jre(
     component: &str,
     app: &tauri::AppHandle,
@@ -196,7 +197,15 @@ where
         budget,
     } = request;
     let lock = slots::update_lock(component);
-    let _updating = lock.lock().await;
+    let _updating = match lock.try_lock() {
+        Ok(updating) => updating,
+        Err(_) => {
+            // Another caller downloads this runtime. Said, so that a launch can
+            // offer not to wait for it.
+            on_progress(0, 0, 0);
+            lock.lock().await
+        }
+    };
 
     {
         let (jres, component) = (jres.to_path_buf(), component.to_string());
@@ -251,14 +260,15 @@ where
         None => Err(Error::InstanceBusy),
     };
 
-    let manifest = match fetch_component_manifest(&current).await {
-        Ok(manifest) => manifest,
-        Err(cause) => return failed(cause),
-    };
     // Asked before the download, which would otherwise be for nothing.
     if slots::is_leased(component) || used_by_a_process(&live).await? {
         return in_use();
     }
+    on_progress(0, 0, 0);
+    let manifest = match fetch_component_manifest(&current).await {
+        Ok(manifest) => manifest,
+        Err(cause) => return failed(cause),
+    };
 
     let staging = staging_dir(jres, component, &current.manifest.sha1);
     replace::sweep_staging(jres, component, Some(&staging));

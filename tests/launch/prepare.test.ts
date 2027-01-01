@@ -21,7 +21,7 @@ import { __resetTasksForTest, taskList } from '$lib/tasks/registry.svelte';
 import { dismiss, toastList } from '$lib/toasts/toasts.svelte';
 
 const tr = ((key: string) => key) as never;
-const NOTHING = { java: null, skipped: false };
+const NOTHING = { java: null, skipped: false, incomplete: false };
 
 /** A `prepare_launch` the test answers itself. */
 function held() {
@@ -87,10 +87,21 @@ describe('prepareLaunch', () => {
     });
     toast.action?.run();
     expect(commands.skipLaunchPreparation).toHaveBeenCalledWith('a');
-    answer({ java: null, skipped: true });
+    answer({ ...NOTHING, skipped: true });
     await done;
     expect(taskList()[0].state).toBe('cancelled');
     expect(toastList()).toEqual([]);
+  });
+
+  // Another instance downloads the same Java, or the list of files is still on its way.
+  it('offers the way out before the number of files is known', async () => {
+    const answer = held();
+    const done = prepareLaunch('a', 'Alpha', tr);
+    channels.last?.onmessage({ step: 'java', files_done: 0, files_total: 0, bytes_done: 0 });
+    expect(taskList()[0]).toMatchObject({ phase: 'java', progress: null });
+    expect(toastList()).toHaveLength(1);
+    answer();
+    await done;
   });
 
   it('keeps one toast through both downloads, and none that the user closed', async () => {
@@ -147,19 +158,7 @@ describe('prepareLaunch', () => {
     const answer = held();
     const done = prepareLaunch('a', 'Alpha', tr);
     tick('java');
-    answer({
-      skipped: false,
-      java: {
-        kind: 'kept',
-        may_be_exposed: false,
-        java: {
-          component: 'java-runtime-delta',
-          installed: '21.0.7',
-          available: '21.0.13.1',
-          reason: { kind: 'update_failed', cause: { kind: 'instance_busy' } },
-        },
-      },
-    });
+    answer({ ...NOTHING, incomplete: true });
     await done;
     expect(taskList()[0].state).toBe('failed');
   });

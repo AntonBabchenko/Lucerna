@@ -98,7 +98,9 @@ pub(crate) async fn refresh_version(
         }
     };
 
-    let (text, new) = fetch_upstream(entry).await?;
+    let (text, new) = tokio::time::timeout(crate::jre::CHECK_BUDGET, fetch_upstream(entry))
+        .await
+        .unwrap_or_else(|_| Err(crate::network::failure::timed_out(&entry.url)))?;
     if same(&old, &new) {
         write_sidecar(&path, &entry.sha1).await?;
         return Ok(Refreshed::Current);
@@ -113,6 +115,9 @@ pub(crate) async fn refresh_version(
         return Ok(Refreshed::Postponed);
     }
 
+    // The libraries report no numbers; this says that there is something to wait
+    // for, which the user may choose not to.
+    on_progress(0, 0, 0);
     crate::versions::libraries::ensure_libraries(&new.libraries, current_os(), current_arch(), app)
         .await?;
     if let Some(index) = &new.asset_index {

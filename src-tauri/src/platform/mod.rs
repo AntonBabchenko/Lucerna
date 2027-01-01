@@ -467,12 +467,14 @@ pub fn runtime_in_use(root: &Path, exes: &[std::path::PathBuf]) -> RuntimeUse {
     }
 }
 
-/// The executables of this user's processes. An error when one of them could
-/// not be read. Processes that ended meanwhile, and other users', are left out.
+/// The executables of the running processes.
+///
+/// A process may refuse to have its executable read, and on a desktop some of
+/// this user's own always do (`ssh-agent`, `(sd-pam)`: they are marked not
+/// dumpable). That says nothing about Java, which never marks itself so; such a
+/// process is taken by the program its command line names, which stays readable.
 #[cfg(target_os = "linux")]
 fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
-    use std::os::unix::fs::MetadataExt;
-    let me = std::fs::metadata("/proc/self")?.uid();
     let mut images = Vec::new();
     for entry in std::fs::read_dir("/proc")? {
         let entry = entry?;
@@ -486,15 +488,24 @@ fn own_process_images() -> std::io::Result<Vec<std::path::PathBuf>> {
         match std::fs::read_link(entry.path().join("exe")) {
             Ok(path) => images.push(path),
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
-                if std::fs::metadata(entry.path()).is_ok_and(|m| m.uid() == me) {
-                    return Err(e);
-                }
+                images.extend(program_named_by(&entry.path().join("cmdline")));
             }
             // Ended meanwhile, or a zombie: it has no image any more.
             Err(_) => continue,
         }
     }
     Ok(images)
+}
+
+/// The first argument of a `/proc/<pid>/cmdline`, if it has one.
+#[cfg(target_os = "linux")]
+fn program_named_by(cmdline: &Path) -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let bytes = std::fs::read(cmdline).ok()?;
+    let program = bytes.split(|b| *b == 0).next().filter(|p| !p.is_empty())?;
+    Some(std::path::PathBuf::from(std::ffi::OsStr::from_bytes(
+        program,
+    )))
 }
 
 #[cfg(target_os = "macos")]
@@ -883,6 +894,54 @@ mod tests {
         assert!(process_alive(me), "current process must be alive");
         assert!(!process_alive(0), "pid 0 is never a user process");
         assert!(!process_alive(u32::MAX), "u32::MAX cannot be a live pid");
+    }
+
+    #[test]
+    fn a_folder_is_in_use_while_a_program_runs_from_it() {
+        let me = std::env::current_exe().unwrap();
+        let dir = me.parent().unwrap();
+        assert_eq!(
+            runtime_in_use(dir, std::slice::from_ref(&me)),
+            RuntimeUse::InUse
+        );
+        let idle = tempfile::tempdir().unwrap();
+        assert_eq!(runtime_in_use(idle.path(), &[]), RuntimeUse::Free);
+    }
+
+    /// Every Linux desktop has processes of the user whose executable the user
+    /// may not read. One of them must not make each runtime look busy.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_process_that_hides_its_executable_does_not_make_every_folder_busy() {
+        // SAFETY: the child calls async-signal-safe functions only, and never
+        // returns into the test.
+        let child = unsafe { libc::fork() };
+        assert!(child >= 0, "fork: {}", std::io::Error::last_os_error());
+        if child == 0 {
+            unsafe {
+                libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+                loop {
+                    libc::pause();
+                }
+            }
+        }
+        // Until it hides; root may read it all the same, and then this proves
+        // nothing but does no harm.
+        let exe = format!("/proc/{child}/exe");
+        for _ in 0..100 {
+            if std::fs::read_link(&exe).is_err() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let idle = tempfile::tempdir().unwrap();
+        let answer = runtime_in_use(idle.path(), &[]);
+        // SAFETY: `child` is this test's own child, not yet waited for.
+        unsafe {
+            libc::kill(child, libc::SIGKILL);
+            libc::waitpid(child, std::ptr::null_mut(), 0);
+        }
+        assert_eq!(answer, RuntimeUse::Free);
     }
 
     #[test]

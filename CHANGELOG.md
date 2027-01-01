@@ -31,7 +31,7 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 - **Lucerna's Java stays up to date (CVE-2026-114938, "Java4Shell").** Before a
   game or your own server starts, Lucerna installs the newer Java if Mojang has
-  one; you can start on the old one instead, and offline play is unaffected.
+  one. A game can be started on the old one instead, and offline play still works.
 - **A vulnerable Java runs with the affected part switched off.** If you chose
   that Java yourself, Lucerna also warns you, at launch and under the Java
   choice, because only you can update it.
@@ -45,11 +45,12 @@ behaviour is worth knowing, it is stated as a property of the feature under
   282 versions on 2026-12-28; Lucerna now fetches such changes before the game
   starts, without touching mods or worlds.
 - **CurseForge downloads follow the new key rule.** Lucerna sends the CurseForge
-  key with each download, and says so plainly if CurseForge refuses it.
+  key with each download, and says so when a download needs a key and there is
+  none.
 - **Java is no longer lost to an interrupted update.** A new build replaces the
   old one only once it is complete, and never while a game or server uses it.
-- **Installing, repairing or starting a server works while Mojang is down,** if
-  the Java it needs is already there.
+- **Your own server starts while Mojang is down,** if the Java it needs is already
+  there.
 
 ## [0.30.0] — 2026-12-31
 

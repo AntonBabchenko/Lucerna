@@ -83,12 +83,15 @@ export async function prepareLaunch(
     show();
     upsertProgress(taskId, {
       phase: p.step,
-      progress: { current: p.files_done, total: p.files_total, unit: 'files' },
+      progress:
+        p.files_total > 0
+          ? { current: p.files_done, total: p.files_total, unit: 'files' }
+          : null,
     });
     offerSkip(p.step);
   };
 
-  let done: LaunchPreparation = { java: null, skipped: false };
+  let done: LaunchPreparation = { java: null, skipped: false, incomplete: false };
   let failed = false;
   try {
     const r = await commands.prepareLaunch(instanceId, channel);
@@ -103,9 +106,8 @@ export async function prepareLaunch(
     preparing.delete(instanceId);
   }
   if (shown) {
-    const notUpdated = done.java?.kind === 'kept' && done.java.java.reason.kind === 'update_failed';
     finish(taskId, {
-      state: done.skipped ? 'cancelled' : failed || notUpdated ? 'failed' : 'ok',
+      state: done.skipped ? 'cancelled' : failed || done.incomplete ? 'failed' : 'ok',
     });
   }
   return done;

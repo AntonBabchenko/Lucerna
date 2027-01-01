@@ -250,10 +250,14 @@ pub(crate) fn managed_java(exe: PathBuf) -> LaunchJava {
     let release = release_version(&exe);
     let major = release.as_deref().and_then(probe::parse_major);
     let version = release.or_else(|| {
-        let marker = exe.parent()?.parent()?.join(".installed");
         // Absent or unreadable: the version stays unknown, which the log of
-        // `release_version` already says.
-        let text = std::fs::read_to_string(marker).ok()?;
+        // `release_version` already says. Beside `bin`, except on macOS, where
+        // the home is `jre.bundle/Contents/Home` inside the runtime's folder.
+        let text = exe
+            .ancestors()
+            .skip(2)
+            .take(4)
+            .find_map(|dir| std::fs::read_to_string(dir.join(".installed")).ok())?;
         crate::jre::install::Marker::parse(&text).map(|m| m.version)
     });
     let guard = java4shell::judge(
@@ -588,6 +592,16 @@ mod tests {
 
         std::fs::write(home.path().join(".installed"), "8u51-cacert461b\nabc").unwrap();
         assert!(!managed_java(exe).guard.flag, "Java 8 refuses the option");
+    }
+
+    #[test]
+    fn the_install_marker_of_a_mac_runtime_is_above_its_home() {
+        let runtime = tempfile::tempdir().unwrap();
+        let bin = runtime.path().join("jre.bundle/Contents/Home/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(runtime.path().join(".installed"), "21.0.7\nabc").unwrap();
+        let j = managed_java(bin.join("java"));
+        assert_eq!(j.version.as_deref(), Some("21.0.7"));
     }
 
     #[tokio::test]

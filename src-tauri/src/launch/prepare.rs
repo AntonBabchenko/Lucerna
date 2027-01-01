@@ -7,7 +7,7 @@
 
 use crate::error::{Error, Result};
 use crate::java::notice::{self, JavaNotice};
-use crate::jre::{JreOutcome, CHECK_BUDGET};
+use crate::jre::{JreOutcome, KeptReason, CHECK_BUDGET};
 use crate::versions::refresh::Refreshed;
 use serde::Serialize;
 use specta::Type;
@@ -27,7 +27,8 @@ pub enum PrepareStep {
     Java,
 }
 
-/// Sent only while something is being downloaded.
+/// Sent only when something is downloaded. `files_total` is 0 until the number
+/// of files is known.
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct PrepareProgress {
     pub step: PrepareStep,
@@ -42,6 +43,8 @@ pub struct LaunchPreparation {
     pub java: Option<JavaNotice>,
     /// The user chose not to wait.
     pub skipped: bool,
+    /// Something newer exists and could not be fetched.
+    pub incomplete: bool,
 }
 
 type SkipSignals = HashMap<String, Arc<tokio::sync::Notify>>;
@@ -95,7 +98,7 @@ async fn until_skipped(
         biased;
         () = skip.signal.notified() => {
             crate::diag!("launch: the update before the start was skipped");
-            LaunchPreparation { java: None, skipped: true }
+            LaunchPreparation { skipped: true, ..Default::default() }
         }
         done = work => done,
     }
@@ -200,6 +203,7 @@ async fn work(
         }
         Err(e) => Err(e.clone()),
     };
+    let files_missed = versions.is_ok() && refreshed.is_err();
     match refreshed {
         Ok(Refreshed::Current | Refreshed::Updated) => {}
         Ok(Refreshed::Postponed) => {
@@ -240,9 +244,14 @@ async fn work(
             None
         }
     };
+    let java_missed = matches!(
+        &java,
+        Some(JavaNotice::Kept { java, .. }) if matches!(java.reason, KeptReason::UpdateFailed { .. })
+    );
     LaunchPreparation {
         java,
         skipped: false,
+        incomplete: files_missed || java_missed,
     }
 }
 

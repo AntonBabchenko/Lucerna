@@ -122,6 +122,13 @@ export const commands = {
 	 */
 	installInstance: (instanceId: string) => typedError<TaskDetail[], Error>(__TAURI_INVOKE("install_instance", { instanceId })),
 	/**
+	 *  Bring Lucerna's Java and the version's files up to date before a launch.
+	 *  Never a reason not to launch: the caller launches whatever this answers.
+	 */
+	prepareLaunch: (instanceId: string, onProgress: Channel<PrepareProgress>) => typedError<LaunchPreparation, Error>(__TAURI_INVOKE("prepare_launch", { instanceId, onProgress })),
+	/**  Start with what is installed instead of waiting for `prepare_launch`. */
+	skipLaunchPreparation: (instanceId: string) => typedError<null, Error>(__TAURI_INVOKE("skip_launch_preparation", { instanceId })),
+	/**
 	 *  Launch the given instance. Assumes it is already installed (the UI
 	 *  only enables Play when `instance.ready == true`, which checks the
 	 *  effective version's profile JSON + parent MC client jar). Does NOT
@@ -2756,6 +2763,7 @@ export const events = {
 	downloadProgress: makeEvent<DownloadProgress>("download-progress"),
 	gpuPrefApplied: makeEvent<GpuPrefApplied>("gpu-pref-applied"),
 	installProgress: makeEvent<InstallProgress>("install-progress"),
+	javaNoticed: makeEvent<JavaNoticed>("java-noticed"),
 	modInstallFailed: makeEvent<ModInstallFailed>("mod-install-failed"),
 	modInstallProgress: makeEvent<ModInstallProgress>("mod-install-progress"),
 	modInstalled: makeEvent<ModInstalled>("mod-installed"),
@@ -5325,6 +5333,17 @@ export type Greeting = {
 	message: string,
 };
 
+/**  What a launch does about a Java, and what the user is told about it. */
+export type Guard = {
+	/**  Start it with [`JVM_ARGS`]. */
+	flag: boolean,
+	/**
+	 *  Its version is in the affected range and this processor runs the code.
+	 *  "May": a distribution can ship the fix under an old version number.
+	 */
+	may_be_exposed: boolean,
+};
+
 export type HeadingFont = "system" | "pixel";
 
 export type HeldProject = {
@@ -5759,6 +5778,27 @@ export type JavaDefaultSaved_Serialize = {
 	report: JavaReport | null,
 };
 
+export type JavaNotice = 
+/**
+ *  A Java the user chose may be open to CVE-2026-114938 on this computer.
+ *  Lucerna switches the affected part off; only the user can update it.
+ */
+{ kind: "custom"; path: string; version: string } | 
+/**  Lucerna's runtime could not be brought up to date. */
+{ kind: "kept"; java: KeptJava; may_be_exposed: boolean };
+
+/**  Who started on the Java a [`JavaNoticed`] is about. */
+export type JavaNoticeOwner = { kind: "instance"; id: string } | { kind: "server"; id: string };
+
+/**
+ *  Emitted once a game or an own server has started on a Java the user should
+ *  know about. Nothing was held back for it.
+ */
+export type JavaNoticed = {
+	owner: JavaNoticeOwner,
+	notice: JavaNotice,
+};
+
 /**  Where a chosen Java came from — so a refusal can say which setting to fix. */
 export type JavaOrigin = 
 /**  The instance's own choice. */
@@ -5783,6 +5823,8 @@ export type JavaReport = {
 	 *  writes it only for its own runtime (spec §8.3).
 	 */
 	gpu_choice_ignored: boolean,
+	/**  What CVE-2026-114938 asks of this Java ([`java4shell`]). */
+	base64_guard: Guard,
 };
 
 export type JavaSaved = {
@@ -5991,6 +6033,25 @@ export type JreUnavailableReason =
 /**  Mojang's runtime list has no such component for this system. */
 { kind: "unknown_component"; id: string };
 
+/**  A working runtime that could not be brought up to date. */
+export type KeptJava = {
+	component: string,
+	/**  The build that stays, as Mojang names it (`21.0.7`). */
+	installed: string,
+	/**  The build it should have become; `None` when that is not known. */
+	available: string | null,
+	reason: KeptReason,
+};
+
+/**  Why an installed runtime was left as it is. */
+export type KeptReason = 
+/**  Mojang did not say which build is current. */
+{ kind: "check_failed"; cause: Error } | 
+/**  The newer build could not be downloaded or put in place. */
+{ kind: "update_failed"; cause: Error } | 
+/**  A game, a server or an installer runs from it. */
+{ kind: "in_use" };
+
 /**
  *  One key's editor row: what the mod ships (English + its own target-language
  *  translation, if any), what the user overrode (if anything), and the
@@ -6150,6 +6211,15 @@ export type LaunchOutcome =
 "crashed" | 
 /**  The user pressed Stop. */
 "stopped";
+
+export type LaunchPreparation = {
+	/**  To be said once the game has started. */
+	java: JavaNotice | null,
+	/**  The user chose not to wait. */
+	skipped: boolean,
+	/**  Something newer exists and could not be fetched. */
+	incomplete: boolean,
+};
 
 /**
  *  What `launcher_import_run` returns.
@@ -8087,6 +8157,19 @@ export type PreflightReport = {
 	 */
 	manual_pending?: ManualPending[],
 };
+
+/**
+ *  Sent only when something is downloaded. `files_total` is 0 until the number
+ *  of files is known.
+ */
+export type PrepareProgress = {
+	step: PrepareStep,
+	files_done: number,
+	files_total: number,
+	bytes_done: number | null,
+};
+
+export type PrepareStep = "game_files" | "java";
 
 export type ProblemArtifact = {
 	category: VerifyCategory,
