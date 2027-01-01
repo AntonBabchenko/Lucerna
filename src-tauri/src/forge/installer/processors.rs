@@ -330,13 +330,16 @@ pub(crate) async fn stage_lock() -> tokio::sync::MutexGuard<'static, ()> {
 /// - the installer's `maven/` tree;
 /// - every downloadable `install_profile.libraries` entry, SHA-1-pinned. The
 ///   processor jars are among them.
+///
+/// The lease keeps that runtime in place; the caller holds it until the last
+/// processor has run.
 pub(crate) async fn prepare(
     profile: &InstallProfile,
     installer_bytes: &[u8],
     mc: &str,
     fv: &str,
     app: &tauri::AppHandle,
-) -> Result<StageEnv> {
+) -> Result<(StageEnv, crate::jre::JreLease)> {
     let app_data = crate::paths::app_dir(app).map_err(|e| Error::io("<app_data>", e))?;
     let cache_dir = app_data
         .join("forge")
@@ -379,6 +382,7 @@ pub(crate) async fn prepare(
                 app,
             )
         })?;
+    let java_in_use = crate::jre::lease(&component);
     let java_bin = crate::jre::java_executable_path(&component, app)?;
 
     super::transitional::extract_installer_maven_tree_pub(installer_bytes, &libs_root).await?;
@@ -405,13 +409,14 @@ pub(crate) async fn prepare(
     )
     .await?;
 
-    Ok(StageEnv {
+    let env = StageEnv {
         libs_root,
         cache_dir,
         installer_path,
         minecraft_jar,
         java_bin: Some(java_bin),
-    })
+    };
+    Ok((env, java_in_use))
 }
 
 /// The patched client jar the binarypatcher writes (`data.PATCHED`), relative to
@@ -523,7 +528,7 @@ pub async fn ensure_processor_outputs(
     if games_active() {
         return Err(Error::InstanceBusy);
     }
-    let env = prepare(&profile, &bytes, mc, fv, app).await?;
+    let (env, _java_in_use) = prepare(&profile, &bytes, mc, fv, app).await?;
     let _stage = stage_lock().await;
     // Another task may have rebuilt while we waited for the lock.
     if !stage_needed(&declared, patched.as_deref()).await? {

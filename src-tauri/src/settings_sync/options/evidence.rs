@@ -1,8 +1,8 @@
 //! The catalog checked against what the games themselves write.
 //! `presence.json` lists, per `options.txt` key, the releases that write it
-//! (game-written files of every release 1.13 → 26.2, and the 26.3 client
-//! jar). An entry claiming a release that does not write its key, or a
-//! release writing a catalogued key no entry covers, is a catalog bug.
+//! (from game-written files of every release 1.13 → 26.4.1). An entry
+//! claiming a release that does not write its key, or a release writing a
+//! catalogued key no entry covers, is a catalog bug.
 
 use std::collections::BTreeMap;
 
@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use super::catalog::{
     entry_for_name, entry_for_neutral, in_range, read_value, write_value, Neutral, FIXED,
-    MODEL_PARTS, SOUND,
+    MODEL_PARTS, NEWEST_DV, SOUND,
 };
 
 #[derive(Deserialize)]
@@ -36,12 +36,15 @@ impl Presence {
 }
 
 #[test]
-fn the_table_covers_every_release_from_1_13_to_26_3() {
+fn the_table_covers_every_release_from_1_13_to_26_4_1() {
     let p = presence();
-    assert_eq!(p.releases.len(), 51);
+    assert_eq!(p.releases.len(), 53);
     assert_eq!(p.releases.get("1.13"), Some(&1519));
     assert_eq!(p.releases.get("1.13.2"), Some(&1631));
     assert_eq!(p.releases.get("26.3"), Some(&5023));
+    assert_eq!(p.releases.get("26.4"), Some(&5136));
+    assert_eq!(p.releases.get("26.4.1"), Some(&5141));
+    assert_eq!(p.data_versions().into_iter().max(), Some(NEWEST_DV));
 }
 
 #[test]
@@ -94,7 +97,7 @@ fn the_sound_and_skin_families_match_the_releases() {
 }
 
 /// The keys of the settings screens the spec syncs (controls, mouse, chat,
-/// accessibility, font, sound, skin), as the 26.2 and 26.3 screens show them
+/// accessibility, font, sound, skin), as the 26.2 to 26.4.1 screens show them
 /// (read from the client jars), plus `lang` and the F3+H tooltips.
 #[test]
 fn every_option_on_a_synced_screen_is_in_the_catalog() {
@@ -178,10 +181,14 @@ fn every_option_on_a_synced_screen_is_in_the_catalog() {
         "lang",
         "advancedItemTooltips",
     ];
-    for dv in [4903, 5023] {
+    for dv in [4903, 5023, 5136, 5141] {
         for key in SYNCED {
             assert!(entry_for_name(dv, key).is_some(), "{key} at {dv}");
         }
+    }
+    // New on the 26.4 video screen, beside improvedTransparency.
+    for (dv, synced) in [(5023, false), (5136, true), (5141, true)] {
+        assert_eq!(entry_for_name(dv, "improvedFog").is_some(), synced, "{dv}");
     }
 }
 
@@ -199,6 +206,8 @@ fn performance_online_and_state_keys_are_left_alone() {
         "inactivityFpsLimit",
         "maxFps",
         "mipmapLevels",
+        "preferDXGIPresent",
+        "preferredGraphicsBackend",
         "prioritizeChunkUpdates",
         "rawMouseInput",
         "renderDistance",
@@ -212,9 +221,27 @@ fn performance_online_and_state_keys_are_left_alone() {
         "onboardAccessibility",
         "joinedFirstServer",
     ];
-    for key in NOT_SYNCED {
-        assert!(entry_for_name(4903, key).is_none(), "{key}");
+    for dv in [4903, 5141] {
+        for key in NOT_SYNCED {
+            assert!(entry_for_name(dv, key).is_none(), "{key} at {dv}");
+        }
     }
+}
+
+/// 26.4 turned the social-interactions binding into `otherPlayers`
+/// (Mojang's fixer, schema 5121). The neutral key stays the old name: shared
+/// copies saved before 26.4 hold it, and a second key would orphan the
+/// player's binding.
+#[test]
+fn the_social_interactions_binding_crosses_its_rename() {
+    let neutral = |dv, name: &str| entry_for_name(dv, name).map(|e| e.neutral.to_string());
+    let old = Some("key_key.socialInteractions".to_string());
+    assert_eq!(neutral(2584, "key_key.socialInteractions"), old);
+    assert_eq!(neutral(5023, "key_key.socialInteractions"), old);
+    assert_eq!(neutral(5136, "key_key.otherPlayers"), old);
+    assert_eq!(neutral(5141, "key_key.otherPlayers"), old);
+    assert_eq!(neutral(5136, "key_key.socialInteractions"), None);
+    assert_eq!(neutral(5023, "key_key.otherPlayers"), None);
 }
 
 /// 1.21.11 turned `showNowPlayingToast` into `musicToast`; Mojang's own

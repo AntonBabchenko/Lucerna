@@ -33,6 +33,8 @@ pub struct ProcessSpawned {
     pub instance_id: String,
     pub version_id: String,
     pub pid: u32,
+    /// A test launch of the mod search, in its temporary copy.
+    pub trial: bool,
 }
 
 /// The settings sync after a game exited failed (spec 2026-10-15 §B3).
@@ -54,6 +56,8 @@ pub struct ProcessExited {
     pub user_requested: bool,
     /// Absolute path to the launch log file for this run.
     pub log_path: String,
+    /// A test launch of the mod search: nothing about the instance itself.
+    pub trial: bool,
 }
 
 /// Per-running-instance data. `pid` lives in the registry entry; this carries
@@ -76,6 +80,11 @@ pub fn is_running(instance_id: &str) -> bool {
     registry().is_running(instance_id)
 }
 
+/// The process that runs under `instance_id`, if any.
+pub fn running_pid(instance_id: &str) -> Option<u32> {
+    registry().pid_of(instance_id)
+}
+
 /// True iff `instance_id` is mid-launch — claimed by [`start`] but not yet
 /// registered as running. The datapack write gate consults this alongside
 /// [`is_running`]: a `level.dat` write racing the boot (which opens the world
@@ -94,6 +103,17 @@ pub fn is_any_running() -> bool {
 /// True iff ANY instance is mid-launch (see [`is_starting`]).
 pub fn is_any_starting() -> bool {
     registry().is_any_starting()
+}
+
+/// True iff an instance other than `instance_id` runs or starts.
+pub(crate) fn others_play(instance_id: &str) -> bool {
+    registry().is_any_other_active(instance_id)
+}
+
+/// Count `instance_id` as starting while `launch::prepare` works on the files
+/// it starts with. `None` when it already runs or starts.
+pub(crate) fn claim_preparation(instance_id: &str) -> Option<impl Drop> {
+    registry().claim_start(instance_id)
 }
 
 /// `(instance_id, pid, max_heap_mb)` for every running instance.
@@ -142,6 +162,14 @@ fn mark_stop_requested(instance_id: &str) {
         .lock()
         .expect("stop-requested set poisoned")
         .insert(instance_id.to_string());
+}
+
+/// Whether a stop was requested, without taking the request.
+fn is_stop_requested(instance_id: &str) -> bool {
+    stop_requested()
+        .lock()
+        .expect("stop-requested set poisoned")
+        .contains(instance_id)
 }
 
 /// Read and clear the stop request for `instance_id` — true iff a stop was
@@ -321,11 +349,20 @@ fn maybe_schedule_start_window_action(
     });
 }
 
+/// A game that was started.
+pub struct Started {
+    pub pid: u32,
+    pub java_notice: Option<crate::java::notice::JavaNotice>,
+}
+
 /// Spawn Minecraft for `instance`. `effective_version_id` is what
 /// `versions::install_version` was called with (e.g. `"1.20.4"` for
 /// vanilla, `"fabric-loader-0.16.5-1.20.4"` for Fabric). Returns the
-/// OS PID. Emits `ProcessSpawned` immediately and `ProcessExited` when
+/// OS PID and what there is to say about a Java the user chose. Emits `ProcessSpawned` immediately and `ProcessExited` when
 /// the child terminates.
+///
+/// With `trial` the game runs in the mod search's temporary copy: no playtime,
+/// no journal row, no log cleanup, and its end is recorded in the search.
 pub async fn start(
     instance: &InstanceFile,
     effective_version_id: &str,
@@ -333,7 +370,8 @@ pub async fn start(
     app: &AppHandle,
     quick_play: Option<&QuickPlay>,
     options: &crate::launch::LaunchOptions,
-) -> Result<u32> {
+    trial: Option<&crate::bisect::TrialRun>,
+) -> Result<Started> {
     // Reserve THIS instance's id across the whole spawn. `claim_start` returns
     // None if the id is already running OR already starting — closing the TOCTOU
     // window where two rapid `start()` calls could both spawn a Minecraft for
@@ -376,6 +414,10 @@ pub async fn start(
     if crate::forge::installer::processors::rebuild_in_progress() {
         return Err(Error::InstanceBusy);
     }
+    // And against a repair, which marks itself and then checks for games.
+    if crate::verify::repair_in_progress() {
+        return Err(Error::InstanceBusy);
+    }
     // Fresh run: clear any stale stop request for THIS instance.
     let _ = take_stop_requested(&instance.id);
 
@@ -387,12 +429,17 @@ pub async fn start(
         .map_err(|e| Error::io("<instance_natives_dir>", e))?;
     let logs_dir =
         instance_logs_dir(app, &instance.id).map_err(|e| Error::io("<instance_logs_dir>", e))?;
+    let is_trial = trial.is_some();
+    let (game_dir, logs_dir) = match trial {
+        Some(t) => (t.game_dir.clone(), t.logs_dir.clone()),
+        None => (game_dir, logs_dir),
+    };
 
     // Settings sync (spec 2026-10-15 §B3), before natives: this instance
     // counts as starting, so no other writer can touch its files. A failure
     // stops the launch here, and the claim's `Drop` releases `starting`.
     let sync_root = instance_dir(app, &instance.id).map_err(|e| Error::io("<instance_dir>", e))?;
-    let synced = if options.skip_settings_sync {
+    let synced = if options.skip_settings_sync || is_trial {
         None
     } else {
         let data_root = crate::paths::app_dir(app).map_err(|e| Error::io("<app_dir>", e))?;
@@ -474,7 +521,11 @@ pub async fn start(
         required,
     );
     let managed_java = java_executable_path(component, app)?;
-    if java_source == crate::java::JavaSource::Managed {
+    // From here until the game has exited nothing may replace the runtime it
+    // runs on; the exit watcher drops this.
+    let java_in_use =
+        (java_source == crate::java::JavaSource::Managed).then(|| crate::jre::lease(component));
+    if java_in_use.is_some() {
         let marker = crate::jre::marker_path(component, app)?;
         match crate::java::jre_presence(&marker, &managed_java) {
             crate::java::Presence::Present => {}
@@ -495,6 +546,13 @@ pub async fn start(
         |exe, required| async move { crate::java::check(&exe, required).await },
     )
     .await?;
+    let java_notice = match java_source {
+        crate::java::JavaSource::Custom { .. } => {
+            crate::java::notice::for_custom(&java.exe, java.version.as_deref(), &java.guard)
+        }
+        // Said by the preparation, which knows why it was not updated.
+        crate::java::JavaSource::Managed => None,
+    };
     let java_path = java.exe;
 
     let os = current_os();
@@ -540,10 +598,15 @@ pub async fn start(
     // the clamp (Xms never exceeds Xmx, or the JVM refuses to start) is unit
     // tested. Both go BEFORE the manifest's JVM args so a manifest flag can
     // still override.
-    let mut user_jvm: Vec<String> = crate::launch::args::heap_args(instance.min_heap_mb, heap_mb);
-    user_jvm.extend(crate::launch::args::sanitize_jvm_args(
+    let user_jvm = crate::launch::args::leading_jvm_args(
+        &java.guard,
+        instance.min_heap_mb,
+        heap_mb,
         &instance.extra_jvm_args,
-    ));
+    );
+    if java.guard.flag {
+        crate::diag!("java: starting with the Base64 intrinsics off (CVE-2026-114938)");
+    }
 
     // GPU preference: best-effort, never blocks launch. "Automatic" touches
     // nothing. An app.json that cannot be read applies nothing and SAYS so —
@@ -691,14 +754,24 @@ pub async fn start(
         }
     }
 
+    if is_trial {
+        // Before the exit watcher exists: an end cannot be overwritten.
+        crate::bisect::mark_running(&inst_root, pid);
+    }
+    let trial_root = is_trial.then(|| inst_root.clone());
+
     let _ = ProcessSpawned {
         instance_id: instance.id.clone(),
         version_id: version_id_owned.clone(),
         pid,
+        trial: is_trial,
     }
     .emit(app);
 
-    note_session_start(&instance.id, inst_root);
+    // Without a session there is no playtime and no journal row at the end.
+    if !is_trial {
+        note_session_start(&instance.id, inst_root);
+    }
     maybe_schedule_start_window_action(app, &instance.id, pid, was_any_running_before);
 
     let instance_id_for_retention = instance.id.to_string();
@@ -711,6 +784,7 @@ pub async fn start(
             .ok()
             .and_then(|st| st.code())
             .unwrap_or(-1);
+        drop(java_in_use);
         // Settings sync after exit (spec §B3): before `remove_if_pid`, so the
         // instance still counts as running and nothing else can touch it, and
         // only while the registry still holds THIS pid (`kill_all_running`
@@ -750,6 +824,21 @@ pub async fn start(
                 }
             }
         }
+        // A test launch: what it left is read while the instance still counts
+        // as running, so nothing can rebuild its folder meanwhile.
+        if let Some(root) = trial_root {
+            if registry().pid_of(&instance_id_for_event) == Some(pid) {
+                let stopped = is_stop_requested(&instance_id_for_event);
+                let log = log_path_owned.clone();
+                let done = tokio::task::spawn_blocking(move || {
+                    crate::bisect::record_exit(&root, exit_code, stopped, &log);
+                })
+                .await;
+                if let Err(e) = done {
+                    crate::diag!("[bisect] the end of a test launch was not recorded ({e})");
+                }
+            }
+        }
         // ABA-safe: only clear/announce if this map entry is still OUR pid. A
         // stop()+relaunch could have inserted a NEW pid under this id before
         // this stale watcher woke; `remove_if_pid` refuses to evict it.
@@ -766,8 +855,18 @@ pub async fn start(
             code: exit_code,
             user_requested,
             log_path: log_path_for_journal.clone(),
+            trial: is_trial,
         }
         .emit(&app_clone);
+        if is_trial {
+            if let Err(e) = (crate::commands::BisectChanged {
+                instance_id: instance_id_for_event.clone(),
+            })
+            .emit(&app_clone)
+            {
+                crate::diag!("[bisect] could not announce the end of a test launch ({e})");
+            }
+        }
         // Record session end. Fires for both clean (code 0) and crash
         // (non-zero / -1) exits — the spec requires we always persist
         // the duration regardless of exit reason.
@@ -791,10 +890,12 @@ pub async fn start(
         // settled (MC rotates latest.log at START, so the full set is
         // complete at exit). Non-fatal: a cleanup failure must never
         // block process teardown or tray restore.
-        if let Err(e) =
-            crate::logs::retention::apply_from_settings(&app_clone, &instance_id_for_retention)
-        {
-            crate::diag!("log-retention: cleanup failed for {instance_id_for_retention}: {e}");
+        if !is_trial {
+            if let Err(e) =
+                crate::logs::retention::apply_from_settings(&app_clone, &instance_id_for_retention)
+            {
+                crate::diag!("log-retention: cleanup failed for {instance_id_for_retention}: {e}");
+            }
         }
         // Bring the window back on ANY exit — from the tray, or un-minimised.
         // Idempotent: shows / un-minimises / focuses a window that never moved.
@@ -817,7 +918,7 @@ pub async fn start(
         }
     });
 
-    Ok(pid)
+    Ok(Started { pid, java_notice })
 }
 
 /// Kill the running MC process for `instance_id` if any. Idempotent: returns

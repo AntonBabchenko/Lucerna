@@ -149,7 +149,7 @@ pub async fn open_imported_source_folder(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<(), Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let file = crate::instances::read_instance(&app, &instance_id)?;
     let dir = resolve_source_dir(&file)?;
     app.opener()

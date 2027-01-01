@@ -418,6 +418,23 @@ fn synth_jvm(subs: &HashMap<&'static str, String>) -> Vec<String> {
     ]
 }
 
+/// Everything Lucerna and the user put in front of the version profile's own
+/// JVM arguments, in order: the guard for an affected Java
+/// (`java::java4shell`), the heap, the user's extra arguments. HotSpot takes
+/// the last of two conflicting options, so the user's win over the guard and
+/// the profile's over all three.
+pub fn leading_jvm_args(
+    guard: &crate::java::java4shell::Guard,
+    min_heap_mb: Option<u32>,
+    heap_mb: u32,
+    extra_jvm_args: &str,
+) -> Vec<String> {
+    let mut args = guard.args();
+    args.extend(heap_args(min_heap_mb, heap_mb));
+    args.extend(sanitize_jvm_args(extra_jvm_args));
+    args
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -958,6 +975,32 @@ mod tests {
     fn heap_args_clamps_xms_to_xmx() {
         // An Xms above Xmx would make the JVM refuse to start → clamp to Xmx.
         assert_eq!(heap_args(Some(8192), 4096), vec!["-Xms4096m", "-Xmx4096m"]);
+    }
+
+    // ---- leading_jvm_args ------------------------------------------------------
+
+    #[test]
+    fn the_java_guard_leads_and_the_users_own_option_comes_after_it() {
+        use crate::java::java4shell::Guard;
+        let guard = Guard {
+            flag: true,
+            may_be_exposed: false,
+        };
+        let args = leading_jvm_args(&guard, None, 4096, "-XX:+UseBASE64Intrinsics");
+        assert_eq!(
+            args,
+            [
+                "-XX:+UnlockDiagnosticVMOptions",
+                "-XX:-UseBASE64Intrinsics",
+                "-Xmx4096m",
+                "-XX:+UseBASE64Intrinsics"
+            ]
+        );
+        // Java 8 refuses to start on an option it does not know.
+        assert_eq!(
+            leading_jvm_args(&Guard::default(), None, 4096, ""),
+            ["-Xmx4096m"]
+        );
     }
 
     // ---- sanitize_jvm_args --------------------------------------------------

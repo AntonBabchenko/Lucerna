@@ -188,7 +188,7 @@ pub async fn install(
     // then every client processor as Forge's installer runs it, its declared
     // outputs checked (spec 2026-10-16 §5.1).
     use super::processors::{prepare, run_client_processors, stage_lock, AppStageIo};
-    let env = prepare(&profile, installer_bytes, mc, fv, app).await?;
+    let (env, _java_in_use) = prepare(&profile, installer_bytes, mc, fv, app).await?;
     let _stage = stage_lock().await;
     run_client_processors(
         &profile,

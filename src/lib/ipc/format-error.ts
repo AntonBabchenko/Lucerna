@@ -1,5 +1,6 @@
 import { get } from 'svelte/store';
 import { offlineNameRejectionKey } from '$lib/accounts/offline-name';
+import { formatSize } from '$lib/format/size';
 import { t } from '$lib/i18n';
 import type { TranslationKey } from '$lib/i18n/keys.generated';
 import { displayLoader } from '$lib/instances/loader-display';
@@ -118,6 +119,13 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   mods_instance_path: 'opaque',
   // Built from the link's path, its target and its kind: no raw tail.
   link_target_missing: 'clean',
+  bisect_program_open: 'clean',
+  bisect_nothing_to_do: 'clean',
+  bisect_game_running: 'clean',
+  bisect_ask_game_closed: 'clean',
+  bisect_instance_changed: 'clean',
+  bisect_unreadable: 'clean',
+  bisect_no_space: 'clean',
   modpack_invalid_archive: 'opaque',
   modpack_manifest_invalid: 'opaque',
   modpack_instance_creation_failed: 'opaque',
@@ -824,6 +832,23 @@ export function formatError(e: IpcError): string {
       return translate(e.is_file ? 'errors.linkTargetMissingFile' : 'errors.linkTargetMissing', {
         path: e.path,
         target: e.target,
+      });
+    case 'bisect_program_open':
+      return translate('errors.bisectProgramOpen');
+    case 'bisect_nothing_to_do':
+      return translate('errors.bisectNothingToDo');
+    case 'bisect_game_running':
+      return translate('errors.bisectGameRunning');
+    case 'bisect_ask_game_closed':
+      return translate('errors.bisectAskGameClosed');
+    case 'bisect_instance_changed':
+      return translate('errors.bisectInstanceChanged');
+    case 'bisect_unreadable':
+      return translate('errors.bisectUnreadable');
+    case 'bisect_no_space':
+      return translate('errors.bisectNoSpace', {
+        needed: formatSize(translate, e.needed),
+        free: formatSize(translate, e.free) || '0',
       });
     case 'addon_entry_is_link':
       return translate('errors.addonEntryIsLink', { name: e.name });

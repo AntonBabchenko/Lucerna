@@ -64,6 +64,8 @@ mod data_location;
 pub use data_location::*;
 mod settings_sync;
 pub use settings_sync::*;
+mod bisect;
+pub use bisect::*;
 mod transfer;
 pub use transfer::*;
 mod update_recovery;
@@ -462,6 +464,22 @@ pub struct SignInNotRenewed {
     pub account_name: String,
     /// Why: `MicrosoftSignInExpired` (sign in again) or what else stopped it.
     pub error: crate::error::Error,
+}
+
+/// Who started on the Java a [`JavaNoticed`] is about.
+#[derive(Debug, Clone, Serialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum JavaNoticeOwner {
+    Instance { id: String },
+    Server { id: String },
+}
+
+/// Emitted once a game or an own server has started on a Java the user should
+/// know about. Nothing was held back for it.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct JavaNoticed {
+    pub owner: JavaNoticeOwner,
+    pub notice: crate::java::notice::JavaNotice,
 }
 
 /// Per-instance root, e.g. `<app_data>/instances/<id>/`. The mod install

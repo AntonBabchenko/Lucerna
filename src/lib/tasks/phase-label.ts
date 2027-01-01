@@ -82,6 +82,21 @@ function gameInstallPhase(tr: Translate, task: Task): string | null {
   }
 }
 
+/** `tasks.phase.gamePrepare.*` — what `$lib/launch/prepare` is doing before the
+ *  game starts: asking (no phase yet), then downloading one of two things. */
+function gamePreparePhase(tr: Translate, task: Task): string | null {
+  switch (task.phase) {
+    case null:
+      return tr('tasks.phase.gamePrepare.checking');
+    case 'game_files':
+      return tr('tasks.phase.gamePrepare.gameFiles');
+    case 'java':
+      return tr('tasks.phase.gamePrepare.java');
+    default:
+      return null;
+  }
+}
+
 /** `install.modPhase.*` — shared by `mod-install` and `mod-update`, which
  *  both stream the same `ModInstallProgress['phase']` space. Mirrors
  *  `PhaseStatusRow.svelte`'s `modPhaseLabel()`. */
@@ -249,6 +264,7 @@ function transferPhase(tr: Translate, task: Task): string | null {
  *  `TASK_KINDS` without an entry here fails to compile. */
 const PHASE_LABEL: Record<TaskKind, PhaseLabelFn | null> = {
   'game-install': gameInstallPhase,
+  'game-prepare': gamePreparePhase,
   'mod-install': modInstallPhase,
   'mod-update': modInstallPhase,
   'pack-import': modpackPhase,

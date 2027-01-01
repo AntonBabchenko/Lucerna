@@ -12,6 +12,8 @@
 //! v1 support (an `.app` alias with arguments is a different mechanism) and
 //! reports that honestly instead of writing a file that would not work.
 
+#[cfg(any(target_os = "linux", test))]
+mod desktop_entry;
 pub mod icon;
 
 use crate::error::{Error, Result};
@@ -254,7 +256,8 @@ pub fn create(app: &tauri::AppHandle, target: &ShortcutTarget, label: &str) -> R
     let Some(ext) = shortcut_extension() else {
         return Err(unsupported_platform());
     };
-    let exe = std::env::current_exe().map_err(|e| Error::io("<current_exe>", e))?;
+    let exe =
+        crate::platform::launcher_program().map_err(|e| Error::io("<launcher_program>", e))?;
     // The OS's real Desktop location — correct when the Desktop is redirected
     // (OneDrive), unlike a hand-built `%USERPROFILE%\Desktop`.
     let dir = tauri::Manager::path(app)
@@ -327,17 +330,11 @@ fn write_shortcut(
     let icon_entry = icon
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "lucerna".to_string());
-    let body = format!(
-        "[Desktop Entry]\n\
-         Type=Application\n\
-         Name={label}\n\
-         Exec={} {}\n\
-         Icon={icon_entry}\n\
-         Terminal=false\n\
-         Categories=Game;\n",
-        exe.display(),
-        quote_args(args)
-    );
+    // An entry is UTF-8; a path that is not cannot be written down in one.
+    let program = exe
+        .to_str()
+        .ok_or_else(|| Error::io(exe.display().to_string(), "path is not valid UTF-8"))?;
+    let body = desktop_entry::launcher_entry(label, program, args, &icon_entry);
     std::fs::write(path, body).map_err(|e| Error::io(path.display().to_string(), e))?;
     // A .desktop file is only offered as launchable by most file managers when
     // it carries the exec bit.

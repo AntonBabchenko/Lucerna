@@ -26,6 +26,7 @@
     onCheckUpdates,
     onUpdateAll,
     onRecheckAll,
+    onFindBreaking,
     issuesTone = 'danger',
   }: {
     counts: {
@@ -51,6 +52,8 @@
     // Opens the review of the pending updates; the review runs them.
     onUpdateAll: () => void;
     onRecheckAll: () => void;
+    /** The search for the mod that breaks the game. */
+    onFindBreaking: () => void;
     // Danger while any mod blocks the launch, amber when only warnings remain
     // (spec D6: red means "the game won't start" and nothing else).
     issuesTone?: 'danger' | 'warning';
@@ -85,6 +88,14 @@
         : $t('mods.installed.disabledNoMods'),
       onSelect: onRecheckAll,
       testId: 'installed-recheck-all',
+    },
+    {
+      label: $t('bisect.entry.find'),
+      icon: 'search',
+      disabled: counts.enabled === 0,
+      disabledReason: $t('bisect.entry.noneOn'),
+      onSelect: onFindBreaking,
+      testId: 'installed-find-breaking',
     },
   ]);
 

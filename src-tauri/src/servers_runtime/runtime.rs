@@ -270,17 +270,26 @@ pub(crate) fn console_java_path(javaw: &Path) -> PathBuf {
     }
 }
 
+/// The Java a server starts on.
+struct ServerJava {
+    /// The console executable.
+    exe: PathBuf,
+    guard: crate::java::java4shell::Guard,
+    notice: Option<crate::java::notice::JavaNotice>,
+    /// Keeps Lucerna's runtime in place; held until the server has exited.
+    in_use: Option<crate::jre::JreLease>,
+}
+
 /// The console Java a server starts on (spec 2026-10-11-custom-java §7.1):
 /// its own choice, else Settings' row for its major, else Lucerna's runtime.
 /// A chosen Java is normalised and probed and any refusal is the start's
-/// error — never a switch to Lucerna's runtime. A chosen Java starts without
-/// the network; Lucerna's runtime does not (`ensure_jre` checks Mojang's
-/// manifest first).
+/// error — never a switch to Lucerna's runtime. Lucerna's runtime is brought
+/// up to date first; without the network an installed one starts as it is.
 async fn server_java(
     file: &crate::servers_runtime::schema::ServerFile,
     json: &Path,
     app: &tauri::AppHandle,
-) -> crate::error::Result<PathBuf> {
+) -> crate::error::Result<ServerJava> {
     use crate::java::{JavaChoice, JavaSource};
     let defaults =
         crate::java::defaults_for(file.java.as_ref(), || crate::java::settings_defaults(app))?;
@@ -315,9 +324,22 @@ async fn server_java(
             let component = component.ok_or_else(|| {
                 crate::error::Error::io("<server java>", "no Java component for this version")
             })?;
-            crate::jre::ensure_jre(&component, app, |_, _, _| {}).await?;
-            let javaw = crate::jre::java_executable_path(&component, app)?;
-            Ok(console_java_path(&javaw))
+            let outcome = crate::jre::ensure_jre(&component, app, |_, _, _| {}).await?;
+            let in_use = crate::jre::lease(&component);
+            let java =
+                crate::java::managed_java(crate::jre::java_executable_path(&component, app)?);
+            let notice = match outcome {
+                crate::jre::JreOutcome::Kept(kept) => {
+                    crate::java::notice::for_kept(kept, &java.guard)
+                }
+                crate::jre::JreOutcome::Current | crate::jre::JreOutcome::Installed => None,
+            };
+            Ok(ServerJava {
+                exe: console_java_path(&java.exe),
+                guard: java.guard,
+                notice,
+                in_use: Some(in_use),
+            })
         }
         JavaSource::Custom { path, origin } => {
             let refuse =
@@ -334,7 +356,16 @@ async fn server_java(
                 exe.display(),
                 report.verdict
             );
-            Ok(console_java_path(&exe))
+            Ok(ServerJava {
+                notice: crate::java::notice::for_custom(
+                    &exe,
+                    Some(&report.version),
+                    &report.base64_guard,
+                ),
+                exe: console_java_path(&exe),
+                guard: report.base64_guard,
+                in_use: None,
+            })
         }
     }
 }
@@ -506,12 +537,14 @@ pub async fn start(app: &AppHandle, server_id: &str) -> Result<u32> {
 
     let java = server_java(&file, &p.json, app).await?;
 
-    let argv = build_launch_argv(
+    // First, so that the user's own arguments can still override it.
+    let mut argv = java.guard.args();
+    argv.extend(build_launch_argv(
         file.loader,
         &p.runtime,
         file.max_heap_mb,
         &file.extra_jvm_args,
-    )?;
+    )?);
 
     std::fs::create_dir_all(&p.logs).map_err(|e| Error::io(p.logs.display().to_string(), e))?;
     // Preserve the previous session's log before truncating: rotate it to a
@@ -531,7 +564,7 @@ pub async fn start(app: &AppHandle, server_id: &str) -> Result<u32> {
         .map_err(|e| Error::io(log_path.display().to_string(), e))?;
     let log = Arc::new(Mutex::new(log_file));
 
-    let mut child = crate::process::spawn_server(&java, &argv, &p.runtime)?;
+    let mut child = crate::process::spawn_server(&java.exe, &argv, &p.runtime)?;
     let pid = child.id().ok_or_else(|| Error::ServerSpawnFailed {
         details: "spawned but no pid".into(),
     })?;
@@ -560,6 +593,18 @@ pub async fn start(app: &AppHandle, server_id: &str) -> Result<u32> {
     }
     .emit(app);
 
+    if let Some(notice) = java.notice {
+        let event = crate::commands::JavaNoticed {
+            owner: crate::commands::JavaNoticeOwner::Server {
+                id: server_id.to_string(),
+            },
+            notice,
+        };
+        if let Err(e) = event.emit(app) {
+            crate::diag!("servers: could not announce the Java notice: {e}");
+        }
+    }
+
     if let Some(out) = stdout {
         spawn_pump(out, app.clone(), server_id.to_string(), log.clone());
     }
@@ -572,8 +617,10 @@ pub async fn start(app: &AppHandle, server_id: &str) -> Result<u32> {
     let pid_path = p.pid.clone();
     let runtime_path = p.runtime.clone();
     let watched_pid = pid;
+    let java_in_use = java.in_use;
     tokio::spawn(async move {
         let code = child.wait().await.ok().and_then(|s| s.code()).unwrap_or(-1);
+        drop(java_in_use);
         // Only clear/announce the exit if this map entry is still OUR process:
         // a force-kill in stop() may have already removed us, and a restart may
         // have inserted a new pid under the same id — never evict that (ABA).
