@@ -936,6 +936,23 @@ install: VersionRef | null } |
 	 */
 	modsSetHold: (instanceId: string, source: ModSource, projectId: string, hold: boolean) => typedError<null, Error>(__TAURI_INVOKE("mods_set_hold", { instanceId, source, projectId, hold })),
 	/**
+	 *  Whether the profile has groups of its own. Reads the sidecar only, no jar: it
+	 *  decides if the list opens in sections when nothing is remembered.
+	 */
+	modsGroupsExist: (instanceId: string) => typedError<boolean, Error>(__TAURI_INVOKE("mods_groups_exist", { instanceId })),
+	/**
+	 *  Everything the sections are built from. Opens every jar the scan cache does
+	 *  not know yet.
+	 */
+	modsGroupsView: (instanceId: string) => typedError<ModGroupsView, Error>(__TAURI_INVOKE("mods_groups_view", { instanceId })),
+	/**  Put mods into a group, a new one included, or out of any. */
+	modsGroupAssign: (instanceId: string, sha1s: string[], target: GroupTarget) => typedError<ModGroupsView, Error>(__TAURI_INVOKE("mods_group_assign", { instanceId, sha1s, target })),
+	modsGroupRename: (instanceId: string, id: string, name: string) => typedError<ModGroupsView, Error>(__TAURI_INVOKE("mods_group_rename", { instanceId, id, name })),
+	/**  One place up or down among the user's groups. */
+	modsGroupMove: (instanceId: string, id: string, direction: MoveDirection) => typedError<ModGroupsView, Error>(__TAURI_INVOKE("mods_group_move", { instanceId, id, direction })),
+	/**  Forget the group. Its mods stay installed and keep their state. */
+	modsGroupDelete: (instanceId: string, id: string) => typedError<ModGroupsView, Error>(__TAURI_INVOKE("mods_group_delete", { instanceId, id })),
+	/**
 	 *  The last `mods_check_updates` result, with rows only for jars still installed
 	 *  and projects not on hold. `None` = never checked, or the stored check is
 	 *  unreadable (logged). Read-only.
@@ -4291,6 +4308,15 @@ export type Error =
  *  row's display name.
  */
 { kind: "mods_already_installed"; name: string } | { kind: "mods_unsafe_filename"; filename: string } | { kind: "mods_cache_io"; details: string } | { kind: "mods_instance_path"; path: string; details: string } | 
+/**  A group name the user typed cannot be used (`mods::groups`). */
+{ kind: "mod_group_name_invalid"; name: string; reason: GroupNameProblem } | { kind: "mod_group_not_found" } | 
+/**  A mod picked for a group was removed or replaced meanwhile. */
+{ kind: "mod_group_mod_gone" } | 
+/**
+ *  `lucerna/mod-groups.json` could not be read, understood or written. Never
+ *  answered as "no groups": the next write would erase them.
+ */
+{ kind: "mod_groups_unusable"; path: string; details: string } | 
 /**
  *  A content root (`mods/`, `saves/`, `options.txt`, a registry file, …)
  *  is a link — a symlink, or a junction on Windows — whose target is
@@ -5473,6 +5499,12 @@ export type GpuStatus = {
 export type Greeting = {
 	message: string,
 };
+
+/**  Why a group name was refused. */
+export type GroupNameProblem = "empty" | "too_long" | "control_character" | "taken";
+
+/**  Where `assign` puts the mods. */
+export type GroupTarget = { kind: "none" } | { kind: "existing"; id: string } | { kind: "new"; name: string };
 
 /**  What a launch does about a Java, and what the user is told about it. */
 export type Guard = {
@@ -6964,6 +6996,23 @@ export type ModFile_Serialize = {
 	sha256?: string | null,
 };
 
+export type ModGroupView = {
+	id: string,
+	name: string,
+	/**  Its installed jars, in the registry's spelling. */
+	shas: string[],
+};
+
+export type ModGroupsView = {
+	groups: ModGroupView[],
+	/**  The instance came from a modpack. */
+	has_pack: boolean,
+	/**  The jars that are the pack's, an updated one included. */
+	from_pack: string[],
+	/**  The jars another installed jar requires. */
+	needed: string[],
+};
+
 export type ModInstallFailed = {
 	instance_id: string,
 	project_id: string,
@@ -7697,6 +7746,8 @@ export type ModsCrossIdsLearned = {
 export type ModsReconciled = {
 	instance_id: string,
 };
+
+export type MoveDirection = "up" | "down";
 
 export type MovePhase = "copying" | "verifying" | "switching" | "deleting";
 

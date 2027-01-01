@@ -100,4 +100,42 @@ describe('createInstalledFilters', () => {
     f.sortBy = 'name-desc';
     expect(f.filtered.map((r) => r.installed.name)).toEqual(['B', 'A']);
   });
+
+  describe('pages', () => {
+    const five = ['1', '2', '3', '4', '5'].map((n) => row(n, `M${n}`, true));
+    const shas = (rows: Row[]) => rows.map((r) => r.installed.sha1).join('');
+
+    it('knows the page of a row in the plain list', () => {
+      const f = createInstalledFilters(() => five, toFilterRow);
+      f.pageSize = 2;
+      expect(f.layout).toBeNull();
+      expect([f.pageOf('1'), f.pageOf('5'), f.pageOf('nope')]).toEqual([0, 2, -1]);
+    });
+
+    // The client's sections: their order, their pages, and rows no page shows.
+    it('takes the order and the pages from the caller when it arranges the list', () => {
+      const seen: unknown[] = [];
+      const f = createInstalledFilters(
+        () => five,
+        toFilterRow,
+        {},
+        undefined,
+        (matching, view) => {
+          seen.push(view);
+          const back = [...matching].reverse();
+          return { filtered: back, pages: [back.slice(0, 3), back.slice(4)] };
+        },
+      );
+      f.pageSize = 2;
+      expect(shas(f.filtered)).toBe('54321');
+      expect(f.pageCount).toBe(2);
+      expect(shas(f.paged)).toBe('543');
+      f.page = 1;
+      expect(shas(f.paged)).toBe('1');
+      expect([f.pageOf('1'), f.pageOf('2')]).toEqual([1, -1]);
+      f.filter = 'm1';
+      void f.filtered;
+      expect(seen.at(-1)).toEqual({ filtering: true, pageSize: 2 });
+    });
+  });
 });

@@ -40,6 +40,8 @@ mod playtime;
 pub use playtime::*;
 mod mods;
 pub use mods::*;
+mod mod_groups;
+pub use mod_groups::*;
 mod assets;
 pub use assets::*;
 mod curseforge_key;

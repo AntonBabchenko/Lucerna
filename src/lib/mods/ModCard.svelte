@@ -49,6 +49,7 @@
     onRevealFile = null,
     onOpenProjectPage = null,
     hold = null,
+    onGroup = null,
   }: {
     summary: ModSummary | null;
     installed: InstalledMod | null;
@@ -102,6 +103,8 @@
     onOpenProjectPage?: (() => void) | null;
     /** Mods whose hold state is known and can matter: «Не обновлять» / «Разрешить обновления». */
     hold?: { held: boolean; onToggle: () => void } | null;
+    /** The installed list is in sections: «Группа…» puts the mod into one of the user's. */
+    onGroup?: (() => void) | null;
   } = $props();
 
   const blocked = $derived(actionsBlockedReason !== null);
@@ -221,6 +224,13 @@
         label: hold.held ? $t('mods.updates.unhold') : $t('mods.updates.hold'),
         icon: 'pin',
         onSelect: hold.onToggle,
+        ...blockedMenu,
+      });
+    if (onGroup)
+      out.push({
+        label: $t('mods.groups.item'),
+        icon: 'folders',
+        onSelect: onGroup,
         ...blockedMenu,
       });
     out.push({

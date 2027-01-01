@@ -28,6 +28,7 @@
     onRecheckAll,
     onFindBreaking,
     issuesTone = 'danger',
+    groups = null,
   }: {
     counts: {
       total: number;
@@ -57,6 +58,8 @@
     // Danger while any mod blocks the launch, amber when only warnings remain
     // (spec D6: red means "the game won't start" and nothing else).
     issuesTone?: 'danger' | 'warning';
+    // The list in sections (mod groups); `pending` while the first answer is on its way.
+    groups?: { on: boolean; pending: boolean; onToggle: () => void } | null;
   } = $props();
 
   // «проверено …» moves on once a minute with no other change to re-render it.
@@ -217,7 +220,7 @@
       type="search"
       placeholder={$t('mods.installed.filterPlaceholder')}
       aria-label={$t('mods.installed.filterAriaLabel')}
-      class="min-w-40 flex-1 border border-border-emphasis rounded px-3 py-1.5 text-sm"
+      class="min-w-36 flex-1 border border-border-emphasis rounded px-3 py-1.5 text-sm"
       bind:value={filter}
     />
     <div class="text-xs text-secondary inline-flex items-center gap-1">
@@ -230,6 +233,28 @@
         onChange={(v) => (sortBy = String(v) as SortBy)}
       />
     </div>
+    {#if groups}
+      <!-- A view toggle beside the sort. Never disabled while it loads: turning it off again is
+           how the user stops waiting. Narrow windows keep the icon; the name stays. -->
+      <button
+        type="button"
+        class="btn-secondary btn-xs inline-flex items-center gap-1 whitespace-nowrap aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
+        aria-pressed={groups.on}
+        aria-label={$t('mods.groups.toggle')}
+        aria-busy={groups.pending}
+        disabled={counts.total === 0}
+        use:tooltip={{ text: $t('mods.groups.toggle'), describe: false }}
+        onclick={groups.onToggle}
+        data-testid="installed-groups-toggle"
+      >
+        {#if groups.pending}
+          <Spinner size="sm" />
+        {:else}
+          <Icon name="folders" />
+        {/if}
+        <span class="max-[1100px]:hidden">{$t('mods.groups.toggle')}</span>
+      </button>
+    {/if}
     <span class="inline-flex items-center gap-2 whitespace-nowrap">
       <span class="inline-flex" use:tooltip={{ text: checkDisabledReason, describe: false }}>
         <BusyButton

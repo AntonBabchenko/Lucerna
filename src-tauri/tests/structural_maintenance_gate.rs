@@ -34,7 +34,7 @@
 //!      exists fails too, so the list cannot rot.
 //!   2. RATCHET. In every `RATCHETED` file — `commands/worlds.rs`,
 //!      `commands/datapacks.rs`, `commands/mods.rs`, `commands/modpack_cmds.rs`,
-//!      `commands/assets.rs` — every `#[tauri::command]` either carries a
+//!      `commands/mod_groups.rs`, `commands/assets.rs` — every `#[tauri::command]` either carries a
 //!      `GATE_SPELLINGS` entry or is declared read-only in `READ_ONLY` with a
 //!      reason. A new command in any of them must choose, in code — silence
 //!      fails the build. A `READ_ONLY` entry that gains a gate, or names a fn
@@ -375,6 +375,30 @@ const GATED: &[(&str, &str, &str, &str)] = &[
         "read-modify-writes the instance's holds sidecar",
     ),
     (
+        "commands/mod_groups.rs",
+        "mods_group_assign",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_group_rename",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_group_move",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_group_delete",
+        SHARED_WRITE_GATE,
+        "read-modify-writes the instance's mod groups sidecar",
+    ),
+    (
         "commands/modpack_cmds.rs",
         "modpack_restore_file",
         SHARED_WRITE_GATE,
@@ -641,6 +665,16 @@ const READ_ONLY: &[(&str, &str, &str)] = &[
         "reads the holds sidecar",
     ),
     (
+        "commands/mod_groups.rs",
+        "mods_groups_exist",
+        "reads the mod groups sidecar",
+    ),
+    (
+        "commands/mod_groups.rs",
+        "mods_groups_view",
+        "reads the mod groups sidecar, the installed list (reconcile only) and the jars",
+    ),
+    (
         "commands/mods.rs",
         "mods_last_update_check",
         "reads the stored check, the installed list (reconcile only) and the holds sidecar",
@@ -817,6 +851,7 @@ const RATCHETED: &[&str] = &[
     "commands/worlds.rs",
     "commands/datapacks.rs",
     "commands/mods.rs",
+    "commands/mod_groups.rs",
     "commands/modpack_cmds.rs",
     "commands/assets.rs",
 ];

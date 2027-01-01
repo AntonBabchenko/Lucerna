@@ -28,6 +28,7 @@ import {
   EyeOff,
   FlipHorizontal2,
   FolderOpen,
+  Folders,
   Globe,
   Hand,
   Highlighter,
@@ -124,6 +125,7 @@ export const ICONS = {
   settings: Settings, // ⚙ Settings (gear) — app settings entry point
   sliders: SlidersHorizontal, // 🎚 an instance's settings (tune/adjust a profile)
   folderOpen: FolderOpen, // 📁 Open folder (instance dir, mods folder)
+  folders: Folders, // 🗂 Mod groups (the installed list in sections)
   trash: Trash2, // 🗑 Delete
   eraser: Eraser, // ✏ Clear / wipe log content
   blocks: Blocks, // 📂 Mods content kind (Add-ons tab kind switch)

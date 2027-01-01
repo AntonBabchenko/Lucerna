@@ -142,6 +142,7 @@ export function createInstalledSelection(
       return busyAction;
     },
     toggleSelect: sel.toggle,
+    toggleMany: sel.toggleMany,
     toggleSelectAll: sel.toggleAll,
     clear: sel.clear,
     bulkSetEnabled,

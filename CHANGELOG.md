@@ -37,6 +37,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
   mod that needs OpenGL, a graphics card that stopped responding, and a game that
   found no working graphics. Where OpenGL can help, one button switches the instance
   to it in the game's own settings.
+- **Groups in the list of mods.** The "Groups" button splits the list into the
+  pack's mods, the ones you added and the libraries, and you can make groups of
+  your own. A group of yours turns on or off as a whole, and Lucerna asks first
+  when other mods need it.
 
 ### Fixed
 

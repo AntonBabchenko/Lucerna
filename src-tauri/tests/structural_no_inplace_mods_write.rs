@@ -118,6 +118,9 @@ const ALLOWLIST: &[&str] = &[
     // Same class, same `lucerna/` directory, same temp-then-rename shape as
     // `mods/hash_cache.rs`; never a path inside `.minecraft/`.
     "mods/holds.rs",
+    // `{instance}/lucerna/mod-groups.json` — the user's mod groups.
+    // Same class, same `lucerna/` directory, same temp-then-rename shape as `mods/holds.rs`.
+    "mods/groups.rs",
     // `{instance}/lucerna/cross-ids.json` — the installed jars' ids on the other platform.
     // Same class, same `lucerna/` directory, same temp-then-rename shape as `mods/holds.rs`;
     // never a path inside `.minecraft/`.

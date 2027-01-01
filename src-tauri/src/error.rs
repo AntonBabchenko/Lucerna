@@ -480,6 +480,25 @@ pub enum Error {
     #[error("Instance directory I/O error at {path}: {details}")]
     ModsInstancePath { path: String, details: String },
 
+    /// A group name the user typed cannot be used (`mods::groups`).
+    #[error("Invalid group name '{name}': {reason}")]
+    ModGroupNameInvalid {
+        name: String,
+        reason: crate::mods::groups::GroupNameProblem,
+    },
+
+    #[error("The mod group no longer exists")]
+    ModGroupNotFound,
+
+    /// A mod picked for a group was removed or replaced meanwhile.
+    #[error("The mod is no longer installed")]
+    ModGroupModGone,
+
+    /// `lucerna/mod-groups.json` could not be read, understood or written. Never
+    /// answered as "no groups": the next write would erase them.
+    #[error("The mod groups file {path} cannot be used: {details}")]
+    ModGroupsUnusable { path: String, details: String },
+
     /// A content root (`mods/`, `saves/`, `options.txt`, a registry file, …)
     /// is a link — a symlink, or a junction on Windows — whose target is
     /// missing: an unplugged drive, a deleted or moved folder. Refused rather

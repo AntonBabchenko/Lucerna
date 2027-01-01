@@ -117,6 +117,10 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   mods_decode: 'opaque',
   mods_cache_io: 'opaque',
   mods_instance_path: 'opaque',
+  mod_group_name_invalid: 'clean',
+  mod_group_not_found: 'clean',
+  mod_group_mod_gone: 'clean',
+  mod_groups_unusable: 'opaque',
   // Built from the link's path, its target and its kind: no raw tail.
   link_target_missing: 'clean',
   bisect_program_open: 'clean',
@@ -828,6 +832,29 @@ export function formatError(e: IpcError): string {
       return withDetailTail(translate('errors.modsCacheIo'), e.details);
     case 'mods_instance_path':
       return withDetailTail(translate('errors.modsInstancePath', { path: e.path }), e.details);
+    case 'mod_group_name_invalid': {
+      const reason = e.reason;
+      switch (reason) {
+        case 'empty':
+          return translate('errors.modGroupNameEmpty');
+        case 'too_long':
+          return translate('errors.modGroupNameTooLong');
+        case 'control_character':
+          return translate('errors.modGroupNameControl');
+        case 'taken':
+          return translate('errors.modGroupNameTaken', { name: e.name });
+        default: {
+          const _exhaustive: never = reason;
+          return _exhaustive;
+        }
+      }
+    }
+    case 'mod_group_not_found':
+      return translate('errors.modGroupNotFound');
+    case 'mod_group_mod_gone':
+      return translate('errors.modGroupModGone');
+    case 'mod_groups_unusable':
+      return withDetailTail(translate('errors.modGroupsUnusable', { path: e.path }), e.details);
     case 'link_target_missing':
       return translate(e.is_file ? 'errors.linkTargetMissingFile' : 'errors.linkTargetMissing', {
         path: e.path,
