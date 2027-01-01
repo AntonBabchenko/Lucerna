@@ -41,7 +41,10 @@ function standInBrowser() {
   const config = join(home, '.config');
   for (const dir of [apps, config]) mkdirSync(dir, { recursive: true });
   const script = join(home, 'browser.sh');
-  writeFileSync(script, `#!/bin/sh\necho "$1" > "${opened}"\nenv > "${opened}.tmp"\nmv "${opened}.tmp" "${opened}.env"\n`);
+  writeFileSync(
+    script,
+    `#!/bin/sh\necho "$1" > "${opened}"\nenv > "${opened}.tmp"\nmv "${opened}.tmp" "${opened}.env"\n`,
+  );
   chmodSync(script, 0o755);
   const entry = [
     '[Desktop Entry]',
