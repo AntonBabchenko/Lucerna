@@ -26,6 +26,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
+- **Groups in the list of mods.** The "Groups" button splits the list into the
+  pack's mods, the ones you added and the libraries, and you can make groups of
+  your own. A group of yours turns on or off as a whole, and Lucerna asks first
+  when other mods need it.
 
 ### Security
 

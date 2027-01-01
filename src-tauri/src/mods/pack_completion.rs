@@ -84,6 +84,53 @@ fn matches(pattern: &str, name: &str) -> bool {
     n.len() >= head.len() + tail.len() && n.starts_with(&head) && n.ends_with(&tail)
 }
 
+/// The files a pack's helper fetches into one directory.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Listed {
+    /// The instance has no such helper.
+    Absent,
+    /// It has one, and its manifest would not read: nothing is known.
+    Unreadable(String),
+    Patterns(Vec<String>),
+}
+
+impl Listed {
+    /// The helper fetches a file named `filename` (without `.disabled`).
+    pub fn names(&self, filename: &str) -> bool {
+        match self {
+            Self::Patterns(p) => p.iter().any(|p| matches(p, filename)),
+            Self::Absent | Self::Unreadable(_) => false,
+        }
+    }
+}
+
+/// What the helper's manifest lists for `destination`, arrived or not.
+pub fn listed(instance_root: &Path, destination: &str) -> Listed {
+    let path = instance_root.join(".minecraft").join(MANIFEST_REL);
+    let raw = match std::fs::read_to_string(&path) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Listed::Absent,
+        Err(e) => return Listed::Unreadable(format!("{}: {e}", path.display())),
+    };
+    match serde_json::from_str::<Vec<RawEntry>>(&raw) {
+        Ok(entries) => Listed::Patterns(
+            entries
+                .into_iter()
+                .filter(|e| {
+                    e.destination
+                        .as_deref()
+                        .and_then(safe_destination)
+                        .as_deref()
+                        == Some(destination)
+                })
+                .filter_map(|e| e.pattern)
+                .filter(|p| !p.trim().is_empty())
+                .collect(),
+        ),
+        Err(e) => Listed::Unreadable(format!("{}: {e}", path.display())),
+    }
+}
+
 /// Read the manifest and report what has yet to arrive.
 ///
 /// `None` when the instance has no such pack helper, or its manifest is
@@ -186,6 +233,27 @@ mod tests {
             "{ not json",
         );
         assert!(read(td.path()).is_none());
+    }
+
+    #[test]
+    fn the_list_for_a_directory_tells_absent_from_unreadable() {
+        let td = tempfile::TempDir::new().unwrap();
+        let root = td.path();
+        let rel = ".minecraft/config/missing_mods_checker.json";
+        assert_eq!(listed(root, "mods"), Listed::Absent);
+        write(root, rel, "{ not json");
+        assert!(matches!(listed(root, "mods"), Listed::Unreadable(_)));
+        write(
+            root,
+            rel,
+            r#"[{"pattern":"a.jar","destination":"mods"},
+                {"pattern":"b.zip","destination":"resourcepacks"},
+                {"pattern":"c.jar","destination":"../mods"},
+                {"pattern":" ","destination":"mods"}]"#,
+        );
+        let l = listed(root, "mods");
+        assert_eq!(l, Listed::Patterns(vec!["a.jar".into()]));
+        assert!(l.names("A.jar") && !l.names("b.zip"));
     }
 
     #[test]
