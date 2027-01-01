@@ -127,6 +127,23 @@ pub async fn materialize(
     Ok(placement)
 }
 
+/// Give `path` a physical file of its own, the same bytes under the same name:
+/// afterwards no other instance and no store entry shares it. Blocking: for
+/// callers that already run on a blocking thread (`isolation::apply`).
+pub fn unshare_blocking(path: &Path) -> Result<(), StoreIoError> {
+    let tmp = temp_sibling(path)?;
+    let done = std::fs::copy(path, &tmp).and_then(|_| std::fs::rename(&tmp, path));
+    if let Err(e) = done {
+        if let Err(r) = std::fs::remove_file(&tmp) {
+            if r.kind() != std::io::ErrorKind::NotFound {
+                crate::diag!("store: could not remove temp {}: {r}", tmp.display());
+            }
+        }
+        return Err(StoreIoError::at(path, e));
+    }
+    Ok(())
+}
+
 /// Atomically place bytes that have no store entry — a hand-dropped jar, or an
 /// `overrides/` entry unpacked from a pack zip. Same temp-then-rename shape, so
 /// it can never write through a link already present at `dest`.
