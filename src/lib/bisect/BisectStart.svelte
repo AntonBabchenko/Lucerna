@@ -11,6 +11,8 @@
     latestDiagnosis,
   } from '$lib/logs/log-diagnosis.svelte';
   import Banner from '$lib/ui/Banner.svelte';
+  import { untrack } from 'svelte';
+  import { refusedStart } from './bisect.svelte';
   import Select from '$lib/ui/Select.svelte';
   import Spinner from '$lib/ui/Spinner.svelte';
   import StatusMessage from '$lib/ui/StatusMessage.svelte';
@@ -29,9 +31,10 @@
     onOpenLogs: () => void;
   } = $props();
 
-  let symptom = $state<Symptom>('crash');
-  let where = $state<'anywhere' | 'world'>('anywhere');
-  let picked = $state<string | null>(null);
+  const refused = untrack(() => refusedStart(instanceId));
+  let symptom = $state<Symptom>(refused?.symptom ?? 'crash');
+  let where = $state<'anywhere' | 'world'>(refused?.world ? 'world' : 'anywhere');
+  let picked = $state<string | null>(refused?.world ?? null);
   let worlds = $state<World[] | null>(null);
   let worldsError = $state<string | null>(null);
   let preview = $state<BisectPreview | null>(null);
@@ -46,7 +49,7 @@
       return;
     }
     worlds = [...r.data].sort((a, b) => (b.modified_unix_ms ?? 0) - (a.modified_unix_ms ?? 0));
-    picked = worlds[0]?.folder_name ?? null;
+    if (!worlds.some((w) => w.folder_name === picked)) picked = worlds[0]?.folder_name ?? null;
   }
   void loadWorlds();
 

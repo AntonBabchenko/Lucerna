@@ -7,6 +7,7 @@ import {
   resultView,
   screenFor,
 } from '../src/lib/bisect/bisect-view';
+import en from '../src/lib/i18n/locales/en.json';
 import type {
   BisectMod,
   BisectPhase,
@@ -147,6 +148,37 @@ describe('the question after a launch', () => {
 });
 
 describe('the result', () => {
+  // A text with a value nobody passes shows its raw placeholder.
+  it('passes every value its texts use', () => {
+    const withB = (enough: boolean | null): PartnerView => ({
+      kind: 'with',
+      mods: [{ mods: [mod('B')], group: false, enough }],
+    });
+    const ends: EndView[] = [
+      found([culprit(['A'])]),
+      found([culprit(['A', 'B'])]),
+      found([culprit(['A'])], { cure: 'unchecked' }),
+      found([culprit(['A'])], { cure: 'still_there' }),
+      found([culprit(['A'], { kind: 'alone' })]),
+      ...[true, false, null].map((e) => found([culprit(['A'], withB(e))])),
+      found([culprit(['A'], withB(null)), culprit(['C'], withB(null))]),
+      found([culprit(['A'], withB(null)), culprit(['C'], withB(null))], {
+        shared_partner: [mod('B')],
+      }),
+      { kind: 'not_mods' },
+      { kind: 'not_reproduced' },
+      { kind: 'could_not_tell' },
+    ];
+    for (const end of ends) {
+      for (const line of resultView(end, 2).lines) {
+        const text = line.key.split('.').reduce<unknown>((o, k) => (o as never)[k], en) as string;
+        for (const [, name] of text.matchAll(/\{(\w+)[,}]/g)) {
+          expect(Object.keys(line.values ?? {}), line.key).toContain(name);
+        }
+      }
+    }
+  });
+
   it('names no mod when there is none to name', () => {
     for (const kind of ['not_reproduced', 'not_mods', 'could_not_tell'] as const) {
       expect(resultView({ kind }, 0).rows).toEqual([]);
@@ -192,8 +224,9 @@ describe('the result', () => {
       ['A', true],
       ['B', true],
     ]);
+    // It breaks the game with something else too: «only together» would be false.
     expect(keys(pair(false))).toEqual([
-      'bisect.result.pair',
+      'bisect.result.together',
       'bisect.result.thisOff',
       'bisect.result.otherNotEnough',
     ]);
@@ -201,7 +234,7 @@ describe('the result', () => {
       ['A', true],
       ['B', false],
     ]);
-    expect(keys(pair(null))).toEqual(['bisect.result.pair', 'bisect.result.thisOff']);
+    expect(keys(pair(null))).toEqual(['bisect.result.together', 'bisect.result.thisOff']);
     expect(rows(pair(null))[1]).toEqual(['B', false]);
   });
 

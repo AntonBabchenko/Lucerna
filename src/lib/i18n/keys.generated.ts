@@ -240,6 +240,7 @@ export type TranslationKey =
   | 'bisect.result.stillThere'
   | 'bisect.result.stillThereTitle'
   | 'bisect.result.thisOff'
+  | 'bisect.result.together'
   | 'bisect.result.turnOff'
   | 'bisect.result.turnOffAll'
   | 'bisect.result.unchecked'

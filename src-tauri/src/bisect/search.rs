@@ -295,7 +295,8 @@ impl Search<'_> {
             let base = self.with_needs(&core, &cause.bad);
             let pool: Set = cause.bad.difference(&base).copied().collect();
             let left = 2 + ceil_log2(pool.len());
-            if self.ask(&base, StepKind::Partner, left, &pool)? == Verdict::Bad {
+            let alone = self.ask(&base, StepKind::Partner, left, &pool)?;
+            if alone == Verdict::Bad {
                 break;
             }
             if pool.is_empty() || found.len() == MAX_PARTNERS {
@@ -303,6 +304,11 @@ impl Search<'_> {
             }
             let units = self.arrange(&pool, &base);
             let other = self.halve(&base, &units, StepKind::Partner, 1)?;
+            // The mods so far may break the game without any other: only a good
+            // launch with them on says that something is missing.
+            if alone == Verdict::Skip && self.known(&other.good) != Some(Verdict::Good) {
+                return Ok(Partner::Unknown);
+            }
             core.extend(&other.mods);
             let group = other.group;
             found.push(PartnerMod {
@@ -772,6 +778,40 @@ mod tests {
     }
 
     #[test]
+    fn a_partner_is_not_named_when_the_cause_alone_told_nothing() {
+        // 9 breaks the game alone; the launch with only 9 on is not counted.
+        for n in [2, 10, 40] {
+            let cause = n - 1;
+            let r = with_partner(&free(n), |on| {
+                if *on == set(&[cause]) {
+                    Verdict::Skip
+                } else {
+                    breaks(&[&[cause]], on)
+                }
+            });
+            assert_eq!(found(&r.end).culprits[0].partner, Partner::Unknown, "{n}");
+        }
+    }
+
+    #[test]
+    fn a_partner_is_still_named_when_a_good_launch_says_so() {
+        // A real conflict: 25 alone is not counted, 25 with others is good.
+        let r = with_partner(&free(40), |on| {
+            if *on == set(&[25]) {
+                Verdict::Skip
+            } else {
+                breaks(&[&[7, 25]], on)
+            }
+        });
+        let f = found(&r.end);
+        assert_eq!(named(f), vec![set(&[25])]);
+        let Partner::With(partners) = &f.culprits[0].partner else {
+            panic!("{f:?}")
+        };
+        assert_eq!(partners[0].mods, set(&[7]));
+    }
+
+    #[test]
     fn a_conflict_of_three_names_all_three() {
         let r = with_partner(&free(40), |on| breaks(&[&[4, 18, 33]], on));
         let f = found(&r.end);
@@ -1072,6 +1112,14 @@ mod tests {
                         .flat_map(|c| c.mods.clone())
                         .collect();
                     assert!(all.contains(&cause[0]), "seed {seed}: {end:?}");
+                    // It breaks the game alone: nothing may be said to belong to it.
+                    assert!(
+                        found(end)
+                            .culprits
+                            .iter()
+                            .all(|c| !matches!(c.partner, Partner::With(_))),
+                        "seed {seed}: {end:?}"
+                    );
                 }
             }
         }

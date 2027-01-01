@@ -23,12 +23,17 @@ import { pushWarning } from '$lib/toasts/toasts.svelte';
  *  is being written down, or the search is being ended. */
 export type Work = { kind: 'copying' | 'changing'; progress: BisectProgress | null };
 
+export type StartChoice = { symptom: Symptom; world: string | null };
+
 const states = new SvelteMap<string, BisectState>();
 const works = new SvelteMap<string, Work>();
 const errors = new SvelteMap<string, string>();
 /** The launch waits for «Is the game closed?». */
 const asks = new SvelteMap<string, true>();
 const reads = new Map<string, number>();
+/** What a start that has not succeeded was asked for. Copying replaces the start screen: a refusal
+ *  brings it back, and it must ask for the same search again. */
+const choices = new Map<string, StartChoice>();
 const dialog = $state<{ instanceId: string | null }>({ instanceId: null });
 
 export const bisectDialog = {
@@ -41,6 +46,7 @@ export const bisectDialog = {
 export const bisectState = (id: string): BisectState | null => states.get(id) ?? null;
 export const bisectWork = (id: string): Work | null => works.get(id) ?? null;
 export const bisectError = (id: string): string | null => errors.get(id) ?? null;
+export const refusedStart = (id: string): StartChoice | null => choices.get(id) ?? null;
 export const asksGameClosed = (id: string): boolean => asks.has(id);
 
 export function openBisect(instanceId: string): void {
@@ -125,9 +131,11 @@ export function beginBisect(
   symptom: Symptom,
   world: string | null,
 ): Promise<boolean> {
+  choices.set(instanceId, { symptom, world });
   return work(instanceId, 'copying', async () => {
     const r = await commands.bisectBegin(instanceId, symptom, world, progressChannel(instanceId));
     if (r.status === 'error') return r.error;
+    choices.delete(instanceId);
     put(instanceId, r.data);
     return null;
   });
@@ -211,5 +219,6 @@ export function __resetBisectForTests(): void {
   errors.clear();
   asks.clear();
   reads.clear();
+  choices.clear();
   dialog.instanceId = null;
 }

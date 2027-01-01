@@ -5176,7 +5176,7 @@
       "label": "Progress of the search"
     },
     "ready": {
-      "interrupted": "Lucerna was closed during the last test launch, so it has no answer. Start it once more.",
+      "interrupted": "The last test launch has no answer: Lucerna was closed, or it could not save how the game ended. Start it once more.",
       "launch": "Start launch {number}"
     },
     "step": {
@@ -5241,10 +5241,11 @@
       "several": "The problem goes away when all of these are off.",
       "group": "{count, plural, one {# mod is} other {# mods are}} left that can't be told apart: with some of them off, the game crashed in a different way.",
       "pair": "The problem appears only when {mod} and {other} are on together.",
+      "together": "The problem appears when {mod} and {other} are on together.",
       "pairOfSeveral": "{mod} conflicts with {other}.",
       "eitherOff": "{count, plural, one {Turning off either one is enough} other {Turning off {mod} or any one of these is enough: {other}}}.",
       "thisOff": "Turning off {mod} is enough.",
-      "otherNotEnough": "Turning off {other} instead doesn't help.",
+      "otherNotEnough": "Turning off {other} instead doesn't help: {mod} breaks the game with something else too.",
       "shared": "They all conflict with {mod}: turning it off is enough.",
       "partnerUnknown": "Lucerna couldn't find out whether it conflicts with another mod.",
       "unchecked": "Most likely it is {mod}. The launch without it wasn't counted, so this isn't certain.",

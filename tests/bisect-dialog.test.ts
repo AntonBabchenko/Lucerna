@@ -170,6 +170,23 @@ describe('starting a mod search', () => {
     expect(c.bisectBegin).not.toHaveBeenCalled();
   });
 
+  it('keeps what was chosen when the start is refused', async () => {
+    await open({ kind: 'none' });
+    await fireEvent.click(screen.getByTestId('bisect-symptom-misbehaves'));
+    await waitFor(() =>
+      expect(screen.getByTestId<HTMLInputElement>('bisect-where-world').disabled).toBe(false),
+    );
+    await fireEvent.click(screen.getByTestId('bisect-where-world'));
+    await screen.findByText(/48 mods are turned on/);
+    c.bisectBegin.mockResolvedValue(err({ kind: 'bisect_game_running' }));
+    await fireEvent.click(screen.getByTestId('bisect-start'));
+    await waitFor(() => expect(c.bisectBegin).toHaveBeenCalledTimes(1));
+    await screen.findByText(/48 mods are turned on/);
+    await fireEvent.click(screen.getByTestId('bisect-start'));
+    await waitFor(() => expect(c.bisectBegin).toHaveBeenCalledTimes(2));
+    expect(c.bisectBegin).toHaveBeenLastCalledWith('i1', 'misbehaves', 'New', expect.anything());
+  });
+
   it('starts when the free space could not be told', async () => {
     c.bisectPreview.mockResolvedValue(
       ok({

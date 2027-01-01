@@ -279,7 +279,15 @@ function partnerLines(c: CulpritView, mod: string): Line[] {
     case 'unknown':
       return [{ key: 'bisect.result.partnerUnknown' }];
     case 'with': {
-      const lines: Line[] = [{ key: 'bisect.result.pair', values: { mod, other: otherNames(c) } }];
+      // «Only together» is known when the game works without any one of them. Otherwise `mod` may
+      // break it with something else too.
+      const only = p.mods.every((m) => !m.group && m.enough === true);
+      const lines: Line[] = [
+        {
+          key: only ? 'bisect.result.pair' : 'bisect.result.together',
+          values: { mod, other: otherNames(c) },
+        },
+      ];
       const enough = p.mods.filter((m) => !m.group && m.enough === true).flatMap((m) => m.mods);
       const useless = p.mods.filter((m) => m.enough === false).flatMap((m) => m.mods);
       lines.push(
@@ -293,7 +301,7 @@ function partnerLines(c: CulpritView, mod: string): Line[] {
       if (useless.length > 0) {
         lines.push({
           key: 'bisect.result.otherNotEnough',
-          values: { other: namesOf(useless) },
+          values: { mod, other: namesOf(useless) },
         });
       }
       return lines;

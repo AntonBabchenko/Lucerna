@@ -143,6 +143,12 @@ const NOT_A_MOD: &[&str] = &[
     "org.spongepowered.asm.",
     "com.llamalad7.mixinextras.",
     "org.lwjgl.",
+    "org.joml.",
+    "org.objectweb.asm.",
+    "org.slf4j.",
+    "kotlin.",
+    "kotlinx.",
+    "scala.",
     "io.netty.",
     "it.unimi.",
     "com.google.",
@@ -509,6 +515,20 @@ mod tests {
         );
         assert_eq!(s.class, "java.io.EOFException");
         assert_eq!(s.frame.as_deref(), Some("com.example.foo.Foo.run"));
+    }
+
+    #[test]
+    fn a_library_many_mods_use_is_not_the_mod() {
+        let null_in = |who: &str| {
+            report(&format!(
+                "java.lang.NullPointerException: Parameter specified as non-null is null: method {who}\n\
+                 \tat knot//kotlin.jvm.internal.Intrinsics.checkNotNullParameter(Intrinsics.java:130)\n\
+                 \tat knot//{who}(Main.kt:5)\n{VANILLA}"
+            ))
+        };
+        let a = null_in("com.example.one.One.start");
+        assert_eq!(a.frame.as_deref(), Some("com.example.one.One.start"));
+        assert!(!same(&a, &null_in("com.example.two.Two.start")));
     }
 
     fn mixin_frame(generated: &str) -> Signature {
