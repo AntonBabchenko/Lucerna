@@ -230,7 +230,17 @@ Download the latest installer from the [Releases page](https://github.com/AntonB
 
 - `Lucerna_<version>_x64-setup.exe` — NSIS installer, in English and Russian.
 
-It installs to `%LOCALAPPDATA%\Lucerna\` by default, per-user, with no UAC
+Or install it with [winget](https://learn.microsoft.com/windows/package-manager/winget/):
+
+```powershell
+winget install --id Lucerna.Lucerna --exact
+```
+
+winget downloads the same installer from the Releases page and checks its
+SHA-256 before running it. A new version can reach winget a little later than
+the Releases page.
+
+Lucerna installs to `%LOCALAPPDATA%\Lucerna\` by default, per-user, with no UAC
 prompt. Launcher data (instances, worlds, mods, caches, Java runtimes, logs)
 lives in a `LucernaData` folder **next to the executable**, so uninstalling
 while keeping your data and later reinstalling into the same folder reattaches
