@@ -526,7 +526,15 @@ pub async fn execute_repair(
         }
         RepairChoice::SwapVersion { old_sha1, target } => {
             // `false`: only versions made for this instance are ever offered.
-            update_mod_to(app.clone(), instance_id.clone(), old_sha1, target, false).await?;
+            update_mod_to(
+                &write,
+                app.clone(),
+                instance_id.clone(),
+                old_sha1,
+                target,
+                false,
+            )
+            .await?;
         }
         RepairChoice::MatchServer { server_id, change } => {
             match_server(&app, &instance_id, &server_id, &change).await?;

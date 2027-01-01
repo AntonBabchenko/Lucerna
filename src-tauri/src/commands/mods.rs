@@ -2663,20 +2663,30 @@ pub async fn mods_update_one(
         project_id: target.project_id,
         version_id: target.version_id,
     };
-    update_mod_to(app, instance_id, old_sha1, target, allow_off_platform).await
+    // Held across the download and the swap: an exclusive claim taken between
+    // them would rewrite `mods/` while this removes the old jar.
+    let write = crate::instances::maintenance::claim_shared_write(&instance_id)?;
+    update_mod_to(
+        &write,
+        app,
+        instance_id,
+        old_sha1,
+        target,
+        allow_off_platform,
+    )
+    .await
 }
 
-/// The body of [`mods_update_one`], for a caller that knows the version by its id.
+/// The body of [`mods_update_one`], for a caller that knows the version by its
+/// id. `_claim`: the caller's shared claim on this instance, held to the end.
 pub(crate) async fn update_mod_to(
+    _claim: &crate::instances::maintenance::SharedWriteGuard,
     app: tauri::AppHandle,
     instance_id: String,
     old_sha1: String,
     target_ref: VersionRef,
     allow_off_platform: bool,
 ) -> crate::error::Result<crate::mods::platform::InstallSummary> {
-    // Held across the download and the swap: an exclusive claim taken between
-    // them would rewrite `mods/` while this removes the old jar.
-    let write = crate::instances::maintenance::claim_shared_write(&instance_id)?;
     let updated: crate::error::Result<crate::mods::platform::InstallSummary> =
         crate::network::throttle::with_interactive(async move {
             let inst_root = instance_root(&app, &instance_id)?;
@@ -2910,7 +2920,6 @@ pub(crate) async fn update_mod_to(
             }
         })
         .await;
-    drop(write);
     updated
 }
 
