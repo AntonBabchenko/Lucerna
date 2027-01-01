@@ -32,6 +32,21 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Offline accounts no longer ask Mojang for a skin.** The launcher sent the
   account's UUID on startup to look for a picture that could not exist. The
   lookup for Microsoft accounts is now described in `PRIVACY.md`.
+- **The AppImage starts on Ubuntu 24.04 again.** Those of 0.29.0 and 0.30.0 asked
+  for a newer system library and closed at once there and on other systems of
+  that age.
+- **The AppImage starts on Wayland without X11.** It used to insist on X11 and
+  close with an error when there was none.
+- **Links and folders open from the AppImage.** On some distributions nothing
+  happened, and signing in with Microsoft was impossible because its page never
+  appeared.
+- **The AppImage no longer passes its own libraries to the game, Java and
+  servers.** They now get the settings of your session.
+- **Desktop shortcuts made from the AppImage keep working after you close
+  Lucerna.** Delete the old ones and create them again. A `%` or a quote in a
+  world's name no longer breaks a shortcut either.
+- **An empty window with an NVIDIA card on Linux is less likely.** Lucerna sets
+  the switch WebKitGTK needs there, unless you set one yourself.
 
 ### Security
 

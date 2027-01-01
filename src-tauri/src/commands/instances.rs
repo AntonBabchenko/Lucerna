@@ -763,7 +763,7 @@ pub async fn open_kept_folder(
     instance_id: String,
     name: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let dir = crate::instances::transfer::kept_folder(&instance_root(&app, &instance_id)?, &name)?;
     app.opener()
         .open_path(dir.to_string_lossy().to_string(), None::<&str>)
@@ -777,7 +777,7 @@ async fn open_dir(
     app: &tauri::AppHandle,
     dir: &std::path::Path,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     tokio::fs::create_dir_all(dir)
         .await
         .map_err(|e| crate::error::Error::io(dir.display().to_string(), e))?;
@@ -803,7 +803,7 @@ pub async fn mods_reveal_file(
     instance_id: String,
     sha1: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let inst_root = instance_root(&app, &instance_id)?;
     let path = crate::mods::installed::jar_path(&inst_root, &sha1).await?;
     app.opener()

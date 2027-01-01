@@ -660,7 +660,7 @@ pub async fn open_log_folder(
     app: tauri::AppHandle,
     path: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let path = std::path::PathBuf::from(&path);
     let roots = all_instance_log_roots(&app)?;
     crate::logs::files::assert_under_allowed_roots(&path, &roots)?;
@@ -683,7 +683,7 @@ pub async fn open_log_folder(
 #[tauri::command]
 #[specta::specta]
 pub async fn open_launcher_log_folder(app: tauri::AppHandle) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let dir = crate::paths::app_logs_dir(&app)
         .map_err(|e| crate::error::Error::io("<app_logs>", e.to_string()))?;
     // The directory may not exist yet if nothing has been logged.

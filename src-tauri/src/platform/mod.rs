@@ -8,11 +8,16 @@
 //! launcher calls. Enforced by `tests/structural_platform_chokepoint.rs`
 //! (and, for the recycle bin, `tests/structural_no_raw_spawn.rs`).
 
+#[cfg(target_os = "linux")]
+pub(crate) mod appimage;
 pub mod encoding;
 pub mod gpu;
 pub mod java_registry;
+pub mod opener;
 pub mod protocol;
 pub mod recycle_bin;
+#[cfg(target_os = "linux")]
+pub(crate) mod webview_env;
 
 pub use encoding::path_launchable;
 
@@ -145,8 +150,8 @@ pub enum InstallKind {
     NotifyOnly,
 }
 
-/// Determine this run's install mechanism. Pure aside from reading `$APPIMAGE`
-/// + a single `stat` on Linux. Exactly one cfg arm compiles per target, each
+/// Determine this run's install mechanism. Pure aside from reading the AppImage
+/// runtime's variables + a `stat` on Linux. Exactly one cfg arm compiles per target, each
 /// the function's tail expression — no unreachable tail, so no platform gets a
 /// spurious `unreachable_code`/`unused allow` warning.
 pub fn install_kind() -> InstallKind {
@@ -156,7 +161,7 @@ pub fn install_kind() -> InstallKind {
     }
     #[cfg(target_os = "linux")]
     {
-        match running_appimage_path() {
+        match appimage::running_file() {
             Some(path) => InstallKind::LinuxAppImage { path },
             None => InstallKind::NotifyOnly,
         }
@@ -173,22 +178,47 @@ pub fn supports_in_app_install() -> bool {
     !matches!(install_kind(), InstallKind::NotifyOnly)
 }
 
-/// The absolute path of the running AppImage, taken from the `APPIMAGE`
-/// environment variable the AppImage runtime exports. `None` when not running
-/// as an AppImage (`.deb`/`.rpm` install, dev build) — the prerequisite for
-/// in-app self-update on Linux.
-#[cfg(target_os = "linux")]
-pub(crate) fn running_appimage_path() -> Option<PathBuf> {
-    appimage_path_from(std::env::var_os("APPIMAGE"))
+/// The file to start when something outside has to start Lucerna again (a
+/// desktop shortcut). Inside an AppImage that is the AppImage itself: our own
+/// executable lies in a mount that is gone once we close.
+pub fn launcher_program() -> std::io::Result<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if let Some(file) = appimage::running_file() {
+        return Ok(file);
+    }
+    std::env::current_exe()
 }
 
-/// Pure validation of the `APPIMAGE` value: `Some(path)` iff it is an absolute
-/// path to an existing file. Split out so it is testable without mutating the
-/// process environment.
-#[cfg(target_os = "linux")]
-fn appimage_path_from(var: Option<std::ffi::OsString>) -> Option<PathBuf> {
-    let p = PathBuf::from(var?);
-    (p.is_absolute() && p.is_file()).then_some(p)
+/// Start the launcher again and end this run, like Tauri's `restart`, which it
+/// is outside Linux. Call it off the main thread, as Tauri asks too.
+///
+/// On Linux Tauri would hand the new run this run's environment: the new one
+/// would take the NVIDIA switch we set (`webview_env`) for the user's own and
+/// pass it on to the game, and an AppImage would keep the old mount in its
+/// library path. Tauri also believes an `APPIMAGE` of another program.
+pub fn restart(app: &tauri::AppHandle) -> ! {
+    #[cfg(target_os = "linux")]
+    {
+        let args: Vec<_> = std::env::args_os().skip(1).collect();
+        let started = launcher_program().and_then(|program| {
+            // The path of a file a package update has replaced ends in
+            // " (deleted)"; Tauri remembers the original one.
+            if !program.is_file() {
+                return Err(std::io::Error::other(format!("{program:?} is gone")));
+            }
+            crate::process::spawn_relaunch(&program, &args)
+        });
+        match started {
+            Ok(()) => {
+                app.exit(0);
+                loop {
+                    std::thread::sleep(std::time::Duration::MAX);
+                }
+            }
+            Err(e) => crate::diag!("restart: {e}; restarting with the same environment"),
+        }
+    }
+    app.restart()
 }
 
 /// Mark `path` executable. No-op on Windows (the `.exe`/`.dll` extensions
@@ -889,31 +919,6 @@ mod tests {
         wait_for_window_ready(123_456).await;
     }
 
-    #[cfg(target_os = "linux")]
-    #[test]
-    fn appimage_path_from_accepts_only_absolute_existing_file() {
-        use super::appimage_path_from;
-        // Unset → not running as an AppImage.
-        assert_eq!(appimage_path_from(None), None);
-        // Relative path → rejected (must be absolute).
-        assert_eq!(
-            appimage_path_from(Some("relative/Lucerna.AppImage".into())),
-            None
-        );
-        // Absolute but missing → rejected.
-        assert_eq!(
-            appimage_path_from(Some("/nonexistent/zzz/Lucerna.AppImage".into())),
-            None
-        );
-        // Absolute path to a real file → accepted.
-        let dir = tempfile::tempdir().unwrap();
-        let f = dir.path().join("Lucerna.AppImage");
-        std::fs::write(&f, b"x").unwrap();
-        assert_eq!(
-            appimage_path_from(Some(f.clone().into_os_string())),
-            Some(f)
-        );
-    }
     #[test]
     fn image_probe_of_this_very_process_is_never_a_confident_no_for_its_own_name() {
         let exe = std::env::current_exe().unwrap();

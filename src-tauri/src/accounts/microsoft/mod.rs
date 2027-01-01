@@ -38,7 +38,7 @@ pub async fn sign_in(app: &tauri::AppHandle) -> Result<Account> {
     // it is only actionable while this listener is alive, and returning
     // here drops the listener — an error offering a dead URL would rebuild
     // the same false story in typed form.
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     if let Err(e) = app.opener().open_url(&auth_url, None::<&str>) {
         crate::diag!("msauth: could not open the browser for sign-in: {e}");
         return Err(Error::AuthFailed {
