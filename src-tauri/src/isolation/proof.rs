@@ -129,7 +129,9 @@ pub fn prove(l: &Layout, java: &Path, reads: &[PathBuf]) -> Result<LimitedToken>
 fn open(l: &Layout) -> Result<()> {
     let mc = l.minecraft();
     std::fs::read_dir(&mc).map_err(|e| cannot(&mc, e))?;
-    for dir in [mc, l.tmp(), l.home(), l.natives()] {
+    let mut dirs = vec![mc, l.tmp(), l.home(), l.natives()];
+    dirs.extend(Some(l.connector_cache()).filter(|d| d.is_dir()));
+    for dir in dirs {
         let probe = dir.join(probe_name());
         std::fs::write(&probe, b"x")
             .and_then(|()| std::fs::remove_file(&probe))

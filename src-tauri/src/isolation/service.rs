@@ -419,13 +419,14 @@ mod on_windows {
             _ => {}
         };
         // Ready-to-run files a mod could have left for the game that has no
-        // limits any more. Both are made anew.
+        // limits any more. All are made anew.
         let emptied =
             surroundings::empty(&l.natives()).map_err(|p| std::io::Error::other(format!("{p:?}")));
         left(l.natives(), emptied);
-        let loader_cache = l.minecraft().join(".fabric");
-        let removed = std::fs::remove_dir_all(&loader_cache);
-        left(loader_cache, removed);
+        for loader_cache in [l.minecraft().join(".fabric"), l.connector_cache()] {
+            let removed = std::fs::remove_dir_all(&loader_cache);
+            left(loader_cache, removed);
+        }
         left(l.assets(), surroundings::unlink_assets(&l.instance_dir));
         saved(app, id, leftovers)
     }

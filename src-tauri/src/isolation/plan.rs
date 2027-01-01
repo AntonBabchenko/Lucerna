@@ -28,6 +28,9 @@ pub const RECORD_FILE: &str = "file-access.json";
 /// Holds the file every start proves the game cannot read.
 pub const CANARY_DIR: &str = "file-access-check";
 
+/// In `mods/`: what Sinytra Connector made of the Fabric mods, ready to run.
+pub const CONNECTOR_CACHE: &str = ".connector";
+
 /// Where things are for one protected instance.
 #[derive(Debug, Clone)]
 pub struct Layout {
@@ -48,6 +51,10 @@ impl Layout {
     }
     pub fn mods(&self) -> PathBuf {
         self.minecraft().join("mods")
+    }
+    /// Sinytra Connector's converted Fabric mods. It knows no other place.
+    pub fn connector_cache(&self) -> PathBuf {
+        self.mods().join(CONNECTOR_CACHE)
     }
     pub fn natives(&self) -> PathBuf {
         self.instance_dir.join("natives")
@@ -98,6 +105,8 @@ pub enum GrantKind {
     Mods,
     /// The game folder: changeable, itself not removable.
     Writable,
+    /// A loader's cache inside `mods`: as [`Self::Writable`], where it is there.
+    LoaderCache,
     /// One file: read.
     ReadFile,
     /// The user's folder: read.
@@ -118,7 +127,12 @@ impl GrantKind {
     pub fn creates(self) -> bool {
         !matches!(
             self,
-            Self::Closed | Self::ReadFile | Self::FolderRead | Self::FolderWrite | Self::ListOnly
+            Self::Closed
+                | Self::LoaderCache
+                | Self::ReadFile
+                | Self::FolderRead
+                | Self::FolderWrite
+                | Self::ListOnly
         )
     }
 }
@@ -145,6 +159,7 @@ pub fn plan(l: &Layout) -> Vec<Grant> {
         (root("versions"), SharedRead),
         (root("jres"), SharedRead),
         (l.mods(), Mods),
+        (l.connector_cache(), LoaderCache),
         (l.minecraft(), Writable),
         (l.natives(), Writable),
         (l.home(), Writable),

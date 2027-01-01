@@ -250,7 +250,7 @@
                     {folder.path}
                   </span>
                   <Select
-                    class="w-44 shrink-0"
+                    class="w-52 shrink-0"
                     value={folder.write ? 'change' : 'read'}
                     options={[
                       { value: 'read', label: $t('instance.security.read') },

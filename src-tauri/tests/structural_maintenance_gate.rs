@@ -209,7 +209,7 @@ const GATED: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "commands/instances.rs",
-        "rename_instance_dir",
+        "rename_instance_dir_blocking",
         WRITE_GATE,
         "renames the instance root — every path a running migration holds goes stale",
     ),

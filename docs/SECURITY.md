@@ -110,7 +110,7 @@ Desktop integration adds two ways for something outside the launcher to ask it t
 
 Mods are programs, and the game runs them with the user's own rights. An instance can be told to start the game with fewer (Settings tab → Security → "Limit file access", off by default). This part says what that covers, so that nobody relies on it for more.
 
-1. **What it covers.** A mod in such an instance cannot read or change files in the user's profile (browser passwords and sessions, documents, other programs' data, the launcher's own accounts and settings), read the memory of other programs, add or replace files in `mods/`, change `instance.json`, or set itself to start with Windows.
+1. **What it covers.** A mod in such an instance cannot read or change files in the user's profile (browser passwords and sessions, documents, other programs' data, the launcher's own accounts and settings), read the memory of other programs, add or replace files in `mods/` (Sinytra Connector's cache `mods/.connector/` is the exception, and is deleted when the limit is turned off and never copied to a clone), change `instance.json`, or set itself to start with Windows.
 
 2. **What it does not cover.** A mod still has the Minecraft session it runs in, the network, the screen, the clipboard and the microphone. It can read files outside the profile that Windows lets every user read, and read and change the instance's own worlds and settings. With the data folder outside the profile it can read shared game files and may read other instances. Where the data folder gives full control to everyone, it can also change another limited instance, except its mods. The limit narrows what a malicious mod gets; it does not make one safe. The UI says so next to the switch.
 

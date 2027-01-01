@@ -99,7 +99,7 @@ fn rights(kind: GrantKind, ids: &Ids) -> Rights {
             Some(Label::Medium),
             Reach::Tree,
         ),
-        GrantKind::Writable => (
+        GrantKind::Writable | GrantKind::LoaderCache => (
             vec![
                 // The folder itself stays: a game that could move it away
                 // could put another one, with other mods, in its place.
@@ -426,6 +426,14 @@ fn ensure_locked(l: &Layout, reads: &[PathBuf], depth: usize) -> Result<()> {
     std::fs::create_dir_all(&mc).map_err(|e| cannot(&mc, e))?;
     check_links(l)?;
     std::fs::create_dir_all(l.mods()).map_err(|e| cannot(&l.mods(), e))?;
+    // The game cannot make it in there.
+    if has_connector(&l.mods())? {
+        let cache = l.connector_cache();
+        if is_link(&cache).map_err(|e| cannot(&cache, e))? {
+            return Err(cannot(&cache, "it is a link"));
+        }
+        std::fs::create_dir_all(&cache).map_err(|e| cannot(&cache, e))?;
+    }
 
     // Where Lucerna itself places links. The rest is walked once, when the
     // folder is opened.
@@ -453,6 +461,19 @@ fn ensure_locked(l: &Layout, reads: &[PathBuf], depth: usize) -> Result<()> {
     reads.extend([mc, l.home(), l.assets().join("x"), l.data_root.join("x")]);
     reads.extend(l.folders.iter().map(|f| PathBuf::from(&f.path)));
     w.open_parents(&token, &reads)
+}
+
+/// By the file name: a mistake costs an empty folder.
+fn has_connector(mods: &Path) -> Result<bool> {
+    let entries = std::fs::read_dir(mods).map_err(|e| cannot(mods, e))?;
+    for entry in entries {
+        let name = entry.map_err(|e| cannot(mods, e))?.file_name();
+        let name = name.to_string_lossy();
+        if name.ends_with(".jar") && crate::mods::local::looks_like_connector(&name, "") {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn folders_in(dir: &Path) -> Result<Vec<PathBuf>> {
@@ -549,7 +570,10 @@ fn undo(e: &Recorded, label_stays: bool) -> io::Result<()> {
             if m.file_type().is_symlink()
                 && matches!(
                     e.kind,
-                    GrantKind::Mods | GrantKind::FolderRead | GrantKind::FolderWrite
+                    GrantKind::Mods
+                        | GrantKind::LoaderCache
+                        | GrantKind::FolderRead
+                        | GrantKind::FolderWrite
                 ) =>
         {
             return Err(io::Error::other("the folder was replaced by a link"));

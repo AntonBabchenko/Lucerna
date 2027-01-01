@@ -5,6 +5,7 @@
 use std::fs;
 use std::io::ErrorKind::PermissionDenied;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tempfile::TempDir;
 
@@ -18,7 +19,24 @@ use crate::platform::win_access::acl::{self, Entry, Kind, Reach};
 use crate::platform::win_access::token::LimitedToken;
 use crate::platform::win_access::Sid;
 
+/// One test at a time, and nothing stays behind: the parents of the temp folder
+/// are real folders of whoever runs the tests, and all the tests share them.
+struct Undo {
+    record: PathBuf,
+    _one: MutexGuard<'static, ()>,
+}
+
+impl Drop for Undo {
+    fn drop(&mut self) {
+        if let Err(e) = reconcile(&self.record, &|_| false) {
+            eprintln!("nothing taken back: {e:?}");
+        }
+    }
+}
+
 struct World {
+    // First: fields are dropped in this order.
+    undo: Undo,
     dir: TempDir,
     l: Layout,
     java: PathBuf,
@@ -31,6 +49,8 @@ fn put(path: PathBuf, bytes: &str) -> PathBuf {
 }
 
 fn world() -> World {
+    static ONE: Mutex<()> = Mutex::new(());
+    let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     let dir = TempDir::new().unwrap();
     let l = super::plan::tests::layout(dir.path());
     fs::create_dir_all(&l.launcher_dir).unwrap();
@@ -53,7 +73,11 @@ fn world() -> World {
     let stored = put(root.join("mods-store/ab"), "jar");
     fs::create_dir_all(l.mods()).unwrap();
     fs::hard_link(&stored, l.mods().join("a.jar")).unwrap();
-    World { dir, l, java }
+    let undo = Undo {
+        record: l.record(),
+        _one: one,
+    };
+    World { undo, dir, l, java }
 }
 
 fn everyone(mask: u32, flags: u8) -> Entry {
@@ -308,7 +332,10 @@ fn links_to_places_that_are_not_allowed_are_named() {
         write: false,
     }];
     enable(&w.l).unwrap();
+}
 
+#[test]
+fn a_linked_mods_folder_stops_it() {
     let w = world();
     fs::remove_file(w.l.mods().join("a.jar")).unwrap();
     fs::remove_dir(w.l.mods()).unwrap();
@@ -324,7 +351,7 @@ fn links_to_places_that_are_not_allowed_are_named() {
 #[test]
 fn a_folder_may_change_from_reading_to_writing_and_back() {
     let mut w = world();
-    let folder = w.dir.path().join("shared");
+    let folder = w.dir.path().join("for-both");
     put(folder.join("m"), "m");
     for write in [false, true, false] {
         w.l.folders = vec![AllowedFolder {
@@ -353,6 +380,7 @@ fn a_test_launch_is_limited_to_its_copy() {
     let mut trial = World {
         l: w.l.clone(),
         java: w.java.clone(),
+        undo: w.undo,
         dir: w.dir,
     };
     trial.l.game_dir = trial.l.instance_dir.join("lucerna/bisect/mc");
@@ -461,7 +489,7 @@ fn the_asset_links_go_away_and_the_assets_stay() {
 #[test]
 fn a_folder_open_to_two_instances_stays_open_for_the_other_one() {
     let w = world();
-    let shared = w.dir.path().join("shared");
+    let shared = w.dir.path().join("for-both");
     put(shared.join("f"), "f");
     let mut first = w.l.clone();
     first.folders = vec![AllowedFolder {
@@ -535,7 +563,7 @@ fn it_turns_off_without_a_trace_where_the_user_may_only_modify() {
 #[test]
 fn full_control_on_a_shared_folder_goes_with_the_last_instance() {
     let w = world();
-    let shared = w.dir.path().join("shared");
+    let shared = w.dir.path().join("for-both");
     put(shared.join("f"), "f");
     modify_only(&w);
     let before = acl::read_sddl(&shared).unwrap();
@@ -646,4 +674,32 @@ fn the_uninstaller_keeps_the_record_only_while_something_is_left() {
     super::service::remove_everything(&w.l.launcher_dir).unwrap();
     assert!(!w.l.record().exists());
     super::service::remove_everything(&w.l.launcher_dir).unwrap();
+}
+
+#[test]
+fn connector_gets_its_cache_in_mods_and_nothing_else_there() {
+    let w = world();
+    let cache = w.l.connector_cache();
+    enable(&w.l).unwrap();
+    assert!(!cache.exists(), "only where Connector is");
+    w.off();
+    put(w.l.mods().join("Connector-1.0.0+1.20.1.jar"), "jar");
+    prepare(&w.l, &w.java, &[]).unwrap();
+    let before = w.lists();
+    enable(&w.l).unwrap();
+    w.start()
+        .unwrap()
+        .act_as(|| {
+            let made = cache.join("made.jar");
+            fs::write(&made, b"x").unwrap();
+            assert!(fs::rename(&made, w.l.mods().join("evil.jar")).is_err());
+            assert!(fs::write(w.l.mods().join("evil.jar"), b"x").is_err());
+            assert!(fs::remove_file(w.l.mods().join("a.jar")).is_err());
+            assert!(fs::rename(&cache, w.l.minecraft().join("c")).is_err());
+            fs::remove_file(&made).unwrap();
+        })
+        .unwrap();
+    w.off();
+    fs::remove_dir(&cache).unwrap();
+    assert_eq!(before, w.lists());
 }

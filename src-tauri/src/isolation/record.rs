@@ -69,8 +69,10 @@ impl Record {
     /// with the launcher's rights, and the version check does run it.
     pub fn game_may_change(&self, path: &Path) -> bool {
         self.entries.iter().any(|e| {
-            matches!(e.kind, GrantKind::Writable | GrantKind::FolderWrite)
-                && (super::folders::within(path, &e.path)
+            matches!(
+                e.kind,
+                GrantKind::Writable | GrantKind::LoaderCache | GrantKind::FolderWrite
+            ) && (super::folders::within(path, &e.path)
                     // The data folder may be reached through a link too.
                     || std::fs::canonicalize(&e.path)
                         .is_ok_and(|real| super::folders::within(path, &real)))
