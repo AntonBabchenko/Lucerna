@@ -26,6 +26,10 @@ behaviour is worth knowing, it is stated as a property of the feature under
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
+- **Vulkan crashes explained (Minecraft 26.2 and newer).** Lucerna now recognises a
+  mod that needs OpenGL, a graphics card that stopped responding, and a game that
+  found no working graphics. Where OpenGL can help, one button switches the instance
+  to it in the game's own settings.
 
 ### Security
 

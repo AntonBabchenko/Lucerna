@@ -137,6 +137,7 @@ pub fn infer_source_from_path(path: &Path) -> LogSource {
 mod tests {
     use super::*;
     use crate::logs::diagnose::patterns::{Matcher, Pattern, Side, SourceHint};
+    use crate::logs::diagnose::repair::RepairKind;
     use crate::logs::files::LogSource;
     use std::path::PathBuf;
 
@@ -539,5 +540,96 @@ mod tests {
              version 47.4.10 or above of Forge to load",
             LogSource::Game,
         );
+    }
+
+    // 12-15. Vulkan and OpenGL (26.2+). Every line is from a log players posted;
+    // the issue is named beside it.
+
+    const OPENGL_FAILED: &str = "[Render thread/ERROR]: Failed to create backend OpenGL\n\
+        com.mojang.renderpearl.api.device.BackendCreationException: OpenGL is not supported: Could not retrieve OpenGL functions\n";
+    const ON_VULKAN: &str = "[Render thread/INFO]: Using graphics backend Vulkan, using drivers: 1.4.341 NVIDIA 610.88\n\
+        [Render thread/INFO]: Created window using SDL video driver: windows\n";
+    /// langyo/minecraft-mod-mcp#41
+    const GL_CALL: &str = "FATAL ERROR in native method: [LWJGL] Thread[#3,Render thread,10,main]: No context is current or a function that is not available in the current context was called. The JVM will abort execution.\n\
+        \tat org.lwjgl.opengl.GL11C.glDisable(Native Method)\n";
+    /// FabricMC/fabric-api#5733
+    const DEVICE_LOST: &str = "com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore\n\
+        \tat com.mojang.renderpearl.backend.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:37)\n";
+
+    fn found(content: &str, source: LogSource) -> (String, Option<RepairKind>) {
+        let d = match_log(content, source).expect("a diagnosis");
+        (d.pattern_id, d.repair)
+    }
+
+    #[test]
+    fn a_mod_calling_opengl_on_vulkan_offers_the_switch() {
+        let log = format!("{ON_VULKAN}{GL_CALL}");
+        assert_eq!(
+            found(&log, LogSource::Launcher),
+            ("mod-needs-opengl".into(), Some(RepairKind::SwitchToOpengl))
+        );
+        let d = match_log(&log, LogSource::Launcher).unwrap();
+        assert!(d.matched_excerpt.contains("No context is current"));
+    }
+
+    /// The same LWJGL line without Vulkan above it is a mod calling OpenGL from
+    /// the wrong thread: nothing a switch would help.
+    #[test]
+    fn an_opengl_call_without_a_context_outside_vulkan_is_not_explained() {
+        assert_no_diag(GL_CALL, LogSource::Launcher);
+        let on_opengl = ON_VULKAN.replace("backend Vulkan", "backend OpenGL");
+        assert_no_diag(&format!("{on_opengl}{GL_CALL}"), LogSource::Launcher);
+    }
+
+    /// IrisShaders/Iris#3365: OpenGL itself failed, so the switch leads nowhere.
+    #[test]
+    fn a_mod_that_needs_the_opengl_that_failed_gets_advice_only() {
+        assert_eq!(
+            found(&format!("{OPENGL_FAILED}{GL_CALL}"), LogSource::Launcher),
+            ("opengl-failed-mod-needs-it".into(), None)
+        );
+        assert_eq!(
+            found(
+                &format!("{OPENGL_FAILED}{ON_VULKAN}{GL_CALL}"),
+                LogSource::Launcher
+            ),
+            ("opengl-failed-mod-needs-it".into(), None)
+        );
+    }
+
+    #[test]
+    fn a_lost_vulkan_device_offers_the_switch_under_both_class_names() {
+        let in_26_2 = DEVICE_LOST.replace("renderpearl.api.device", "blaze3d");
+        for log in [DEVICE_LOST, in_26_2.as_str()] {
+            for source in [LogSource::Game, LogSource::Crash, LogSource::Launcher] {
+                assert_eq!(
+                    found(log, source),
+                    (
+                        "vulkan-device-lost".into(),
+                        Some(RepairKind::SwitchToOpengl)
+                    )
+                );
+            }
+        }
+    }
+
+    /// MCRcortex/voxy#771
+    #[test]
+    fn no_backend_at_all_gets_advice_only() {
+        let log = format!(
+            "{OPENGL_FAILED}[Render thread/ERROR]: Failed to create backend Vulkan\n\
+             [Render thread/WARN]: Failed to create window: \n\
+             com.mojang.blaze3d.platform.Window$WindowInitFailed: No supported graphics backend was found.\n"
+        );
+        assert_eq!(
+            found(&log, LogSource::Game),
+            ("no-graphics-backend".into(), None)
+        );
+    }
+
+    #[test]
+    fn a_healthy_start_on_either_backend_is_not_a_problem() {
+        assert_no_diag(ON_VULKAN, LogSource::Game);
+        assert_no_diag(&format!("{OPENGL_FAILED}{ON_VULKAN}"), LogSource::Game);
     }
 }

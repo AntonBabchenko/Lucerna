@@ -239,7 +239,9 @@ version_label: string | null;
  *  `Some` ⇒ one-click install; `None` ⇒ degraded (no compatible pinned
  *  version / no CF key / distribution disabled) ⇒ UI shows a project link.
  */
-install: VersionRef | null } | null, Error>(__TAURI_INVOKE("build_repair_plan", { instanceId, path })),
+install: VersionRef | null } | 
+/**  Set this instance's graphics API to OpenGL in its `options.txt`. */
+{ kind: "switch_to_opengl" } | null, Error>(__TAURI_INVOKE("build_repair_plan", { instanceId, path })),
 	/**
 	 *  Apply a user-confirmed repair choice by dispatching to the existing
 	 *  mutation commands. No resolution happens here — `build_repair_plan`
@@ -8357,7 +8359,7 @@ export type RepairChoice = { kind: "raise_heap"; to_mb: number } | { kind: "rein
  */
 { kind: "reinstall"; old_sha1: string; target: VersionRef } | { kind: "disable_mod"; sha1: string } | 
 /**  Install the curated, pinned fix mod the user confirmed. */
-{ kind: "install_fix_mod"; source: ModSource; project_id: string; version_id: string };
+{ kind: "install_fix_mod"; source: ModSource; project_id: string; version_id: string } | { kind: "switch_to_opengl" };
 
 /**
  *  Static tag attached to a `Diagnosis` so the UI knows whether to
@@ -8376,7 +8378,13 @@ export type RepairKind = "raise_heap" | "reinstall_loader" | "redownload_mod" | 
  *  A known mod bug has a curated third-party fix mod. `build_repair_plan`
  *  resolves the pinned version and emits `RepairPlan::InstallFixMod`.
  */
-"install_fix_mod";
+"install_fix_mod" | 
+/**
+ *  The game crashed while it drew with Vulkan, and its own setting can move
+ *  it to OpenGL. Offered only when that setting can take effect
+ *  (`graphics_backend::offer`).
+ */
+"switch_to_opengl";
 
 /**
  *  The concrete, parameterised fix proposal returned by
@@ -8394,7 +8402,9 @@ version_label: string | null;
  *  `Some` ⇒ one-click install; `None` ⇒ degraded (no compatible pinned
  *  version / no CF key / distribution disabled) ⇒ UI shows a project link.
  */
-install: VersionRef | null };
+install: VersionRef | null } | 
+/**  Set this instance's graphics API to OpenGL in its `options.txt`. */
+{ kind: "switch_to_opengl" };
 
 export type ReplaceOutcome = {
 	row: SupplyRow,
