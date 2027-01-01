@@ -10,6 +10,7 @@ so Gatekeeper quarantines a freshly downloaded copy — clear it with
 right-click → Open on first launch. Verify any artifact with cosign
 and SHA256SUMS above. See docs/SECURITY.md.`;
 
+/** @type {Record<string, string>} */
 const SIGNING_SECTIONS = {
   none: `## Note on unsigned binaries
 
