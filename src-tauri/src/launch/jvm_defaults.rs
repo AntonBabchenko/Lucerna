@@ -3,8 +3,10 @@
 //! string deduplication, and ZGC where the system supports it).
 //!
 //! They stand in front of the player's own memory and arguments, so the
-//! player's win: of two equal flags the JVM takes the last. Two collectors are
-//! the exception, they stop it, so a player who chose one gets none from here.
+//! player's win: of two equal flags the JVM takes the last. A flag the player
+//! sets is left out all the same, because most of what comes from the
+//! environment is read before the command line. Two collectors would stop the
+//! JVM, so a player who chose one gets none from here.
 //! Heap sizes are never taken: memory is Lucerna's setting.
 //!
 //! Read from the VANILLA version JSON. The merged loader profile on disk does
@@ -171,8 +173,16 @@ pub fn select(groups: Vec<Vec<String>>, players: &[String]) -> Vec<String> {
         .into_iter()
         .filter(|group| !(player_chose && group.iter().any(|flag| names_collector(flag))))
         .flatten()
-        .filter(|flag| !sets_heap_size(flag))
+        .filter(|flag| !sets_heap_size(flag) && !player_sets(flag, players))
         .collect()
+}
+
+/// Whether the player's side sets the same option, to any value. An unlock
+/// stays: it must stand in front of the flags that need it.
+fn player_sets(flag: &str, players: &[String]) -> bool {
+    xx_name(flag).is_some_and(|name| {
+        !name.starts_with("Unlock") && players.iter().any(|arg| xx_name(arg) == Some(name))
+    })
 }
 
 /// The option name of a `-XX:` flag: no sign, no value.
@@ -199,13 +209,19 @@ fn names_collector(flag: &str) -> bool {
     )
 }
 
-/// Names a collector, tunes G1 (so means to run it), or reads more arguments
-/// from a file, where one may be.
+/// Names a collector, tunes G1 (so means to run it), picks the parallel one by
+/// itself (`AggressiveHeap`), or reads more arguments from a file, where one may
+/// be.
 fn may_choose_collector(arg: &str) -> bool {
     names_collector(arg)
         || arg.starts_with('@')
-        || xx_name(arg)
-            .is_some_and(|name| name.starts_with("G1") || matches!(name, "Flags" | "VMOptionsFile"))
+        || xx_name(arg).is_some_and(|name| {
+            name.starts_with("G1")
+                || matches!(
+                    name,
+                    "AggressiveHeap" | "Flags" | "ReadVMOptionsFile" | "VMOptionsFile"
+                )
+        })
 }
 
 fn sets_heap_size(flag: &str) -> bool {
@@ -372,6 +388,9 @@ mod tests {
             "-XX:G1HeapRegionSize=32M",
             "@my-flags.txt",
             "-XX:Flags=my.hotspotrc",
+            "-XX:+ReadVMOptionsFile",
+            // Chooses the parallel collector by itself.
+            "-XX:+AggressiveHeap",
         ] {
             for host in [WIN11, windows(17133)] {
                 let got = flags(V26_4_1, &host, &[arg]);
@@ -440,6 +459,36 @@ mod tests {
         assert_eq!(env, ["-Dx=1", "-XX:+UseG1GC"]);
         let got = select(groups(V26_4_1, &WIN11).unwrap(), &env);
         assert!(!has(&got, "-XX:+UseZGC"), "{got:?}");
+    }
+
+    /// The JVM reads two of the three variables before its command line, where
+    /// a default would win over them.
+    #[test]
+    fn a_flag_the_player_sets_anywhere_is_not_given_again() {
+        for (players, gone) in [
+            ("-XX:-UseStringDeduplication", "-XX:+UseStringDeduplication"),
+            ("-XX:+AlwaysPreTouch", "-XX:+AlwaysPreTouch"),
+        ] {
+            for name in ["JDK_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS"] {
+                let env = from_environment(|n| (n == name).then(|| players.to_string()));
+                let got = select(groups(V26_4_1, &WIN11).unwrap(), &env);
+                assert!(!has(&got, gone), "{name} {players}: {got:?}");
+                assert_eq!(got.len(), 3, "{name} {players}: {got:?}");
+            }
+        }
+    }
+
+    /// G1's tuning below needs the unlock in front of it, wherever the player
+    /// repeats it.
+    #[test]
+    fn an_unlock_stays_with_the_flags_that_need_it() {
+        let got = flags(
+            V26_4_1,
+            &windows(17133),
+            &["-XX:+UnlockExperimentalVMOptions"],
+        );
+        let at = |flag: &str| got.iter().position(|f| f == flag).expect(flag);
+        assert!(at("-XX:+UnlockExperimentalVMOptions") < at("-XX:G1NewSizePercent=20"));
     }
 
     #[tokio::test]

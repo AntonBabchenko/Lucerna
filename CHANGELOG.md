@@ -38,8 +38,8 @@ behaviour is worth knowing, it is stated as a property of the feature under
   found no working graphics. Where OpenGL can help, one button switches the instance
   to it in the game's own settings.
 - **Minecraft's own Java settings on 26.1 and newer.** An instance now starts with
-  the Java settings Mojang ships for its version. The memory and Java arguments you
-  set still come first.
+  the Java settings Mojang ships for its version, unless you gave it another Java
+  version. The memory and Java arguments you set still come first.
 
 ### Fixed
 

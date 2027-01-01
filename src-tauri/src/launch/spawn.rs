@@ -603,7 +603,7 @@ pub async fn start(
     let env = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
     let mut players = crate::launch::jvm_defaults::from_environment(env);
     players.extend(instance.extra_jvm_args.split_whitespace().map(String::from));
-    let mut user_jvm = crate::launch::jvm_defaults::for_launch(
+    let defaults = crate::launch::jvm_defaults::for_launch(
         &versions,
         &mc,
         &crate::launch::jvm_defaults::Host {
@@ -615,12 +615,13 @@ pub async fn start(
         &players,
     )
     .await;
-    user_jvm.extend(crate::launch::args::leading_jvm_args(
+    let user_jvm = crate::launch::args::leading_jvm_args(
+        defaults,
         &java.guard,
         instance.min_heap_mb,
         heap_mb,
         &instance.extra_jvm_args,
-    ));
+    );
     if java.guard.flag {
         crate::diag!("java: starting with the Base64 intrinsics off (CVE-2026-114938)");
     }
