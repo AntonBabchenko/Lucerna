@@ -5,8 +5,9 @@ name: Release
 # minutes are free on public repos. Third-party actions are SHA-pinned
 # (SECURITY.md A.7); cosign and cargo-cyclonedx come from plain installers.
 #
-# Shape: a matrix `build` job produces the unsigned installers per OS and
-# uploads them as workflow artifacts; a single `publish` job (Ubuntu) gathers
+# Shape: a short `plan` job checks the tag and decides how Windows files are
+# signed; a matrix `build` job produces the installers per OS and uploads them
+# as workflow artifacts; a single `publish` job (Ubuntu) gathers
 # them, generates the SBOM + SHA256SUMS, cosign-signs every artifact, and
 # creates one Release. Centralizing signing keeps one identity and one
 # SHA256SUMS for all platforms.
@@ -26,15 +27,35 @@ on:
 permissions:
   contents: read
 
-env:
-  # none | test-signing | release-signing. The last two are the slugs of the
-  # SignPath signing policies. A release candidate takes the test certificate, so
-  # the whole path is rehearsed before a final tag needs the real one.
-  WINDOWS_SIGNING: ${{ vars.SIGNPATH_SIGNING != 'true' && 'none' || (contains(github.ref_name, '-rc.') && 'test-signing' || 'release-signing') }}
-
 jobs:
+  # Everything that can be wrong with the tag or the signing setup stops here,
+  # before a certificate is used. The answer is made once: a later job that read
+  # the variable again could describe a release differently from how it was built.
+  plan:
+    name: plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      signing: ${{ steps.plan.outputs.signing }}   # none | test-signing | release-signing
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+
+      - name: Check the tag and the signing configuration
+        id: plan
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          SIGNING: ${{ vars.SIGNPATH_SIGNING }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: |
+          node tools/release-plan.mjs >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.os }})
+    needs: plan
     permissions:
       contents: read
       actions: read   # the SignPath action reads this run and its artifacts
@@ -45,27 +66,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       TAG: ${{ github.ref_name }}
+      APP_VERSION: ${{ needs.plan.outputs.version }}
+      WINDOWS_SIGNING: ${{ needs.plan.outputs.signing }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
-
-      # A typo in the variable or a missing secret must stop the release here, not
-      # quietly produce an unsigned one.
-      - name: Check the signing configuration
-        shell: bash
-        env:
-          SWITCH: ${{ vars.SIGNPATH_SIGNING }}
-          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
-        run: |
-          case "$SWITCH" in
-            ""|false) echo "Windows code signing is off."; exit 0;;
-            true) ;;
-            *) echo "ERROR: SIGNPATH_SIGNING is '$SWITCH'; expected true, false or nothing"; exit 1;;
-          esac
-          [ -n "$ORGANIZATION" ] || { echo "ERROR: SIGNPATH_ORGANIZATION_ID is not set"; exit 1; }
-          [ "$HAS_TOKEN" = true ] || { echo "ERROR: the SIGNPATH_API_TOKEN secret is not set"; exit 1; }
-          echo "Windows code signing: $WINDOWS_SIGNING"
 
       - name: Install pnpm
         uses: pnpm/action-setup@fe02b34f77f8bc703788d5817da081398fad5dd2  # v4.0.0
@@ -183,11 +188,7 @@ jobs:
       - name: Mark the program for NSIS (Windows signing)
         if: runner.os == 'Windows' && env.WINDOWS_SIGNING != 'none'
         shell: bash
-        run: |
-          set -e
-          node tools/mark-nsis-bundle.mjs src-tauri/target/release/lucerna.exe
-          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+        run: node tools/mark-nsis-bundle.mjs src-tauri/target/release/lucerna.exe
 
       - name: Upload the unsigned program (Windows signing)
         id: unsigned-program
@@ -329,13 +330,15 @@ jobs:
 
   publish:
     name: sign + publish
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # create the Release and upload assets
       id-token: write   # cosign keyless signing via sigstore OIDC
     env:
       TAG: ${{ github.ref_name }}
+      APP_VERSION: ${{ needs.plan.outputs.version }}
+      WINDOWS_SIGNING: ${{ needs.plan.outputs.signing }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
@@ -344,20 +347,6 @@ jobs:
         uses: dtolnay/rust-toolchain@3c5f7ea28cd621ae0bf5283f0e981fb97b8a7af9  # stable @ 2026-05-23
         with:
           toolchain: stable
-
-      - name: Verify tag matches manifest version
-        shell: bash
-        run: |
-          set -e
-          base="${TAG#v}"            # strip leading v
-          base="${base%%-rc.*}"      # strip -rc.N suffix
-          conf_version=$(grep -m1 '"version"' src-tauri/tauri.conf.json | sed -E 's/.*"version"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')
-          if [ "$conf_version" != "$base" ]; then
-            echo "Tag base '$base' (from '$TAG') != tauri.conf.json version '$conf_version'" >&2
-            exit 1
-          fi
-          echo "Version match OK: $base"
-          echo "APP_VERSION=$conf_version" >> "$GITHUB_ENV"
 
       - name: Download all installer artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0

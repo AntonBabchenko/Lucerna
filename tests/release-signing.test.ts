@@ -7,6 +7,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { markNsisBundle } from '../tools/mark-nsis-bundle.mjs';
 import { composeReleaseNotes } from '../tools/release-notes.mjs';
+import { planRelease } from '../tools/release-plan.mjs';
 
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
@@ -33,6 +34,49 @@ describe('mark-nsis-bundle', () => {
 
   it('refuses an ambiguous program: the bundler would patch the second marker', () => {
     expect(() => markNsisBundle(Buffer.from(`${unknown}..${unknown}`))).toThrow(/found 2/);
+  });
+});
+
+describe('release plan', () => {
+  const plan = (over: object = {}) =>
+    planRelease({
+      tag: 'v1.2.3',
+      version: '1.2.3',
+      signing: 'true',
+      organization: 'org',
+      hasToken: true,
+      ...over,
+    });
+
+  it('leaves signing off until the variable says true', () => {
+    for (const signing of ['', 'false']) {
+      expect(plan({ signing, organization: '', hasToken: false })).toEqual({
+        version: '1.2.3',
+        signing: 'none',
+      });
+    }
+  });
+
+  it('gives a candidate the test certificate and a final release the real one', () => {
+    expect(plan({ tag: 'v1.2.3-rc.1' }).signing).toBe('test-signing');
+    expect(plan().signing).toBe('release-signing');
+  });
+
+  it('stops on a typo or missing access instead of releasing unsigned files', () => {
+    for (const signing of ['TRUE', 'yes', '1', ' true']) {
+      expect(() => plan({ signing })).toThrow(/SIGNPATH_SIGNING/);
+    }
+    expect(() => plan({ organization: '' })).toThrow(/SIGNPATH_ORGANIZATION_ID/);
+    expect(() => plan({ hasToken: false })).toThrow(/SIGNPATH_API_TOKEN/);
+  });
+
+  it('refuses a tag that is not this version, signed or not', () => {
+    for (const signing of ['', 'true']) {
+      expect(() => plan({ signing, tag: 'v1.2.4' })).toThrow(/1\.2\.3/);
+      // Without the dot it is not a candidate tag, and must not pass for a final one.
+      expect(() => plan({ signing, tag: 'v1.2.3-rc1' })).toThrow(/tag/);
+      expect(() => plan({ signing, tag: 'v1.2.3-RC.1' })).toThrow(/tag/);
+    }
   });
 });
 
@@ -83,7 +127,9 @@ describe('release notes', () => {
 describe('release.yml signing rules', () => {
   const workflow = read('.github/workflows/release.yml').replace(/\r\n/g, '\n');
   const publishAt = workflow.indexOf('\n  publish:\n');
-  const build = workflow.slice(0, publishAt);
+  const buildAt = workflow.indexOf('\n  build:\n');
+  const plan = workflow.slice(0, buildAt);
+  const build = workflow.slice(buildAt, publishAt);
   const publish = workflow.slice(publishAt);
 
   // One step, from its name to the next step.
@@ -95,8 +141,25 @@ describe('release.yml signing rules', () => {
   };
   const order = (names: string[]) => names.map((name) => build.indexOf(`- name: ${name}\n`));
 
+  it('decides once, before anything is built, and every job uses that decision', () => {
+    // A variable read again in a later job could differ from what was built.
+    expect(buildAt).toBeGreaterThan(0);
+    expect(plan).toContain('node tools/release-plan.mjs >> "$GITHUB_OUTPUT"');
+    expect(build).toContain('\n    needs: plan\n');
+    expect(publish).toContain('\n    needs: [plan, build]\n');
+    for (const job of [build, publish]) {
+      expect(job).toContain('WINDOWS_SIGNING: ${{ needs.plan.outputs.signing }}');
+      expect(job).toContain('APP_VERSION: ${{ needs.plan.outputs.version }}');
+      expect(job).not.toContain('vars.SIGNPATH_SIGNING');
+    }
+    expect(step(publish, 'Compose release notes')).toContain(
+      'node tools/release-notes.mjs "$APP_VERSION" "$WINDOWS_SIGNING" > notes.md',
+    );
+  });
+
   it('publishes only the finished installers, never an unsigned intermediate', () => {
     expect(publishAt).toBeGreaterThan(0);
+    expect(publish.match(/actions\/download-artifact@/g)?.length).toBe(1);
     expect(step(publish, 'Download all installer artifacts')).toContain('pattern: installers-*');
     const names = [...build.matchAll(/^ {10}name: (.+)$/gm)].map((m) => m[1]);
     expect(names.filter((n) => n.startsWith('installers-'))).toEqual([
@@ -108,7 +171,6 @@ describe('release.yml signing rules', () => {
 
   it('marks, signs, checks, packs and checks again, in this order', () => {
     const at = order([
-      'Check the signing configuration',
       'Build bundles',
       'Mark the program for NSIS (Windows signing)',
       'Upload the unsigned program (Windows signing)',
@@ -118,12 +180,21 @@ describe('release.yml signing rules', () => {
       'Check the packed program (Windows signing)',
       'Upload the unsigned installer (Windows signing)',
       'Sign the installer (Windows signing)',
+      'Replace the unsigned installer (Windows signing)',
       'Stage installers (Windows)',
       'Verify the staged installer (Windows signing)',
       'Upload installers artifact',
     ]);
     expect(at).not.toContain(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(step(build, 'Check the packed program (Windows signing)')).toMatch(
+      /cmp unpacked\/lucerna\.exe signed\/program\/lucerna\.exe/,
+    );
+    for (const name of ['Verify the signed program', 'Verify the staged installer']) {
+      expect(step(build, `${name} (Windows signing)`)).toContain(
+        './tools/verify-authenticode.ps1 -Path',
+      );
+    }
   });
 
   it('runs every signing step only on Windows with signing on', () => {
@@ -143,8 +214,6 @@ describe('release.yml signing rules', () => {
     for (const use of uses) expect(use).toMatch(/@[0-9a-f]{40}$/);
     // Two signing steps, plus the check that only asks whether it is set.
     expect(workflow.match(/secrets\.SIGNPATH_API_TOKEN/g)?.length).toBe(3);
-    expect(step(build, 'Check the signing configuration')).toContain(
-      "secrets.SIGNPATH_API_TOKEN != ''",
-    );
+    expect(plan).toContain("secrets.SIGNPATH_API_TOKEN != ''");
   });
 });

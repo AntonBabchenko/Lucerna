@@ -34,7 +34,7 @@ Not signed this way:
 |---|---|---|
 | Author | [@AntonBabchenko](https://github.com/AntonBabchenko) | Can change the source code |
 | Reviewer | [@AntonBabchenko](https://github.com/AntonBabchenko) | Reviews every change proposed by anyone else before it is merged |
-| Approver | [@AntonBabchenko](https://github.com/AntonBabchenko) | Approves each signing request by hand |
+| Approver | [@AntonBabchenko](https://github.com/AntonBabchenko) | Approves each request for the real certificate by hand |
 
 Lucerna has one maintainer, so one person holds all three roles. Access to GitHub
 and to SignPath requires multi-factor authentication.
@@ -44,7 +44,7 @@ and to SignPath requires multi-factor authentication.
 1. A version tag starts [`release.yml`](../.github/workflows/release.yml) on
    runners hosted by GitHub. Nothing is built or signed on a personal computer.
 2. The workflow builds `lucerna.exe` and submits it to SignPath. SignPath checks
-   that the file came from this repository and this workflow.
+   that the file came from a GitHub Actions build of this repository.
 3. The approver approves the request.
 4. The signed program is packed into the installer. The workflow unpacks it again
    and stops if it is not the signed file, byte for byte.
@@ -75,10 +75,10 @@ the cosign bundle next to it.
 
 ## Privacy
 
-Lucerna has no telemetry and no servers of its own. It contacts third-party
-services to do what you ask of it, and checks GitHub for a new version on
-startup, which you can turn off. [`PRIVACY.md`](../PRIVACY.md) lists every
-destination and what is sent there.
+Lucerna has no telemetry and no servers of its own. On startup it asks Mojang for
+the list of Minecraft versions and GitHub for a new Lucerna version; the second
+check can be turned off. It contacts other services when a feature needs them.
+[`PRIVACY.md`](../PRIVACY.md) lists the destinations and what is sent there.
 
 ## Reporting a problem
 
