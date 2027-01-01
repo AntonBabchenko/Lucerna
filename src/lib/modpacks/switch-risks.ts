@@ -3,6 +3,7 @@
 // already holds, so it is unit-testable and cannot drift from what the user sees.
 
 import type {
+  FriendDiff,
   InstanceWithStatus,
   ModpackUpdateDiff,
   ModpackVersionBump,
@@ -16,7 +17,7 @@ import type {
  * when mods are removed, whose blocks a world then loses. Otherwise the backup
  * is offered but not preselected: it costs time and disk on every update.
  */
-export function defaultBackupWorlds(diff: ModpackUpdateDiff): boolean {
+export function defaultBackupWorlds(diff: ModpackUpdateDiff | FriendDiff): boolean {
   return diff.version_bump !== null || diff.removed.length > 0;
 }
 

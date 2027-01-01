@@ -96,6 +96,7 @@ mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let got = on_disk_shas(root, &origin, &[row]).await;
         assert!(got.contains(&sha(b"replaced")));

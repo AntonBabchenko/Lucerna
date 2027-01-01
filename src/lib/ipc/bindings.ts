@@ -595,6 +595,11 @@ install: VersionRef | null } |
 	integrity: IntegrityStatus | null,
 	imported_from: ImportProvenance | null,
 	created_from_server: string | null,
+	/**
+	 *  Made from a file a friend saved in Lucerna: updated by the next such file,
+	 *  never from a catalogue.
+	 */
+	from_friend: boolean,
 } | null, Error>(__TAURI_INVOKE("get_active_instance")),
 	/**  Set the active instance by id. Errors `InstanceNotFound` if id is unknown. */
 	setActiveInstance: (id: string) => typedError<null, Error>(__TAURI_INVOKE("set_active_instance", { id })),
@@ -1591,6 +1596,39 @@ install: VersionRef | null } |
 	 *  the archive write truncates whatever is already at that path.
 	 */
 	exportModpack: (instanceId: string, options: ExportOptions, destPath: string, onProgress: Channel<ModpackExportProgress>) => typedError<null, Error>(__TAURI_INVOKE("export_modpack", { instanceId, options, destPath, onProgress })),
+	/**  What the card says: when the last file was saved and what changed since. */
+	friendStatus: (instanceId: string) => typedError<FriendStatus, Error>(__TAURI_INVOKE("friend_status", { instanceId })),
+	/**  Asks the sites, so that `inside` is true; offline it is an error. */
+	friendPreview: (instanceId: string) => typedError<FriendPreview, Error>(__TAURI_INVOKE("friend_preview", { instanceId })),
+	/**
+	 *  Save the file for a friend at `dest_path`. Under the shared claim, so that an
+	 *  update cannot change the set while it is being read.
+	 */
+	friendSave: (instanceId: string, options: FriendSaveOptions, destPath: string, onProgress: Channel<ModpackExportProgress>) => typedError<FriendSaveOutcome, Error>(__TAURI_INVOKE("friend_save", { instanceId, options, destPath, onProgress })),
+	/**  The instances made from an earlier file of the same set as the one at `path`. */
+	friendFindTargets: (path: string) => typedError<FriendTargets, Error>(__TAURI_INVOKE("friend_find_targets", { path })),
+	/**
+	 *  What the file at `path` would change in the instance. Writes nothing into it;
+	 *  it may download new mods into the shared cache to tell what they are.
+	 */
+	friendComputeUpdate: (instanceId: string, path: string) => typedError<FriendDiff, Error>(__TAURI_INVOKE("friend_compute_update", { instanceId, path })),
+	/**
+	 *  Bring the instance to the file at `path`, all or nothing. `expected_sha256` is
+	 *  the one `friend_compute_update` returned: another file is refused, because the
+	 *  user agreed to what that one changes. Runs under the exclusive maintenance
+	 *  claim from the first read to the journal row, like `modpack_apply_update`.
+	 */
+	friendApplyUpdate: (instanceId: string, path: string, expectedSha256: string, backupWorlds: boolean, takeSenderSettings: boolean, onProgress: Channel<ModpackProgress>, onInstallProgress: Channel<ProgressTick>) => typedError<FriendUpdateOutcome, Error>(__TAURI_INVOKE("friend_apply_update", { instanceId, path, expectedSha256, backupWorlds, takeSenderSettings, onProgress, onInstallProgress })),
+	/**
+	 *  The build of a connecting mod for this instance's Minecraft and loader.
+	 *  `None`: Modrinth answered and has none.
+	 */
+	friendConnectBuild: (instanceId: string, projectId: string) => typedError<{
+	version_id: string,
+	version_number: string,
+	/**  The author calls it a beta or an alpha, and has no release that fits. */
+	beta: boolean,
+} | null, Error>(__TAURI_INVOKE("friend_connect_build", { instanceId, projectId })),
 	/**
 	 *  Auto-discover importable instances across known launcher install paths,
 	 *  plus launchers found-but-empty (for the empty-state message).
@@ -3543,6 +3581,13 @@ export type ConflictCandidate = {
 
 export type ConflictPolicy = "keep_mine" | "take_file";
 
+export type ConnectBuild = {
+	version_id: string,
+	version_number: string,
+	/**  The author calls it a beta or an alpha, and has no release that fits. */
+	beta: boolean,
+};
+
 /**
  *  The content-change vocabulary. Adding a variant costs one entry here, one
  *  icon/tone/copy row on the frontend, and two locale keys — the frontend
@@ -4381,7 +4426,28 @@ export type Error =
  *  undoing it: acting on top of it could let that stale record later remove
  *  files a newer update placed.
  */
-{ kind: "content_update_unfinished"; folder: string } | { kind: "modpack_invalid_archive"; details: string } | { kind: "import_url_invalid"; reason: string } | { kind: "import_url_unsupported_source"; platform: string } | { kind: "modpack_format_unknown" } | { kind: "modpack_manifest_invalid"; format: string; details: string } | { kind: "modpack_unsupported_manifest_version"; format: string; version: number } | { kind: "modpack_unsupported_loader"; format: string; loader_id: string } | { kind: "modpack_download_host_not_allowed"; host: string; file_path: string } | { kind: "modpack_sha1_unavailable"; mod_name: string } | { kind: "modpack_mod_distribution_disabled"; mod_name: string; project_url: string } | { kind: "modpack_overrides_path_escape"; entry: string } | { kind: "modpack_overrides_too_large"; entry: string; size: number | null; cap: number | null } | { kind: "modpack_no_files_selected" } | { kind: "modpack_instance_creation_failed"; details: string } | 
+{ kind: "content_update_unfinished"; folder: string } | 
+/**
+ *  A file a friend sent carries something a host's Lucerna never writes, or its
+ *  own entry is broken. Refused whole: read as a plain pack, it would lose
+ *  mods without a word.
+ */
+{ kind: "friend_file_invalid"; entry: string; details: string } | 
+/**  Made by a newer Lucerna, in a format this one does not know. */
+{ kind: "friend_file_too_new"; version: number } | 
+/**  The file on disk is not the one the user was shown. */
+{ kind: "friend_file_changed" } | 
+/**  A file of the host's that a friend's Lucerna would refuse to take. */
+{ kind: "friend_file_part_too_big"; file: string } | 
+/**  The same, for everything that would lie in the file together. */
+{ kind: "friend_file_too_big" } | 
+/**  A folder of the instance leads out of it, so nothing is written there. */
+{ kind: "friend_folder_linked"; folder: string } | 
+/**
+ *  The friend's own, different file holds a name the new set needs. Nothing
+ *  was changed.
+ */
+{ kind: "friend_name_taken"; filename: string } | { kind: "modpack_invalid_archive"; details: string } | { kind: "import_url_invalid"; reason: string } | { kind: "import_url_unsupported_source"; platform: string } | { kind: "modpack_format_unknown" } | { kind: "modpack_manifest_invalid"; format: string; details: string } | { kind: "modpack_unsupported_manifest_version"; format: string; version: number } | { kind: "modpack_unsupported_loader"; format: string; loader_id: string } | { kind: "modpack_download_host_not_allowed"; host: string; file_path: string } | { kind: "modpack_sha1_unavailable"; mod_name: string } | { kind: "modpack_mod_distribution_disabled"; mod_name: string; project_url: string } | { kind: "modpack_overrides_path_escape"; entry: string } | { kind: "modpack_overrides_too_large"; entry: string; size: number | null; cap: number | null } | { kind: "modpack_no_files_selected" } | { kind: "modpack_instance_creation_failed"; details: string } | 
 /**
  *  A pack import failed after it had created the instance, and removing
  *  that unfinished instance failed too: `path` is the folder left on disk,
@@ -5043,6 +5109,99 @@ export type FormatError =
  *  valid index, independent of `available`.
  */
 { kind: "index_out_of_range"; index: number; available: number };
+
+/**  The friend's window: what the newer file would change. */
+export type FriendDiff = {
+	added: string[],
+	updated: string[],
+	removed: string[],
+	/**  The user's own files that make room; they go to the Recycle Bin. */
+	replaces_own: string[],
+	/**  Jars this update takes from the file itself: no site has checked them. */
+	inside: string[],
+	settings_taken: number,
+	/**  Settings that differ on both sides and stay unless the user says so. */
+	settings_conflicts: number,
+	version_bump: ModpackVersionBump | null,
+	/**  The file was saved before the one this instance is on. */
+	older: boolean,
+	/**  This very file is already in place. */
+	same: boolean,
+	created_unix_ms: number | null,
+	/**  Of the file that was read; the update refuses any other. */
+	sha256: string,
+};
+
+/**  What a friend's file says about itself. */
+export type FriendFileInfo = {
+	share_id: string,
+	revision: number,
+	created_unix_ms: number | null,
+	/**  Names of the jars that lie in the file itself: no site has checked them. */
+	inside: string[],
+};
+
+/**  What a file saved now would hold. */
+export type FriendPreview = {
+	mods: number,
+	/**  Mods no site gives out: their jars would lie in the file itself. */
+	inside: string[],
+	has_resourcepacks: boolean,
+	has_shaderpacks: boolean,
+};
+
+export type FriendSaveOptions = {
+	include_resourcepacks: boolean,
+	include_shaderpacks: boolean,
+};
+
+export type FriendSaveOutcome = {
+	path: string,
+	/**  Mods whose jars lie in the file itself, by name. */
+	inside: string[],
+	/**
+	 *  `false`: the file is good, but Lucerna will not be able to say what
+	 *  changed since.
+	 */
+	remembered: boolean,
+};
+
+/**  The card: what changed in the host's instance since the last file. */
+export type FriendStatus = {
+	last: LastSaved | null,
+	added: number,
+	removed: number,
+	updated: number,
+	/**  Another Minecraft, loader or loader version. */
+	version_changed: boolean,
+};
+
+/**  An instance made from an earlier file of the same set. */
+export type FriendTarget = {
+	instance_id: string,
+	name: string,
+	revision: number,
+	/**  When the file it was last brought to was saved. */
+	created_unix_ms: number | null,
+};
+
+export type FriendTargets = {
+	/**  Most recently brought up to date first. */
+	targets: FriendTarget[],
+	/**  Instances whose record could not be read: one of them may be a match. */
+	unreadable: string[],
+};
+
+export type FriendUpdateOutcome = {
+	instance: InstanceWithStatus,
+	inert_loader_jars: InertLoaderJar[],
+	details: TaskDetail[],
+	/**
+	 *  The folder with the user's own replaced files, when the Recycle Bin did
+	 *  not take them.
+	 */
+	left_in: string | null,
+};
 
 /**  One screenshot/gallery image for a mod or modpack detail view. */
 export type GalleryImage = {
@@ -5874,6 +6033,11 @@ export type InstanceWithStatus = {
 	integrity: IntegrityStatus | null,
 	imported_from: ImportProvenance | null,
 	created_from_server: string | null,
+	/**
+	 *  Made from a file a friend saved in Lucerna: updated by the next such file,
+	 *  never from a catalogue.
+	 */
+	from_friend: boolean,
 };
 
 /**
@@ -6321,6 +6485,11 @@ export type KnownMod = {
 	source: ModSource,
 	project_id: string,
 	version_id: string | null,
+};
+
+export type LastSaved = {
+	at_unix_ms: number | null,
+	version: string,
 };
 
 /**
@@ -7593,6 +7762,8 @@ export type ModpackSummary = {
 	has_overrides: boolean,
 	has_client_overrides: boolean,
 	has_saves_in_overrides: boolean,
+	/**  Set when a friend made this file (`modpack::friend`). */
+	share?: FriendFileInfo | null,
 };
 
 export type ModpackUnresolvable = {
@@ -8076,6 +8247,12 @@ export type PackOrigin = {
 	 *  so pre-feature registry files load with an empty list.
 	 */
 	inert_loader_jars?: InertLoaderJar[],
+	/**
+	 *  Which friend's file this instance was made from; `None` for every other
+	 *  pack. Kept here, and not in a file of its own, because a content
+	 *  transaction restores this record when an update is undone.
+	 */
+	share?: ShareReceived | null,
 };
 
 export type PackOriginFile = {
@@ -8166,7 +8343,12 @@ alternatives_by_loader: boolean } |
  *  The version list could not be fetched, or does not contain the
  *  installed version. Never read as "matches" or as "differs".
  */
-{ kind: "unavailable"; pack_name: string };
+{ kind: "unavailable"; pack_name: string } | 
+/**
+ *  A friend's set (`friend`): no catalogue has another version of it, only
+ *  the friend's next file does.
+ */
+{ kind: "from_friend" };
 
 export type PartnerModView = {
 	mods: BisectMod[],
@@ -9521,6 +9703,26 @@ export type Shape = {
 	corners: Corners,
 	buttons: Buttons,
 	heading_font: HeadingFont,
+};
+
+/**
+ *  What an instance made from a friend's file remembers about it
+ *  (`mods::modpack::friend`).
+ */
+export type ShareReceived = {
+	share_id: string,
+	revision: number,
+	created_unix_ms: number | null,
+	/**
+	 *  Path under `.minecraft/` → `friend::settings::content_hash` of every
+	 *  shipped file `PackOrigin::files` does not list (settings, scripts).
+	 */
+	baseline: { [key in string]: string },
+	/**
+	 *  SHA-1s in `PackOrigin::files` of mods the player had before the friend
+	 *  did. They stay when the friend drops them.
+	 */
+	friend_owned: string[],
 };
 
 /**

@@ -457,6 +457,7 @@ mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         }
     }
 
@@ -473,6 +474,7 @@ mod tests {
             has_overrides: false,
             has_client_overrides: false,
             has_saves_in_overrides: false,
+            share: None,
         }
     }
 

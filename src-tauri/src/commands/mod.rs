@@ -46,6 +46,8 @@ mod assets;
 pub use assets::*;
 mod curseforge_key;
 pub use curseforge_key::*;
+mod friend_cmds;
+pub use friend_cmds::*;
 mod modpack_cmds;
 pub use modpack_cmds::*;
 mod manual_downloads;

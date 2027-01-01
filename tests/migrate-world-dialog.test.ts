@@ -60,6 +60,7 @@ function instance(over: Partial<InstanceWithStatus> = {}): InstanceWithStatus {
     integrity: null,
     imported_from: null,
     created_from_server: null,
+    from_friend: false,
     java: null,
     ...over,
   };

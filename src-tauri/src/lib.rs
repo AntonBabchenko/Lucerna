@@ -288,6 +288,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             // Modpack export (v0.6.0):
             commands::export_preview,
             commands::export_modpack,
+            commands::friend_status,
+            commands::friend_preview,
+            commands::friend_save,
+            commands::friend_find_targets,
+            commands::friend_compute_update,
+            commands::friend_apply_update,
+            commands::friend_connect_build,
             // Launcher instance import (Phase 1):
             commands::launcher_import_discover,
             commands::launcher_import_inspect_folder,

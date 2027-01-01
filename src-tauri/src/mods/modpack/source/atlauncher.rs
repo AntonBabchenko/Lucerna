@@ -296,6 +296,7 @@ mod tests {
             has_overrides: false,
             has_client_overrides: false,
             has_saves_in_overrides: false,
+            share: None,
         }
     }
 

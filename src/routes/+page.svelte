@@ -59,6 +59,7 @@
   import OverviewTab from '$lib/overview/OverviewTab.svelte';
   import { classifyExit } from '$lib/overview/exit-status';
   import ExportPackDialog from '$lib/modpacks/ExportPackDialog.svelte';
+  import PlayWithFriendDialog from '$lib/friend/PlayWithFriendDialog.svelte';
   import LauncherImportDialog from '$lib/instances/import/LauncherImportDialog.svelte';
   import ModpacksTab from '$lib/modpacks/ModpacksTab.svelte';
   import ModpacksModal from '$lib/modpacks/ModpacksModal.svelte';
@@ -340,6 +341,11 @@
   // the sidebar row menu exports instances other than the active one.
   let exportTargetId = $state<string | null>(null);
   const exportTarget = $derived(instances.find((i) => i.id === exportTargetId) ?? null);
+  // Instance the «Play with a friend» window is open for (null = closed).
+  let friendTargetId = $state<string | null>(null);
+  const friendTarget = $derived(instances.find((i) => i.id === friendTargetId) ?? null);
+  // The Overview card counts changes since the last file again when this moves.
+  let friendRefresh = $state(0);
 
   // Per-instance Overview stats (installed-mod counts, incompatible count,
   // playtime, pack-missing mods) live in a dedicated rune composable. The page
@@ -867,6 +873,7 @@
       screenshotsGalleryOpen ||
       settingsOpen.value !== null ||
       exportTargetId !== null ||
+      friendTargetId !== null ||
       msSigningIn;
     // Read compact state non-reactively (matches the activeInstance effect's
     // untrack idiom above): we react to overlays opening, not to our own
@@ -1080,6 +1087,7 @@
   // Each also re-runs the page pre-flight: its report feeds the Overview, and a
   // pre-flight is not a listing call (the no-relist pin below still holds).
   const debouncedModSetStats = debounceTrailing(() => {
+    friendRefresh++;
     pagePreflight.invalidate();
     void stats.refreshInstalledStats(activeInstance?.id ?? null);
     void stats.refreshIncompatible(activeInstance?.id ?? null, instances, { force: true });
@@ -1088,6 +1096,7 @@
     void stats.refreshUpdateCount(activeInstance?.id ?? null);
   }, 150);
   const debouncedModToggleStats = debounceTrailing(() => {
+    friendRefresh++;
     pagePreflight.invalidate();
     void stats.refreshInstalledStats(activeInstance?.id ?? null);
     void stats.refreshIncompatible(activeInstance?.id ?? null, instances, { force: true });
@@ -1110,6 +1119,7 @@
   // change, re-arms the marker and re-emits, for as long as the writer runs.
   // `tests/external-change-no-relist.test.ts` pins this.
   const debouncedExternalChangeStats = debounceTrailing(() => {
+    friendRefresh++;
     pagePreflight.invalidate();
     void stats.refreshIncompatible(activeInstance?.id ?? null, instances, { force: true });
   }, 150);
@@ -2216,6 +2226,8 @@
               onPackUpdated={() => {
                 void refreshInstances();
               }}
+              {friendRefresh}
+              onPlayWithFriend={() => (friendTargetId = activeInstance?.id ?? null)}
               onNavInstalled={(filter) => (modBrowserNav.value = { view: 'installed', filter })}
               onNavBrowse={() => (modBrowserNav.value = { view: 'browse' })}
               onDismissError={(key) => {
@@ -2368,6 +2380,8 @@
       }}
       onListChanged={() => {
         void refreshInstances();
+        // An update may have changed the mods of the instance that is shown.
+        debouncedModSetStats.call();
       }}
     />
   </ModpacksModal>
@@ -2515,6 +2529,16 @@
         exportTargetId = null;
         void focusInstancePickerIfLost();
       }}
+    />
+  {/if}
+  {#if friendTarget}
+    <PlayWithFriendDialog
+      instance={friendTarget}
+      onClose={() => {
+        friendTargetId = null;
+        void focusInstancePickerIfLost();
+      }}
+      onSaved={() => friendRefresh++}
     />
   {/if}
   {#if optimiseOpen && optimisePlan && activeInstance}

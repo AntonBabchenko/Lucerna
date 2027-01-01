@@ -3432,6 +3432,7 @@ mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         crate::mods::installed::set_pack_origin(root, origin)
             .await
