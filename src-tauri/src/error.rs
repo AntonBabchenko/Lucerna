@@ -530,6 +530,25 @@ pub enum Error {
     #[error("An earlier update is still pending in {folder}")]
     ContentUpdateUnfinished { folder: String },
 
+    /// A file a friend sent carries something a host's Lucerna never writes, or its
+    /// own entry is broken. Refused whole: read as a plain pack, it would lose
+    /// mods without a word.
+    #[error("The friend's file is invalid at {entry}: {details}")]
+    FriendFileInvalid { entry: String, details: String },
+
+    /// Made by a newer Lucerna, in a format this one does not know.
+    #[error("The friend's file has format version {version}, which needs a newer Lucerna")]
+    FriendFileTooNew { version: u32 },
+
+    /// The file on disk is not the one the user was shown.
+    #[error("The friend's file changed after it was opened")]
+    FriendFileChanged,
+
+    /// The friend's own, different file holds a name the new set needs. Nothing
+    /// was changed.
+    #[error("{filename} in the instance is another file than the one the new set brings")]
+    FriendNameTaken { filename: String },
+
     #[error("Modpack archive is invalid: {details}")]
     ModpackInvalidArchive { details: String },
 

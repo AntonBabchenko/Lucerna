@@ -130,6 +130,7 @@ pub fn build_pack_origin(
         // jars built for a loader family this instance cannot load.
         // build_pack_origin is pure (no disk access), so it starts empty.
         inert_loader_jars: vec![],
+        share: None,
     }
 }
 
@@ -161,6 +162,8 @@ pub(crate) fn with_carried_notes(
     old: PackOrigin,
     fresh_inert_loader_jars: Vec<InertLoaderJar>,
 ) -> PackOrigin {
+    // Which friend's file this is: without it no newer one would find the instance.
+    new_origin.share = old.share;
     new_origin.skipped_overrides = old.skipped_overrides;
     new_origin.resolved_missing = old.resolved_missing;
     // A supply note outlives an update by the same rule the diff keeps the file
@@ -1053,6 +1056,11 @@ pub async fn install_resolved_pack(
                     parser_source,
                 )
             }
+            // A friend's file is no catalogue's pack: its version is a date, and
+            // asking Modrinth about it could only find somebody else's.
+            (_, _, ModpackFormat::Modrinth) if summary.share.is_some() => {
+                (None, PackMeta::default(), None)
+            }
             (_, _, ModpackFormat::Modrinth) => {
                 let (pid, meta) = fetch_modrinth_metadata(&summary.version)
                     .await
@@ -1306,7 +1314,17 @@ pub async fn install_resolved_pack(
         // outcome below only reaches the live import toast).
         origin.skipped_overrides = skipped_overrides.clone();
         origin.inert_loader_jars = inert_loader_jars.clone();
-        if let Err(e) = crate::mods::installed::set_pack_origin(&instance_root, origin).await {
+        if let (Some(info), Some(bytes)) = (&summary.share, archive_bytes) {
+            origin.share = Some(crate::mods::modpack::friend::received(
+                info,
+                bytes,
+                apply_overrides,
+            )?);
+            // Not best-effort here: without the record a newer file from the
+            // friend could never find this instance.
+            crate::mods::installed::set_pack_origin(&instance_root, origin).await?;
+        } else if let Err(e) = crate::mods::installed::set_pack_origin(&instance_root, origin).await
+        {
             crate::diag!("[modpack::import] set_pack_origin failed (non-fatal): {e}");
         }
 
@@ -1704,6 +1722,7 @@ mod tests {
             has_overrides: false,
             has_client_overrides: false,
             has_saves_in_overrides: false,
+            share: None,
         }
     }
 
@@ -1914,6 +1933,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let installed = vec![installed("a", true), installed("b", true)];
         let s = compute_status(
@@ -1941,6 +1961,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         // "b" no longer installed.
         let installed = vec![installed("a", true)];
@@ -1969,6 +1990,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         // User added "z" manually.
         let installed = vec![installed("a", true), installed("z", false)];
@@ -1998,6 +2020,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let installed = vec![installed("a", true)];
         let present: std::collections::HashSet<String> =
@@ -2022,6 +2045,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let installed = vec![installed("a", true)];
         let s = compute_status(
@@ -2050,6 +2074,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let mut m = installed("ABC", true);
         m.sha1 = "abc".into();
@@ -2152,6 +2177,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         }
     }
 
@@ -2329,6 +2355,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let mut wanted = origin.files[0].clone();
         wanted.sha1 = "AbCdEf".into();
@@ -2370,6 +2397,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let installed = vec![installed("a", true)];
         let present: std::collections::HashSet<String> =
@@ -2456,6 +2484,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         let installed = vec![installed("a", true)];
         let present: std::collections::HashSet<String> =
@@ -3342,6 +3371,23 @@ mod tests {
 
     // --- with_carried_notes ---
 
+    #[test]
+    fn carried_notes_keep_which_friends_file_the_instance_came_from() {
+        let share = crate::mods::installed::ShareReceived {
+            share_id: "id".into(),
+            revision: 3,
+            created_unix_ms: 1.0,
+            baseline: Default::default(),
+            friend_owned: vec![],
+        };
+        let old = PackOrigin {
+            share: Some(share.clone()),
+            ..noted_origin()
+        };
+        let out = with_carried_notes(rebuilt_origin(), old, vec![]);
+        assert_eq!(out.share, Some(share));
+    }
+
     fn noted_origin() -> PackOrigin {
         PackOrigin {
             project_id: Some("proj".into()),
@@ -3365,6 +3411,7 @@ mod tests {
                 filename: "fabric-only.jar".into(),
                 detected_loader: "Fabric".into(),
             }],
+            share: None,
         }
     }
 
@@ -3383,6 +3430,7 @@ mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         }
     }
 

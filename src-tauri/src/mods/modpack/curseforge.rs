@@ -291,6 +291,7 @@ pub async fn parse(bytes: &[u8], base_url: &str) -> Result<ModpackSummary, Error
         has_overrides,
         has_client_overrides: false,
         has_saves_in_overrides,
+        share: None,
     })
 }
 

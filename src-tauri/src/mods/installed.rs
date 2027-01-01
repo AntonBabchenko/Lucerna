@@ -276,6 +276,26 @@ pub struct PackOrigin {
     /// so pre-feature registry files load with an empty list.
     #[serde(default)]
     pub inert_loader_jars: Vec<InertLoaderJar>,
+    /// Which friend's file this instance was made from; `None` for every other
+    /// pack. Kept here, and not in a file of its own, because a content
+    /// transaction restores this record when an update is undone.
+    #[serde(default)]
+    pub share: Option<ShareReceived>,
+}
+
+/// What an instance made from a friend's file remembers about it
+/// (`mods::modpack::friend`).
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, PartialEq)]
+pub struct ShareReceived {
+    pub share_id: String,
+    pub revision: u32,
+    pub created_unix_ms: f64,
+    /// Path under `.minecraft/` → `friend::settings::content_hash` of every
+    /// shipped file `PackOrigin::files` does not list (settings, scripts).
+    pub baseline: std::collections::BTreeMap<String, String>,
+    /// SHA-1s in `PackOrigin::files` of mods the player had before the friend
+    /// did. They stay when the friend drops them.
+    pub friend_owned: Vec<String>,
 }
 
 /// A user-chosen substitute that closes a `missing_mods` entry the pack
@@ -1729,6 +1749,7 @@ mod tests {
             resolved_missing: Vec::new(),
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         }
     }
 
@@ -1834,6 +1855,7 @@ mod tests {
                 resolved_missing: Vec::new(),
                 manual_supplied: vec![],
                 inert_loader_jars: vec![],
+                share: None,
             }),
         };
         write(td.path(), &v1).await.unwrap();
@@ -1970,6 +1992,7 @@ mod tests {
                 resolved_missing: Vec::new(),
                 manual_supplied: vec![],
                 inert_loader_jars: vec![],
+                share: None,
             }),
         };
         write(td.path(), &v2).await.unwrap();

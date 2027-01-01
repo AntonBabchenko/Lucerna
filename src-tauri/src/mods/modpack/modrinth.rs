@@ -6,6 +6,7 @@ use std::io::{Cursor, Read};
 use serde::Deserialize;
 
 use crate::error::Error;
+use crate::mods::modpack::friend;
 use crate::mods::modpack::schema::*;
 use crate::mods::platform::{LoaderKind, ModSource};
 
@@ -212,6 +213,34 @@ pub fn parse(bytes: &[u8]) -> Result<ModpackSummary, Error> {
         .iter()
         .any(|n| n.starts_with("overrides/saves/") || n.starts_with("client-overrides/saves/"));
 
+    let share = match friend::format::read(bytes)? {
+        None => None,
+        Some(entry) => {
+            let index_paths: Vec<String> = index.files.iter().map(|f| f.path.clone()).collect();
+            friend::format::validate(&entry, &index_paths, &entries)?;
+            // In a catalogue pack such a file is "download by hand". A host never
+            // writes one, and an update would leave the mod out without a word.
+            if let Some(u) = unresolvable.first() {
+                return Err(Error::FriendFileInvalid {
+                    entry: u.mod_name.clone(),
+                    details: "its link does not lead to Modrinth".into(),
+                });
+            }
+            files.extend(entry.curseforge.iter().map(from_curseforge));
+            Some(FriendFileInfo {
+                share_id: entry.share_id,
+                revision: entry.revision,
+                created_unix_ms: entry.created_unix_ms,
+                inside: entries
+                    .iter()
+                    .filter_map(|n| n.strip_prefix("overrides/mods/"))
+                    .filter(|n| !n.is_empty())
+                    .map(String::from)
+                    .collect(),
+            })
+        }
+    };
+
     Ok(ModpackSummary {
         format: ModpackFormat::Modrinth,
         name: index.name,
@@ -224,7 +253,30 @@ pub fn parse(bytes: &[u8]) -> Result<ModpackSummary, Error> {
         has_overrides,
         has_client_overrides,
         has_saves_in_overrides,
+        share,
     })
+}
+
+/// A mod a friend's file links on CurseForge, whose link was checked.
+fn from_curseforge(item: &friend::format::CfItem) -> ModpackFile {
+    ModpackFile {
+        project_id: item.project_id.clone(),
+        version_id: item.file_id.clone(),
+        name: item.name.clone(),
+        filename: item
+            .path
+            .rsplit('/')
+            .next()
+            .unwrap_or(&item.path)
+            .to_string(),
+        install_path: item.path.clone(),
+        sha1: item.sha1.to_ascii_lowercase(),
+        md5: None,
+        url: item.url.clone(),
+        size: item.size,
+        env_client: EnvSupport::Required,
+        source: ModSource::Curseforge,
+    }
 }
 
 fn resolve_loader(
@@ -281,6 +333,86 @@ mod tests {
             w.finish().unwrap();
         }
         buf
+    }
+
+    fn friend_entry(path: &str) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({
+            "formatVersion": 1, "shareId": "id", "revision": 3, "createdUnixMs": 5.0,
+            "includes": { "resourcepacks": false, "shaderpacks": false },
+            "curseforge": [{ "path": path, "sha1": "a".repeat(40), "size": 7.0,
+                "url": "https://edge.forgecdn.net/files/5101/66/jei.jar",
+                "projectId": "238222", "fileId": "5101066", "name": "JEI" }]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_friends_file_brings_its_curseforge_mods_and_says_what_lies_inside() {
+        let bytes = make_mrpack(
+            SAMPLE_INDEX,
+            &[
+                ("lucerna-share.json", &friend_entry("mods/jei.jar")),
+                ("overrides/mods/own.jar", b"own"),
+                ("overrides/config/a.toml", b"a"),
+            ],
+        );
+        let s = parse(&bytes).unwrap();
+        assert!(s.unresolvable.is_empty());
+        let jei = s.files.iter().find(|f| f.filename == "jei.jar").unwrap();
+        assert_eq!(
+            (jei.source, jei.project_id.as_str(), jei.version_id.as_str()),
+            (ModSource::Curseforge, "238222", "5101066")
+        );
+        assert_eq!(
+            (jei.install_path.as_str(), jei.name.as_str(), jei.size),
+            ("mods/jei.jar", "JEI", 7.0)
+        );
+        assert_eq!(
+            s.share,
+            Some(crate::mods::modpack::schema::FriendFileInfo {
+                share_id: "id".into(),
+                revision: 3,
+                created_unix_ms: 5.0,
+                inside: vec!["own.jar".into()],
+            })
+        );
+    }
+
+    #[test]
+    fn a_friends_file_with_anything_else_is_refused_whole() {
+        for (index, entry, extra) in [
+            (
+                SAMPLE_INDEX.to_string(),
+                "config/a.jar",
+                "overrides/config/a.toml",
+            ),
+            (
+                SAMPLE_INDEX.to_string(),
+                "mods/jei.jar",
+                "overrides/options.txt",
+            ),
+            // A link of another site would only be a "download by hand" row.
+            (
+                SAMPLE_INDEX.replace("cdn.modrinth.com", "example.com"),
+                "mods/jei.jar",
+                "overrides/config/a.toml",
+            ),
+        ] {
+            let bytes = make_mrpack(
+                &index,
+                &[("lucerna-share.json", &friend_entry(entry)), (extra, b"x")],
+            );
+            assert!(
+                matches!(parse(&bytes), Err(Error::FriendFileInvalid { .. })),
+                "{entry} {extra}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_ordinary_pack_is_not_a_friends_file() {
+        let bytes = make_mrpack(SAMPLE_INDEX, &[("overrides/options.txt", b"x")]);
+        assert_eq!(parse(&bytes).unwrap().share, None);
     }
 
     const SAMPLE_INDEX: &str = r#"{
