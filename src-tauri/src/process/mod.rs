@@ -5,6 +5,8 @@
 //! `tests/structural_no_raw_spawn.rs`.
 
 pub mod registry;
+#[cfg(windows)]
+pub mod restricted;
 
 use crate::error::{Error, Result};
 use std::path::{Path, PathBuf};

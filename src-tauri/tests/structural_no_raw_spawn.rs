@@ -51,6 +51,21 @@ fn is_opener_spawn(line: &str) -> bool {
         || line.contains(".reveal_item_in_dir(")
 }
 
+/// A subprocess start: `Command`, or Windows' own `CreateProcess*` family
+/// (`process::restricted` starts the game with a limited token through it).
+fn is_raw_spawn(line: &str) -> bool {
+    line.contains("Command::new")
+        || line.contains("process::Command")
+        || line.contains("CreateProcess")
+}
+
+#[test]
+fn windows_process_calls_count_as_spawns() {
+    assert!(is_raw_spawn("    CreateProcessAsUserW(token, exe)"));
+    assert!(is_raw_spawn("    CreateProcessW(exe)"));
+    assert!(!is_raw_spawn("    OpenProcess(PROCESS_TERMINATE, 0, pid)"));
+}
+
 #[test]
 fn no_command_constructed_outside_process_module() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -69,7 +84,7 @@ fn no_command_constructed_outside_process_module() {
             if trimmed.starts_with("//") {
                 continue; // skip comments
             }
-            if line.contains("Command::new") || line.contains("process::Command") {
+            if is_raw_spawn(line) {
                 violations.push(format!("{}:{}", file.display(), i + 1));
             }
         }

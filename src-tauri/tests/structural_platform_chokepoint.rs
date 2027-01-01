@@ -1,7 +1,8 @@
 //! Structural guard: OS-divergent primitives are confined to `platform::`.
 //! `PermissionsExt` (exec bits), `WaitForInputIdle` (window detect),
 //! `libc::kill` (process signal), and the registry-mutating `Reg*` call
-//! families (GPU-preference writes, `lucerna://` scheme-key removal) must
+//! families (GPU-preference writes, `lucerna://` scheme-key removal) and the
+//! calls that write access lists or make tokens (`platform::win_access`) must
 //! not appear outside `src/platform/`, so
 //! adding macOS later means editing one module — not hunting the codebase.
 //! Subprocess spawning is governed separately by structural_no_raw_spawn.rs.
@@ -43,6 +44,13 @@ const NEEDLES: &[&str] = &[
     // URL-scheme retirement (platform::protocol) deletes the whole key
     // tree; listed so a future caller can't move that write out of platform::.
     "RegDeleteTree",
+    // Access lists, labels and tokens: a wrong write here can lock the user out
+    // of their own files, so every one goes through `platform::win_access`.
+    "SetNamedSecurityInfo",
+    "SetFileSecurity",
+    "SetKernelObjectSecurity",
+    "CreateRestrictedToken",
+    "ImpersonateLoggedOnUser",
 ];
 
 /// Which platform primitive family, if any, `line` names.
@@ -133,6 +141,19 @@ mod matchers {
             ),
             Some("RegDeleteTree"),
         );
+    }
+
+    #[test]
+    fn access_list_writes_are_matched_and_reads_are_not() {
+        assert_eq!(
+            primitive_on("    SetNamedSecurityInfoW("),
+            Some("SetNamedSecurityInfo")
+        );
+        assert_eq!(
+            primitive_on("    SetFileSecurityW(path, what, sd)"),
+            Some("SetFileSecurity")
+        );
+        assert_eq!(primitive_on("    GetNamedSecurityInfoW("), None);
     }
 
     #[test]

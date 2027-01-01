@@ -13,6 +13,8 @@ pub mod gpu;
 pub mod java_registry;
 pub mod protocol;
 pub mod recycle_bin;
+#[cfg(windows)]
+pub mod win_access;
 
 pub use encoding::path_launchable;
 
