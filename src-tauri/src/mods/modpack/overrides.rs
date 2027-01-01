@@ -184,7 +184,7 @@ impl SyncedFiles {
         Self(files)
     }
 
-    fn covers(&self, rel: &str) -> bool {
+    pub(crate) fn covers(&self, rel: &str) -> bool {
         self.0.iter().any(|f| f.eq_ignore_ascii_case(rel))
     }
 }

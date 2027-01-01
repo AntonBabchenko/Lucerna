@@ -37,7 +37,7 @@ pub async fn inspect(bytes: &[u8], cf_base: &str) -> Result<ModpackSummary, Erro
 /// they have no Installed tab. A registry-write failure is logged, never fatal:
 /// the file is already on disk and tracked in `pack_origin`.
 #[allow(clippy::too_many_arguments)]
-async fn register_asset_if_applicable(
+pub(crate) async fn register_asset_if_applicable(
     instance_root: &std::path::Path,
     install_path: &str,
     filename: &str,
@@ -739,7 +739,7 @@ pub(crate) fn modpack_file_detail(
 /// `Fetched::Downloaded` is the closer of the two available variants: the
 /// bytes are NOT "already sitting in the cache from a prior install" (the
 /// definition of `Cached`) — they are fresh to this import.
-fn extracted_asset_detail(asset: &overrides::ExtractedAsset) -> TaskDetail {
+pub(crate) fn extracted_asset_detail(asset: &overrides::ExtractedAsset) -> TaskDetail {
     TaskDetail {
         name: asset
             .filename

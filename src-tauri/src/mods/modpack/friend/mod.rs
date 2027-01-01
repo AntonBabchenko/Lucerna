@@ -10,6 +10,8 @@
 //! Pure rules ([`format`], [`travel`], [`diff`], [`settings`]) are kept apart
 //! from what touches the disk ([`state`]).
 
+pub mod apply;
+pub mod connect;
 pub mod diff;
 pub mod format;
 pub mod save;
