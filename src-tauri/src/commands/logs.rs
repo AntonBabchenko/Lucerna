@@ -69,6 +69,23 @@ pub fn latest_crash(
     crate::logs::files::latest_crash(&app, &instance_id)
 }
 
+/// Whether the Vulkan crash in the log at `path` may offer the switch to OpenGL.
+fn opengl_offer(
+    app: &tauri::AppHandle,
+    instance_id: &str,
+    path: &std::path::Path,
+) -> Result<crate::graphics_backend::Offer, crate::error::Error> {
+    let mc_dir = instance_root(app, instance_id)?.join(".minecraft");
+    let preference = crate::graphics_backend::read(&mc_dir)
+        .inspect_err(|e| crate::diag!("diagnosis: cannot read the graphics setting: {e}"))
+        .ok();
+    let files = crate::logs::files::list_log_files(app, instance_id)?;
+    Ok(crate::graphics_backend::offer(
+        preference,
+        crate::graphics_backend::startup(&files, path),
+    ))
+}
+
 /// Apply the live "is this still a real problem?" guards to a freshly-matched
 /// diagnosis. Returns `None` when the problem has since been resolved by the
 /// user (cited mods installed / blocking mods disabled). Patterns without a
@@ -77,47 +94,30 @@ async fn apply_live_suppression(
     app: &tauri::AppHandle,
     instance_id: &str,
     path: &std::path::Path,
-    diag: crate::logs::diagnose::Diagnosis,
+    mut diag: crate::logs::diagnose::Diagnosis,
 ) -> Result<Option<crate::logs::diagnose::Diagnosis>, crate::error::Error> {
-    // Stale-log guard: the missing-mods diagnosis is driven by historical log
-    // text that never changes. If the user has since installed the cited mods,
-    // suppress the now-resolved warning instead of nagging on the old log.
-    if diag.pattern_id == "server-missing-mods" {
-        let log = crate::logs::read::read_with_cap(path, 1024 * 1024)?;
-        let cited = crate::logs::diagnose::server_mods::parse_server_mod_rejection(&log);
-        if !cited.is_empty() {
-            let inst_root = instance_root(app, instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            if crate::mods::cited_resolve::unsatisfied_cited(&cited, &installed).is_empty() {
-                return Ok(None);
-            }
+    use crate::logs::diagnose::patterns::{SERVER_MOD_CHECK_DROPPED, SERVER_MOD_MISMATCH};
+    if diag.repair == Some(crate::logs::diagnose::repair::RepairKind::SwitchToOpengl) {
+        match opengl_offer(app, instance_id, path)? {
+            crate::graphics_backend::Offer::Switch => {}
+            crate::graphics_backend::Offer::AdviceOnly => diag.repair = None,
+            crate::graphics_backend::Offer::Settled => return Ok(None),
         }
     }
-    // Symmetric guard for the inverse case: once the blocking mods are disabled
-    // (or removed), there's nothing left to act on — suppress the stale warning
-    // instead of nagging on the historical log.
-    if diag.pattern_id == "client-extra-mods" {
-        let log = crate::logs::read::read_with_cap(path, 1024 * 1024)?;
-        let ids = crate::logs::diagnose::server_mods::parse_blocking_client_mods(&log);
-        // Only suppress when blocking ids were actually parsed: an empty parse
-        // means the log doesn't truly match (e.g. truncated below the terminator),
-        // so leave the advisory rather than hide it. `build_repair_plan` returns
-        // `None` for an empty ids set, so the Fix button won't appear regardless.
-        if !ids.is_empty() {
-            let inst_root = instance_root(app, instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            // The emptiness check only needs the blocking list, not `breaks`, so
-            // an empty deps map is fine here (no jar reads at diagnose time).
-            if crate::logs::diagnose::repair::build_blocking_mods(
-                &ids,
-                &installed,
-                &std::collections::HashMap::new(),
-            )
-            .is_empty()
-            {
-                return Ok(None);
-            }
-        }
+    if diag.pattern_id == SERVER_MOD_MISMATCH {
+        // Nothing named is left to settle, or the line that matched names no mod.
+        let open = server_refusal_at(app, instance_id, path)
+            .await?
+            .is_some_and(|r| !r.mods.is_empty());
+        return Ok(open.then_some(diag));
+    }
+    if diag.pattern_id == SERVER_MOD_CHECK_DROPPED {
+        // Nobody is named, so only an own server leaves something to do: compare.
+        let own = server_refusal_at(app, instance_id, path)
+            .await?
+            .is_some_and(|r| r.own_server.is_some());
+        let repair = own.then_some(crate::logs::diagnose::repair::RepairKind::MatchServerMods);
+        return Ok(Some(crate::logs::diagnose::Diagnosis { repair, ..diag }));
     }
     Ok(Some(diag))
 }
@@ -325,69 +325,6 @@ pub async fn build_repair_plan(
             enrich_swap_targets(&mut candidates, &installed, &instance).await;
             Ok(Some(RepairPlan::ResolveConflict { candidates }))
         }
-        RepairKind::InstallMissingMods => {
-            use crate::logs::diagnose::server_mods::parse_server_mod_rejection;
-            let cited = parse_server_mod_rejection(&log);
-            if cited.is_empty() {
-                return Ok(None);
-            }
-            let inst_root = instance_root(&app, &instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            // Drop mods the user has since installed — the reject log is
-            // historical and never changes, so without this the card keeps
-            // re-offering a mod that's already present. All satisfied → no card.
-            let cited = crate::mods::cited_resolve::unsatisfied_cited(&cited, &installed);
-            if cited.is_empty() {
-                return Ok(None);
-            }
-            let modrinth = platform_for(crate::mods::platform::ModSource::Modrinth);
-            let curseforge = platform_for(crate::mods::platform::ModSource::Curseforge);
-            let mods = crate::mods::cited_resolve::resolve(
-                &cited,
-                &instance.mc_version,
-                instance.loader,
-                modrinth.as_ref(),
-                curseforge.as_ref(),
-                &installed,
-            )
-            .await;
-            Ok(Some(RepairPlan::InstallMissingMods { mods }))
-        }
-        RepairKind::DisableBlockingMods => {
-            use crate::logs::diagnose::server_mods::parse_blocking_client_mods;
-            let ids = parse_blocking_client_mods(&log);
-            if ids.is_empty() {
-                return Ok(None);
-            }
-            let inst_root = instance_root(&app, &instance_id)?;
-            let installed = crate::mods::installed::list(&inst_root).await?;
-            // Read each enabled mod's jar-declared dependencies so the card can
-            // warn when disabling a blocking mod would break a mod that needs it.
-            // (The recorded `requires` registry is too sparse to rely on — it
-            // only records install-time pulls; jars carry the real declarations,
-            // same as FML reads at load.)
-            let mods_dir = crate::mods::installed::mods_dir(&inst_root);
-            let mut declared_deps: std::collections::HashMap<String, Vec<String>> =
-                std::collections::HashMap::new();
-            for m in installed.iter().filter(|m| m.enabled) {
-                if let Ok(bytes) = tokio::fs::read(mods_dir.join(&m.filename)).await {
-                    if let Ok(deps) = crate::mods::local::read_jar_dependency_ids(&bytes) {
-                        if !deps.is_empty() {
-                            declared_deps.insert(m.sha1.clone(), deps);
-                        }
-                    }
-                }
-            }
-            let mods = crate::logs::diagnose::repair::build_blocking_mods(
-                &ids,
-                &installed,
-                &declared_deps,
-            );
-            if mods.is_empty() {
-                return Ok(None);
-            }
-            Ok(Some(RepairPlan::DisableBlockingMods { mods }))
-        }
         RepairKind::InstallFixMod => {
             use crate::logs::diagnose::fixmods::{fix_mod_for, pin_for};
             let Some(fix) = fix_mod_for(&diag.pattern_id) else {
@@ -422,6 +359,13 @@ pub async fn build_repair_plan(
         // Server-side client-only-mod removal is handled by the dedicated
         // server_remove_mods command, not this instance repair pipeline.
         RepairKind::RemoveClientServerMods => Ok(None),
+        // Not one plan but one answer per mod: `read_server_refusal`.
+        RepairKind::MatchServerMods => Ok(None),
+        RepairKind::SwitchToOpengl => {
+            let offer = opengl_offer(&app, &instance_id, &path_buf)?;
+            Ok((offer == crate::graphics_backend::Offer::Switch)
+                .then_some(RepairPlan::SwitchToOpengl))
+        }
     }
 }
 
@@ -448,6 +392,48 @@ async fn latest_diagnosed_log(
         }
     }
     Ok(None)
+}
+
+/// Is the latest diagnosable log a refusal that named mods?
+async fn latest_is_refusal(app: &tauri::AppHandle, instance_id: &str) -> bool {
+    match latest_diagnosed_log(app, instance_id).await {
+        Ok(found) => found.is_some_and(|(_, diag)| {
+            diag.pattern_id == crate::logs::diagnose::patterns::SERVER_MOD_MISMATCH
+        }),
+        // Could not tell: the log is then not marked, and the notice stays.
+        Err(e) => {
+            crate::diag!("[repair] the latest log could not be read: {e}");
+            true
+        }
+    }
+}
+
+/// Whether the latest diagnosed log is of a join that the own server `server_id`
+/// refused over mods.
+async fn latest_refused_by(app: &tauri::AppHandle, instance_id: &str, server_id: &str) -> bool {
+    use crate::logs::diagnose::patterns::{SERVER_MOD_CHECK_DROPPED, SERVER_MOD_MISMATCH};
+    let refused = async {
+        let Some((meta, diag)) = latest_diagnosed_log(app, instance_id).await? else {
+            return Ok(false);
+        };
+        if ![SERVER_MOD_MISMATCH, SERVER_MOD_CHECK_DROPPED].contains(&diag.pattern_id.as_str()) {
+            return Ok(false);
+        }
+        let refusal = server_refusal_at(app, instance_id, std::path::Path::new(&meta.path)).await?;
+        Ok::<bool, crate::error::Error>(
+            refusal
+                .and_then(|r| r.own_server)
+                .is_some_and(|s| s.id == server_id),
+        )
+    };
+    match refused.await {
+        Ok(refused) => refused,
+        // Could not tell: the log is then not marked, and its notice stays.
+        Err(e) => {
+            crate::diag!("[repair] the latest log could not be read: {e}");
+            false
+        }
+    }
 }
 
 /// Signature of the latest diagnosable log, or `None` when none matches.
@@ -521,10 +507,6 @@ pub async fn execute_repair(
 ) -> Result<(), crate::error::Error> {
     use crate::logs::diagnose::repair::RepairChoice;
 
-    // gates on ANY running instance: repair/verify touch SHARED libraries/versions dirs, not per-instance files
-    if crate::launch::spawn::is_any_running() {
-        return Err(crate::error::Error::InstanceBusy);
-    }
     // Hold the repair guard for the whole rewrite. ReinstallLoader/Reinstall
     // write into the instance's shared library/jar dirs, so a concurrent
     // integrity repair must be excluded, and `launch_instance` reads this
@@ -532,6 +514,18 @@ pub async fn execute_repair(
     // repair on any instance. Dropped automatically on return.
     let _repair_guard =
         crate::verify::RepairGuard::acquire().ok_or(crate::error::Error::InstanceBusy)?;
+    // Gates on ANY instance: a repair touches SHARED libraries/versions dirs,
+    // not per-instance files. After the guard, as in `repair_instance`: a launch
+    // and its preparation claim first and look at the guard then.
+    if crate::launch::spawn::is_any_running() || crate::launch::spawn::is_any_starting() {
+        return Err(crate::error::Error::InstanceBusy);
+    }
+    // First, because the `options.txt` writer takes the instance's exclusive
+    // claim, which the shared one below would refuse.
+    if matches!(choice, RepairChoice::SwitchToOpengl) {
+        let mc_dir = instance_root(&app, &instance_id)?.join(".minecraft");
+        crate::graphics_backend::switch_to_opengl(&mc_dir, &instance_id)?;
+    }
     // The instance's shared maintenance claim for the repair: DisableMod,
     // Reinstall and InstallFixMod write `mods/` and the registry exactly as the
     // Mods view's toggle and install do, so a long operation holding the
@@ -539,6 +533,17 @@ pub async fn execute_repair(
     // claims nest, so the `mods_install_with_deps` a reinstall runs below takes
     // its own without refusing this one.
     let write = crate::instances::maintenance::claim_shared_write(&instance_id)?;
+
+    // A mod settled on its own says nothing about the others the server named, and
+    // the live check drops each one as it is settled: only the whole set marks
+    // the log as dealt with.
+    let settles_log = !matches!(
+        choice,
+        RepairChoice::EnableMod { .. } | RepairChoice::SwapVersion { .. }
+    ) && !matches!(choice, RepairChoice::DisableMod { .. } if latest_is_refusal(&app, &instance_id).await)
+        // The comparison also opens without a refusal: an unrelated problem in the
+        // latest log stays.
+        && !matches!(&choice, RepairChoice::MatchServer { server_id, .. } if !latest_refused_by(&app, &instance_id, server_id).await);
 
     match choice {
         RepairChoice::RaiseHeap { to_mb } => {
@@ -570,6 +575,37 @@ pub async fn execute_repair(
                     ),
                 );
             }
+        }
+        RepairChoice::EnableMod { sha1 } => {
+            let inst_root = instance_root(&app, &instance_id)?;
+            let identity = mod_identity(&inst_root, &sha1).await;
+            crate::mods::install::enable(&inst_root, &sha1).await?;
+            if let Some((name, version)) = identity {
+                crate::journal::record(
+                    &inst_root,
+                    crate::journal::content_versioned(
+                        crate::journal::ContentAction::ModEnabled,
+                        name,
+                        version,
+                        None,
+                    ),
+                );
+            }
+        }
+        RepairChoice::SwapVersion { old_sha1, target } => {
+            // `false`: only versions made for this instance are ever offered.
+            update_mod_to(
+                &write,
+                app.clone(),
+                instance_id.clone(),
+                old_sha1,
+                target,
+                false,
+            )
+            .await?;
+        }
+        RepairChoice::MatchServer { server_id, change } => {
+            match_server(&app, &instance_id, &server_id, &change).await?;
         }
         RepairChoice::Reinstall { old_sha1, target } => {
             let inst_root = instance_root(&app, &instance_id)?;
@@ -623,12 +659,22 @@ pub async fn execute_repair(
             // `false`: a log repair is not a confirmation of an off-platform build.
             mods_install_with_deps(app.clone(), instance_id.clone(), target, vec![], false).await?;
         }
+        // Written above, before the shared claim; here it is checked.
+        RepairChoice::SwitchToOpengl => {
+            let mc_dir = instance_root(&app, &instance_id)?.join(".minecraft");
+            crate::graphics_backend::confirm_opengl(&mc_dir)?;
+        }
     }
 
     // Remember that this latest log has been acted on so the banner/indicator
     // self-suppresses until the next run rotates the log. Best-effort: a failure
     // to record must not fail the (already-applied) repair.
-    if let Ok(Some(sig)) = latest_diagnosable_signature(&app, &instance_id).await {
+    let signature = if settles_log {
+        latest_diagnosable_signature(&app, &instance_id).await
+    } else {
+        Ok(None)
+    };
+    if let Ok(Some(sig)) = signature {
         let _ = crate::instances::set_instance_handled_log_sig(&app, &instance_id, Some(sig));
     }
     drop(write);
@@ -660,7 +706,7 @@ pub async fn open_log_folder(
     app: tauri::AppHandle,
     path: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let path = std::path::PathBuf::from(&path);
     let roots = all_instance_log_roots(&app)?;
     crate::logs::files::assert_under_allowed_roots(&path, &roots)?;
@@ -683,7 +729,7 @@ pub async fn open_log_folder(
 #[tauri::command]
 #[specta::specta]
 pub async fn open_launcher_log_folder(app: tauri::AppHandle) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let dir = crate::paths::app_logs_dir(&app)
         .map_err(|e| crate::error::Error::io("<app_logs>", e.to_string()))?;
     // The directory may not exist yet if nothing has been logged.

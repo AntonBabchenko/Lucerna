@@ -90,6 +90,7 @@ describe('ServerJavaField', () => {
         arch: 'x64',
         verdict: { kind: 'matches' },
         gpu_choice_ignored: true,
+        base64_guard: { flag: false, may_be_exposed: false },
       },
     });
     setup(server({ java: { kind: 'custom', path: JDK21.path } }));

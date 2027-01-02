@@ -51,6 +51,21 @@ fn is_opener_spawn(line: &str) -> bool {
         || line.contains(".reveal_item_in_dir(")
 }
 
+/// A subprocess start: `Command`, or Windows' own `CreateProcess*` family
+/// (`process::restricted` starts the game with a limited token through it).
+fn is_raw_spawn(line: &str) -> bool {
+    line.contains("Command::new")
+        || line.contains("process::Command")
+        || line.contains("CreateProcess")
+}
+
+#[test]
+fn windows_process_calls_count_as_spawns() {
+    assert!(is_raw_spawn("    CreateProcessAsUserW(token, exe)"));
+    assert!(is_raw_spawn("    CreateProcessW(exe)"));
+    assert!(!is_raw_spawn("    OpenProcess(PROCESS_TERMINATE, 0, pid)"));
+}
+
 #[test]
 fn no_command_constructed_outside_process_module() {
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -69,7 +84,7 @@ fn no_command_constructed_outside_process_module() {
             if trimmed.starts_with("//") {
                 continue; // skip comments
             }
-            if line.contains("Command::new") || line.contains("process::Command") {
+            if is_raw_spawn(line) {
                 violations.push(format!("{}:{}", file.display(), i + 1));
             }
         }
@@ -101,7 +116,34 @@ const OPENER_ALLOWLIST: &[&str] = &[
     "instances/mod.rs",
     // Microsoft sign-in — opens the auth URL in the default browser.
     "accounts/microsoft/mod.rs",
+    // The chokepoint every call above goes through (see the next test).
+    "platform/opener.rs",
 ];
+
+/// The plugin's own trait starts the program with the launcher's environment.
+/// From an AppImage that opens nothing and reports success, so the calls go
+/// through `platform::opener`, whose `OpenerExt` has the same names.
+#[test]
+fn the_opener_plugin_is_named_only_by_its_chokepoint() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let uses: Vec<_> = files
+        .into_iter()
+        .filter(|file| {
+            fs::read_to_string(file)
+                .expect("read rust file")
+                .lines()
+                .any(|l| !l.trim_start().starts_with("//") && l.contains("tauri_plugin_opener"))
+        })
+        .map(|file| file.strip_prefix(&src).expect("under src").to_path_buf())
+        .collect();
+    assert_eq!(
+        uses,
+        [Path::new("platform").join("opener.rs")],
+        "use crate::platform::opener::OpenerExt instead of the plugin's own"
+    );
+}
 
 #[test]
 fn opener_spawns_only_from_allowlisted_files() {
@@ -138,6 +180,70 @@ fn opener_spawns_only_from_allowlisted_files() {
          (document the process in docs/PRINCIPLES.md Appendix A and add the \
          file to OPENER_ALLOWLIST):\n{}",
         violations.join("\n"),
+    );
+}
+
+/// Tauri's own restart hands the new run this run's environment, see
+/// `platform::restart`.
+#[test]
+fn the_launcher_restarts_only_through_platform() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let uses: Vec<_> = files
+        .into_iter()
+        .flat_map(|file| {
+            let rel = file.strip_prefix(&src).expect("under src").to_path_buf();
+            fs::read_to_string(&file)
+                .expect("read rust file")
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .filter(|l| l.contains(".restart()") || l.contains("request_restart("))
+                .map(|_| rel.clone())
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    assert_eq!(uses, [Path::new("platform").join("mod.rs")]);
+}
+
+/// From an AppImage a program inherits the AppImage's library paths and breaks
+/// in ways nobody sees at the spawn site. So each function of `process` that
+/// builds a command calls `clean_env`, unless it exists on Windows only.
+#[test]
+fn every_program_gets_the_sessions_own_environment() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let text = fs::read_to_string(src.join("process/mod.rs")).expect("read process/mod.rs");
+    let text = text.replace('\r', "");
+    let production = text.split("\n#[cfg(test)]").next().expect("first part");
+
+    let (mut cleaned, mut missing) = (Vec::new(), Vec::new());
+    // A top-level function ends at the first "}" in column 0; what precedes its
+    // "fn" line are its own attributes and comments.
+    for item in production.split("\n}\n") {
+        if !item.contains("Command::new(") || item.contains("\n#[cfg(target_os = \"windows\")]") {
+            continue;
+        }
+        let name = item
+            .lines()
+            .find(|l| l.contains("fn ") && !l.trim_start().starts_with("//"))
+            .unwrap_or("?")
+            .to_string();
+        if item.contains("clean_env(") {
+            cleaned.push(name);
+        } else {
+            missing.push(name);
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "call clean_env(..) on the command right after creating it (see \
+         process::child_env):\n{}",
+        missing.join("\n")
+    );
+    assert_eq!(
+        cleaned.len(),
+        7,
+        "the scan no longer sees what it is meant to see: {cleaned:#?}"
     );
 }
 

@@ -1,0 +1,6 @@
+[19:13:46] [Render thread/INFO]: Connecting to 127.0.0.1, 25596
+[19:13:47] [Netty NIO IO #0/WARN]: Disconnected due to mismatched protocols!
+Missing entries:
+ - Traveler's Backpack (Local: Missing!, Remote: 11.5.3)
+[19:13:48] [Render thread/WARN]: Client disconnected with reason: Required mod versions are mismatched!
+Traveler's Backpack (Local: Missing!, Remote: 11.5.3)

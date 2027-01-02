@@ -26,6 +26,16 @@ describe('RepairConfirmCard', () => {
     expect(onConfirm).toHaveBeenCalledWith({ kind: 'raise_heap', to_mb: 4096 });
   });
 
+  it('switch_to_opengl: says what changes, and confirm emits that choice', async () => {
+    const onConfirm = vi.fn();
+    render(RepairConfirmCard, {
+      props: { plan: { kind: 'switch_to_opengl' }, onConfirm, onCancel: vi.fn() },
+    });
+    expect(screen.getByTestId('repair-card').textContent).toContain('logs.repair.switchToOpengl');
+    await fireEvent.click(screen.getByTestId('repair-confirm'));
+    expect(onConfirm).toHaveBeenCalledWith({ kind: 'switch_to_opengl' });
+  });
+
   it('resolve_conflict: Confirm is disabled until a candidate is chosen', async () => {
     const onConfirm = vi.fn();
     render(RepairConfirmCard, {

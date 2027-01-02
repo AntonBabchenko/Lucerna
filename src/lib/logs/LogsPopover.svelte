@@ -13,7 +13,9 @@
   import { locale, t } from '$lib/i18n';
   import { formatSize } from '$lib/format/size';
   import { formatDateTime } from '$lib/format/date-time';
+  import { modBrowserNav } from '$lib/settings/state.svelte';
   import LogDiagnosisBanner from '$lib/logs/LogDiagnosisBanner.svelte';
+  import { bisectState, openBisect } from '$lib/bisect/bisect.svelte';
   import { latestDiagnosis, refreshDiagnosis } from '$lib/logs/log-diagnosis.svelte';
   import {
     inlineDiagnosisRedundant,
@@ -40,6 +42,7 @@
   import Spinner from '$lib/ui/Spinner.svelte';
   import BusyButton from '$lib/ui/BusyButton.svelte';
   import { DIAGNOSIS_COPY } from '$lib/logs/diagnosis-copy';
+  import { searchMayHelp } from '$lib/logs/refused-view';
   import LogHintBadge from '$lib/logs/LogHintBadge.svelte';
   import LogHintCard from '$lib/logs/LogHintCard.svelte';
   import {
@@ -67,6 +70,8 @@
     mcVersion = null as string | null,
     loader = null as LoaderKind | null,
     gameRunning = false,
+    crashed = false,
+    hasEnabledMods = false,
   }: {
     open: boolean;
     initialPath?: string | null;
@@ -81,6 +86,10 @@
     // files can't run then (the JVM holds them open), so they're deferred until
     // the game closes instead of failing with InstanceBusy.
     gameRunning?: boolean;
+    /** The instance's last run in this session crashed. */
+    crashed?: boolean;
+    /** There is a mod to search among. */
+    hasEnabledMods?: boolean;
   } = $props();
 
   // Restore affordance for a dismissed log diagnosis banner: shown only when the
@@ -605,6 +614,11 @@
   // The journal correlation strip earns its space only where a "what changed
   // just before this?" answer is actionable: a log the diagnoser matched, or a
   // crash report. Everywhere else it would be a permanent banner above the log.
+  function findBreaking(id: string): void {
+    open = false;
+    openBisect(id);
+  }
+
   const showCrashContext = $derived(
     !!selectedMeta && (diagnosis !== null || selectedMeta.source === 'crash'),
   );
@@ -1238,7 +1252,37 @@
         <!-- Main content area -->
         <section class="flex-1 flex flex-col overflow-hidden">
           <!-- Latest-log diagnosis banner: always bound to latest, independent of selected file -->
-          <LogDiagnosisBanner {instanceId} {instanceName} {mcVersion} {loader} {gameRunning} />
+          <LogDiagnosisBanner
+            {instanceId}
+            {instanceName}
+            {mcVersion}
+            {loader}
+            {gameRunning}
+            onSearchAddons={(query) => {
+              open = false;
+              modBrowserNav.value = { view: 'browse', query };
+            }}
+          />
+          <!-- Diagnosed or not: a search finds the mod when the log does not name it. -->
+          {#if instanceId !== null && hasEnabledMods && (crashed || (showCrashContext && searchMayHelp(diagnosis)))}
+            <div
+              class="flex flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-2 text-xs text-secondary"
+            >
+              <span class="flex-1">{$t('bisect.entry.logsHint')}</span>
+              <button
+                type="button"
+                class="btn-secondary btn-xs"
+                data-testid="logs-find-breaking"
+                onclick={() => findBreaking(instanceId)}
+              >
+                {$t(
+                  bisectState(instanceId)?.kind === 'search'
+                    ? 'bisect.entry.continue'
+                    : 'bisect.entry.find',
+                )}
+              </button>
+            </div>
+          {/if}
           <!-- Journal correlation: what changed shortly before THIS log. Shown
              only where it earns its space — a diagnosed log or a crash report.
              Renders nothing when the journal has no in-window change. -->

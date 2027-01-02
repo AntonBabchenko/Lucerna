@@ -69,6 +69,29 @@ equivalents from the Linux section of Tauri's
 toolchain. You can skip the OpenSSL development package that page lists:
 Lucerna's HTTP client uses rustls, not OpenSSL.
 
+The published packages are built on Ubuntu 24.04 on purpose. A binary needs at
+least the glibc of the machine that built it, so a package built on a newer
+system does not start on an older one. `tools/check-linux-bundle.mjs` holds the
+limit and runs in both workflows.
+
+They are also packed with a newer Tauri CLI than the one in the root
+`package.json`: an AppImage packed by a CLI before 2.12 carries its own
+`libwayland-client` and forces X11, which breaks on current distributions. That CLI has
+its own `package.json` and lockfile in `tools/linux-bundle/`, because moving the
+root one changes the Windows installer too. To build the same packages:
+
+```bash
+pnpm --dir tools/linux-bundle install --frozen-lockfile --ignore-workspace
+tools/linux-bundle/node_modules/.bin/tauri build
+```
+
+To check that a packed AppImage starts and opens links, install `xvfb`,
+`webkit2gtk-driver` (`webkitgtk-webdriver` from Ubuntu 26.04) and `xdg-utils`, then run:
+
+```bash
+xvfb-run -a dbus-run-session -- node tools/linux-start-check.mjs <file>.AppImage
+```
+
 At run time, Lucerna keeps its secrets (Microsoft sign-in tokens, a personal
 CurseForge key, SFTP passwords, AI keys) in the freedesktop Secret Service over
 D-Bus, so a provider such as GNOME Keyring or KWallet has to be running. Without

@@ -57,6 +57,7 @@ mod tests {
             version_type,
             release_date: String::new(),
             url: format!("https://example.invalid/{id}.json"),
+            sha1: String::new(),
         }
     }
 

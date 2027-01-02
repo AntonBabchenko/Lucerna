@@ -79,6 +79,10 @@
   // overrides bundle, or the mods it names for completing by hand; with neither
   // it has nothing to install. Mirrors `import::selection_refusal`.
   const listsFiles = $derived(summary.files.length > 0);
+
+  // A friend's file can call a mod anything: what is shown is the file it is.
+  const shownName = (f: { name: string; filename: string }) =>
+    summary.share ? f.filename : f.name;
   const bundlesContent = $derived(summary.has_overrides || summary.has_client_overrides);
   const nothingToInstall = $derived(!listsFiles && unresolvable.length === 0 && !bundlesContent);
 
@@ -182,13 +186,15 @@
     <h2 id="import-picker-title" class="text-lg font-semibold text-primary">{summary.name}</h2>
     <div class="text-sm text-muted">
       {displayVersion(summary.version)} ·
-      {summary.format === 'modrinth'
-        ? 'Modrinth .mrpack'
-        : summary.format === 'ftb'
-          ? 'FTB'
-          : summary.format === 'atlauncher'
-            ? 'ATLauncher'
-            : 'CurseForge .zip'}
+      {summary.share
+        ? $t('friend.from')
+        : summary.format === 'modrinth'
+          ? 'Modrinth .mrpack'
+          : summary.format === 'ftb'
+            ? 'FTB'
+            : summary.format === 'atlauncher'
+              ? 'ATLauncher'
+              : 'CurseForge .zip'}
       · MC {summary.game_version} · {summary.loader}{summary.loader_version
         ? ` ${summary.loader_version}`
         : ''}
@@ -201,6 +207,16 @@
     >
       <Icon name="warning" size={14} class="flex-shrink-0 mt-0.5" />
       <span>{$t('modpacks.import.picker.savesWarning')}</span>
+    </div>
+  {/if}
+
+  {#if summary.share && summary.share.inside.length > 0}
+    <div
+      class="m-4 mb-0 p-3 bg-warning-bg border border-warning-text/30 rounded text-sm text-warning-text flex items-start gap-1.5"
+      data-testid="picker-friend-inside"
+    >
+      <Icon name="warning" size={14} class="flex-shrink-0 mt-0.5" />
+      <span>{$t('friend.update.inside', { names: summary.share.inside.join(', ') })}</span>
     </div>
   {/if}
 
@@ -254,9 +270,11 @@
                 checked={selected.has(f.sha1)}
                 onchange={() => toggle(f.sha1)}
                 class="mr-2"
-                aria-label={$t('modpacks.import.picker.installModAriaLabel', { name: f.name })}
+                aria-label={$t('modpacks.import.picker.installModAriaLabel', {
+                  name: shownName(f),
+                })}
               />
-              <span>{f.name}</span>
+              <span>{shownName(f)}</span>
               {#if f.env_client === 'required' && group.key === 'groupMods'}
                 <span class="ml-2 text-[10px] uppercase tracking-wide text-placeholder"
                   >{$t('modpacks.import.picker.requiredBadge')}</span

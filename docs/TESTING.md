@@ -181,7 +181,8 @@ Production reads go through `test_seam::resolve(key)`, which short-circuits on a
 relaxed atomic in production and falls back to `std::env::var` — so production
 behavior, including any operator-set override, is unchanged. The
 [`structural_no_env_mutation`](../src-tauri/tests/structural_no_env_mutation.rs)
-guard fails the build if `set_var`/`remove_var` ever creeps back in. Integration
+guard fails the build if `set_var`/`remove_var` ever creeps back in, except for
+the one call that runs before the launcher has a second thread. Integration
 tests keep their file-local `test_lock()` (it serializes global caches, not just
 env) and add the seam guard alongside it.
 
@@ -255,4 +256,4 @@ Adding a new fixture: append a SHA1SUMS row and verify `fetch.ps1` finds the ups
 
 ## Structural guards
 
-The tests in `src-tauri/tests/structural_*.rs` enforce architectural rules by failing the build rather than by review vigilance — HTTP only via `network::`, subprocesses only via `process::`, SFTP only via `servers_runtime::transfer`, TCP dialing only via `network::consent`, the `127.0.0.1` seam only from `l10n::prefill`, no raw file write under `src/mods/`, `src/datapacks/`, or `src/worlds/` outside their store chokepoints, no blind failure swallow (an empty `Err` arm, or a discarded fs `rename`/`write`) anywhere under `src/`, OS branching only behind `platform::`, no `std::env::set_var` in production code, no synchronous Tauri command carrying heavy work in its body (it would run on the main thread and freeze the window), every instance, world and datapack writer opening with the `instances::maintenance` gate (so a world migration's claim on both instances actually holds them off — and every world or datapack command is either gated or declared read-only, in code), and two installer-shape guards. They are listed with what each one enforces in [`PRINCIPLES.md`](PRINCIPLES.md) Appendix B.
+The tests in `src-tauri/tests/structural_*.rs` enforce architectural rules by failing the build rather than by review vigilance — HTTP only via `network::`, subprocesses only via `process::`, SFTP only via `servers_runtime::transfer`, TCP dialing only via `network::consent`, the `127.0.0.1` seam only from `l10n::prefill`, no raw file write under `src/mods/`, `src/datapacks/`, or `src/worlds/` outside their store chokepoints, no blind failure swallow (an empty `Err` arm, or a discarded fs `rename`/`write`) anywhere under `src/`, OS branching only behind `platform::`, no `std::env::set_var` in production code but one proven call, no synchronous Tauri command carrying heavy work in its body (it would run on the main thread and freeze the window), every instance, world and datapack writer opening with the `instances::maintenance` gate (so a world migration's claim on both instances actually holds them off — and every world or datapack command is either gated or declared read-only, in code), and two installer-shape guards. They are listed with what each one enforces in [`PRINCIPLES.md`](PRINCIPLES.md) Appendix B.

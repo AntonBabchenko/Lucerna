@@ -114,6 +114,7 @@ pub fn start_update_recovery(
             claim,
         } in targets
         {
+            sweep_bisect(&root, session_start_ms).await;
             let results = match claim {
                 Some(claim) => {
                     let results = txn::recover_pending(&root, session_start_ms).await;
@@ -143,6 +144,18 @@ pub fn start_update_recovery(
         *handle.state::<UpdateRecovery>().report.lock().await = Some(report);
         signal_done(&tx);
     });
+}
+
+/// What interrupted copies of a mod search left behind. Never a search itself.
+async fn sweep_bisect(root: &Path, session_start_ms: u64) {
+    let root = root.to_path_buf();
+    let done = tokio::task::spawn_blocking(move || {
+        crate::bisect::trial::sweep(&root, session_start_ms);
+    })
+    .await;
+    if let Err(e) = done {
+        crate::diag!("[bisect] the sweep did not finish: {e}");
+    }
 }
 
 /// Every instance directory, with a maintenance claim on each that has a
@@ -266,9 +279,11 @@ fn report_entry(
 ) -> (RecoveredOperation, RecoveryOutcome) {
     let operation = match kind {
         Some(txn::TxnKind::DataCopy { source }) => RecoveredOperation::DataCopy { source },
-        Some(txn::TxnKind::PackUpdate { .. } | txn::TxnKind::ModUpdate { .. }) => {
-            RecoveredOperation::Update
-        }
+        Some(
+            txn::TxnKind::PackUpdate { .. }
+            | txn::TxnKind::ModUpdate { .. }
+            | txn::TxnKind::ServerMatch { .. },
+        ) => RecoveredOperation::Update,
         None => RecoveredOperation::Unknown,
     };
     let outcome = match outcome {

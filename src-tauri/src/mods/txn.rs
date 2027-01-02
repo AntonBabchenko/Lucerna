@@ -76,6 +76,8 @@ pub enum TxnKind {
     },
     /// A one-time copy of mod data from another instance (`instances::transfer`).
     DataCopy { source: String },
+    /// Mods brought in line with an own server (`servers_runtime::match_client`).
+    ServerMatch { server: String },
 }
 
 /// What closing does with the files a transaction set aside in `files/`.
@@ -456,6 +458,11 @@ impl Txn {
             installed::remove(&self.instance_root, &row.sha1).await?;
         }
         Ok(())
+    }
+
+    /// Where [`Txn::stage`] put `entry`'s file.
+    pub fn held_path(&self, entry: &StageEntry) -> PathBuf {
+        join_rel(&self.dir.join(FILES_DIR), &entry.rel)
     }
 
     /// Commit on `Ok` (rolling back when the commit cannot be recorded), roll
@@ -1286,6 +1293,7 @@ mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         }
     }
 
@@ -1312,6 +1320,7 @@ mod tests {
             created_from_server: None,
             handled_log_sig: None,
             java: None,
+            file_access: None,
         }
     }
 

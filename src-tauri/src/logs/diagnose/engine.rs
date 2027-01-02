@@ -137,6 +137,7 @@ pub fn infer_source_from_path(path: &Path) -> LogSource {
 mod tests {
     use super::*;
     use crate::logs::diagnose::patterns::{Matcher, Pattern, Side, SourceHint};
+    use crate::logs::diagnose::repair::RepairKind;
     use crate::logs::files::LogSource;
     use std::path::PathBuf;
 
@@ -436,68 +437,50 @@ mod tests {
         );
     }
 
-    // 8. server-missing-mods (client missing mods the server requires)
+    // 8. server-mod-mismatch, server-mod-check-dropped
 
     #[test]
-    fn pattern_server_missing_mods_matches_forge_reject_block() {
-        let content = "[Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Channels [farmersdelight:main] rejected their client side version number\n\
-                       [Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        assert_diag(content, LogSource::Game, "server-missing-mods");
+    fn every_real_refusal_is_recognised() {
+        macro_rules! log {
+            ($name:literal) => {
+                include_str!(concat!(
+                    "../../../tests/fixtures/server-refusals/",
+                    $name,
+                    ".txt"
+                ))
+            };
+        }
+        for content in [
+            log!("neo-a1-missing"),
+            log!("neo-a3-missing-ru"),
+            log!("neo-b1-extra"),
+            log!("neo-c1-blocks-missing"),
+            log!("neo262-missing"),
+            log!("neo262-extra"),
+            log!("neo262b-missing"),
+            log!("forge1201-missing"),
+            log!("forge1201-extra"),
+            log!("forge1201b-missing"),
+            log!("fab1201-missing"),
+            log!("fab264-missing"),
+            log!("fab264-extra"),
+            "[E]: Missing required datapack registry: moonlight:map_markers",
+        ] {
+            assert_diag(content, LogSource::Game, "server-mod-mismatch");
+        }
+        assert_diag(
+            log!("forge1122-missing"),
+            LogSource::Game,
+            "server-mod-check-dropped",
+        );
     }
 
     #[test]
-    fn pattern_server_missing_mods_matches_datapack_registry_reject() {
-        let content = "[Netty Client IO #0/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Missing required datapack registry: moonlight:map_markers";
-        assert_diag(content, LogSource::Game, "server-missing-mods");
-    }
-
-    #[test]
-    fn pattern_server_missing_mods_matches_missing_registry_data_reject() {
-        let content = "[Render thread/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Missing registry data for impl connection:\n\
-                       \tminecraft:item: naturescompass:naturescompass\n\
-                       [Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Failed to load registry, closing connection.";
-        assert_diag(content, LogSource::Game, "server-missing-mods");
-    }
-
-    #[test]
-    fn pattern_server_missing_mods_does_not_match_generic_disconnect() {
+    fn a_plain_disconnect_is_not_a_mod_refusal() {
         assert_no_diag(
             "[12:00:03] [Render thread/INFO]: Disconnected: Connection closed",
             LogSource::Game,
         );
-    }
-
-    // 9. client-extra-mods (client carries enforced-channel mods the server lacks)
-
-    #[test]
-    fn pattern_client_extra_mods_matches_server_side_reject() {
-        // Server-side reject → client-extra-mods. That this resolves to
-        // client-extra-mods (not server-missing-mods, declared first) proves the
-        // install diagnosis no longer fires on this inverse case.
-        let content = "[Netty Client IO #0/ERROR] [net.minecraftforge.network.NetworkRegistry/NETREGISTRY]: Channels [alexsmobs:main_channel,citadel:main_channel] rejected their server side version number\n\
-                       [Netty Client IO #0/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        assert_diag(content, LogSource::Game, "client-extra-mods");
-    }
-
-    #[test]
-    fn pattern_client_side_reject_is_install_not_blocking() {
-        // A client-side reject stays the install case; client-extra-mods (server
-        // side only) must not steal it.
-        let content = "[Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Channels [farmersdelight:main] rejected their client side version number\n\
-                       [Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        assert_diag(content, LogSource::Game, "server-missing-mods");
-    }
-
-    #[test]
-    fn pattern_both_directions_install_wins_over_disable() {
-        // A log carrying BOTH a client-side (missing) and a server-side (extra)
-        // reject must surface the install case. Enforces the declaration-order
-        // tiebreak: server-missing-mods is declared before client-extra-mods, so
-        // reordering the PATTERNS array would break this and fail here.
-        let content = "[ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Channels [foo:ch] rejected their client side version number\n\
-                       [ERROR] [net.minecraftforge.network.NetworkRegistry/NETREGISTRY]: Channels [bar:ch] rejected their server side version number\n\
-                       [ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        assert_diag(content, LogSource::Game, "server-missing-mods");
     }
 
     // 10. create-goggle-overlay-crash (per-frame render spam, not a boot crash)
@@ -539,5 +522,96 @@ mod tests {
              version 47.4.10 or above of Forge to load",
             LogSource::Game,
         );
+    }
+
+    // 12-15. Vulkan and OpenGL (26.2+). Every line is from a log players posted;
+    // the issue is named beside it.
+
+    const OPENGL_FAILED: &str = "[Render thread/ERROR]: Failed to create backend OpenGL\n\
+        com.mojang.renderpearl.api.device.BackendCreationException: OpenGL is not supported: Could not retrieve OpenGL functions\n";
+    const ON_VULKAN: &str = "[Render thread/INFO]: Using graphics backend Vulkan, using drivers: 1.4.341 NVIDIA 610.88\n\
+        [Render thread/INFO]: Created window using SDL video driver: windows\n";
+    /// langyo/minecraft-mod-mcp#41
+    const GL_CALL: &str = "FATAL ERROR in native method: [LWJGL] Thread[#3,Render thread,10,main]: No context is current or a function that is not available in the current context was called. The JVM will abort execution.\n\
+        \tat org.lwjgl.opengl.GL11C.glDisable(Native Method)\n";
+    /// FabricMC/fabric-api#5733
+    const DEVICE_LOST: &str = "com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore\n\
+        \tat com.mojang.renderpearl.backend.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:37)\n";
+
+    fn found(content: &str, source: LogSource) -> (String, Option<RepairKind>) {
+        let d = match_log(content, source).expect("a diagnosis");
+        (d.pattern_id, d.repair)
+    }
+
+    #[test]
+    fn a_mod_calling_opengl_on_vulkan_offers_the_switch() {
+        let log = format!("{ON_VULKAN}{GL_CALL}");
+        assert_eq!(
+            found(&log, LogSource::Launcher),
+            ("mod-needs-opengl".into(), Some(RepairKind::SwitchToOpengl))
+        );
+        let d = match_log(&log, LogSource::Launcher).unwrap();
+        assert!(d.matched_excerpt.contains("No context is current"));
+    }
+
+    /// The same LWJGL line without Vulkan above it is a mod calling OpenGL from
+    /// the wrong thread: nothing a switch would help.
+    #[test]
+    fn an_opengl_call_without_a_context_outside_vulkan_is_not_explained() {
+        assert_no_diag(GL_CALL, LogSource::Launcher);
+        let on_opengl = ON_VULKAN.replace("backend Vulkan", "backend OpenGL");
+        assert_no_diag(&format!("{on_opengl}{GL_CALL}"), LogSource::Launcher);
+    }
+
+    /// IrisShaders/Iris#3365: OpenGL itself failed, so the switch leads nowhere.
+    #[test]
+    fn a_mod_that_needs_the_opengl_that_failed_gets_advice_only() {
+        assert_eq!(
+            found(&format!("{OPENGL_FAILED}{GL_CALL}"), LogSource::Launcher),
+            ("opengl-failed-mod-needs-it".into(), None)
+        );
+        assert_eq!(
+            found(
+                &format!("{OPENGL_FAILED}{ON_VULKAN}{GL_CALL}"),
+                LogSource::Launcher
+            ),
+            ("opengl-failed-mod-needs-it".into(), None)
+        );
+    }
+
+    #[test]
+    fn a_lost_vulkan_device_offers_the_switch_under_both_class_names() {
+        let in_26_2 = DEVICE_LOST.replace("renderpearl.api.device", "blaze3d");
+        for log in [DEVICE_LOST, in_26_2.as_str()] {
+            for source in [LogSource::Game, LogSource::Crash, LogSource::Launcher] {
+                assert_eq!(
+                    found(log, source),
+                    (
+                        "vulkan-device-lost".into(),
+                        Some(RepairKind::SwitchToOpengl)
+                    )
+                );
+            }
+        }
+    }
+
+    /// MCRcortex/voxy#771
+    #[test]
+    fn no_backend_at_all_gets_advice_only() {
+        let log = format!(
+            "{OPENGL_FAILED}[Render thread/ERROR]: Failed to create backend Vulkan\n\
+             [Render thread/WARN]: Failed to create window: \n\
+             com.mojang.blaze3d.platform.Window$WindowInitFailed: No supported graphics backend was found.\n"
+        );
+        assert_eq!(
+            found(&log, LogSource::Game),
+            ("no-graphics-backend".into(), None)
+        );
+    }
+
+    #[test]
+    fn a_healthy_start_on_either_backend_is_not_a_problem() {
+        assert_no_diag(ON_VULKAN, LogSource::Game);
+        assert_no_diag(&format!("{OPENGL_FAILED}{ON_VULKAN}"), LogSource::Game);
     }
 }

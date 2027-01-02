@@ -708,6 +708,20 @@ async fn flip_enabled(instance_root: &Path, sha1: &str, enable: bool) -> Result<
     if current_name != desired_name {
         let from = dir.join(&current_name);
         let to = dir.join(&desired_name);
+        // A rename replaces its target: another jar under that name would be gone.
+        let taken = fs::try_exists(&to)
+            .await
+            .map_err(|e| Error::ModsInstancePath {
+                path: to.display().to_string(),
+                details: e.to_string(),
+            })?;
+        if taken {
+            return Err(Error::ModsFilenameConflict {
+                filename: desired_name,
+                existing_sha: String::new(),
+                incoming_sha: target.sha1.clone(),
+            });
+        }
         fs::rename(&from, &to)
             .await
             .map_err(|e| Error::ModsInstancePath {
@@ -1288,7 +1302,14 @@ mod tests {
         assert!(installed::mods_dir(td_inst.path())
             .join("d.jar.disabled")
             .exists());
-        assert!(!installed::mods_dir(td_inst.path()).join("d.jar").exists());
+        let plain = installed::mods_dir(td_inst.path()).join("d.jar");
+        assert!(!plain.exists());
+        // Another jar took the name meanwhile: it is never replaced.
+        std::fs::write(&plain, "mine").unwrap();
+        let err = enable(td_inst.path(), &sha).await.unwrap_err();
+        assert!(matches!(err, Error::ModsFilenameConflict { .. }), "{err:?}");
+        assert_eq!(std::fs::read_to_string(&plain).unwrap(), "mine");
+        std::fs::remove_file(&plain).unwrap();
         enable(td_inst.path(), &sha).await.unwrap();
         assert!(installed::mods_dir(td_inst.path()).join("d.jar").exists());
     }

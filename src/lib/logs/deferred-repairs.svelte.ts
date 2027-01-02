@@ -34,6 +34,10 @@ export function isDeferred(instanceId: string, sha1: string | null): boolean {
 export function isCompleted(instanceId: string, sha1: string | null): boolean {
   return completed.has(key(instanceId, sha1));
 }
+/** The problem is back, or was read anew: what was done before says nothing of it. */
+export function forgetCompleted(instanceId: string, sha1: string | null): void {
+  completed.delete(key(instanceId, sha1));
+}
 export function deferredCount(): number {
   return queue.length;
 }
@@ -68,15 +72,44 @@ export async function deferOrRunRepair(
 export function __resetDeferredRepairsForTest(): void {
   queue = [];
   completed.clear();
+  draining = false;
   seq = 0;
 }
 
-/** Apply every queued repair (serially). Call on processExited. */
-export async function drainDeferredRepairs(): Promise<void> {
-  if (queue.length === 0) return;
-  const pending = queue;
-  queue = [];
-  for (const e of pending) {
-    await runOne(e);
+let draining = false;
+
+/** Apply every queued repair, one after another. Call when a game closes. The
+ *  backend refuses repairs while ANY game runs, so with one still open they stay
+ *  queued until the last one closes. Resolves to the profiles that had any. */
+export async function drainDeferredRepairs(): Promise<string[]> {
+  // A second game closing meanwhile: the loop below takes what is left.
+  if (draining || queue.length === 0) return [];
+  draining = true;
+  const touched = new Set<string>();
+  try {
+    if (await anyGameRuns()) return [];
+    while (queue.length > 0) {
+      const next = queue[0];
+      touched.add(next.instanceId);
+      try {
+        await runOne(next);
+      } finally {
+        // Only now: whoever waits for it to leave the queue reads its result.
+        queue = queue.filter((q) => q.id !== next.id);
+      }
+    }
+  } finally {
+    draining = false;
+  }
+  return [...touched];
+}
+
+/** Whether a repair has to wait. A failed question is answered by the backend,
+ *  which refuses to repair next to a running game and says so. */
+export async function anyGameRuns(): Promise<boolean> {
+  try {
+    return (await commands.runningInstances()).length > 0;
+  } catch {
+    return false;
   }
 }

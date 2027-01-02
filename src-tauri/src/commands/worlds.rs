@@ -136,7 +136,7 @@ pub async fn open_saves_folder(
     app: tauri::AppHandle,
     instance_id: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let dir = crate::worlds::saves_dir(&app, &instance_id)?;
     tokio::fs::create_dir_all(&dir)
         .await
@@ -157,7 +157,7 @@ pub async fn open_backups_folder(
     instance_id: String,
     world_folder_name: String,
 ) -> Result<(), crate::error::Error> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     crate::worlds::fs::validate_segment(&world_folder_name)?;
     let dir = crate::worlds::backups_root(&app, &instance_id)?.join(&world_folder_name);
     tokio::fs::create_dir_all(&dir)
@@ -410,7 +410,10 @@ pub async fn world_migrate(
             crate::error::MigrationRole::Target,
         ),
     ] {
-        if crate::launch::spawn::is_running(id) || crate::launch::spawn::is_starting(id) {
+        if crate::launch::spawn::is_running(id)
+            || crate::launch::spawn::is_starting(id)
+            || crate::isolation::service::refuse_if_running(&app, id).is_err()
+        {
             // Early return drops both claims (RAII) before the error leaves.
             return Err(crate::error::Error::WorldMigrateInstanceRunning {
                 instance_name: name.clone(),
@@ -434,7 +437,11 @@ pub async fn world_migrate(
         loc,
         mode,
         progress,
-        crate::worlds::migrate::MigrationSeams::real(),
+        if crate::isolation::service::either_limited(&source, &target) {
+            crate::worlds::migrate::MigrationSeams::copying()
+        } else {
+            crate::worlds::migrate::MigrationSeams::real()
+        },
     )
     .await;
 

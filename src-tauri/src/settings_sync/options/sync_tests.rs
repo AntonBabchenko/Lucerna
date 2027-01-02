@@ -185,6 +185,31 @@ fn a_binding_crosses_from_glfw_to_sdl3_and_back_only_where_the_token_exists() {
 }
 
 #[test]
+fn a_binding_26_4_renamed_reaches_it_and_comes_back_under_one_shared_key() {
+    let w = world();
+    let a = |k: &str| format!("version:5023\nkey_key.socialInteractions:key.keyboard.{k}\n");
+    let b = |k: &str| format!("version:5141\nkey_key.otherPlayers:key.keyboard.{k}\n");
+    put(&w.a, &a("p"));
+    w.sync(&w.a, "26.3", 5023);
+    put(&w.b, &b("p"));
+    w.sync(&w.b, "26.4.1", 5141);
+    put(&w.a, &a("j"));
+    w.sync(&w.a, "26.3", 5023);
+    w.sync(&w.b, "26.4.1", 5141);
+    assert_eq!(file_of(&w.b), Some(b("j")));
+    put(&w.b, &b("k"));
+    w.sync(&w.b, "26.4.1", 5141);
+    w.sync(&w.a, "26.3", 5023);
+    assert_eq!(file_of(&w.a), Some(a("k")));
+    let s = shared(&w).unwrap();
+    assert_eq!(
+        s.get("key_key.socialInteractions"),
+        Some(&key("key.keyboard.k"))
+    );
+    assert_eq!(s.get("key_key.otherPlayers"), None);
+}
+
+#[test]
 fn a_mod_binding_reaches_only_an_instance_that_has_the_mod() {
     let w = world();
     put(
@@ -305,11 +330,17 @@ fn a_version_the_catalog_cannot_serve_is_refused_with_its_reason() {
             Unsupported::OptionsTooOld,
         ),
         (
-            with(DataVersion::Version { n: 5100 }, Some(true), "26.4"),
+            with(
+                DataVersion::Version {
+                    n: super::catalog::NEWEST_DV + 1,
+                },
+                Some(true),
+                "a later release",
+            ),
             Unsupported::OptionsTooNew,
         ),
         (
-            with(DataVersion::NotRelease, Some(false), "26.4-pre1"),
+            with(DataVersion::NotRelease, Some(false), "26.5-pre1"),
             Unsupported::OptionsNotRelease,
         ),
         (

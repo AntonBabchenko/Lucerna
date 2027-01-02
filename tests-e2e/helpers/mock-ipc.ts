@@ -538,6 +538,13 @@ export async function installMockIpc(page: Page, state: MockState = {}): Promise
             updated_at: null,
           }));
         },
+        // The Security section of the Settings tab: offered, and off. The
+        // catch-all null would read as an ok-null answer and throw there.
+        file_access_info: () => ({
+          supported: true,
+          folders: null,
+          embeddium_misses_nvidia: false,
+        }),
         get_playtime: () => ({
           total_seconds: 0,
           session_count: 0,

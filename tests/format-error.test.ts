@@ -215,6 +215,22 @@ describe('formatError', () => {
     expect(msg.toLowerCase()).toContain('disabled');
   });
 
+  it('says what is wrong with a friend’s file', () => {
+    const say = (e: object) => formatError(e as never);
+    expect(say({ kind: 'friend_file_invalid', entry: 'mods/a.jar', details: 'listed twice' })).toBe(
+      'Lucerna does not make files like this one: it was changed or damaged, and nothing was taken from it: mods/a.jar: listed twice',
+    );
+    expect(say({ kind: 'friend_file_too_new', version: 2 })).toBe(
+      'This file was made by a newer Lucerna. Update Lucerna and open it again.',
+    );
+    expect(say({ kind: 'friend_file_changed' })).toBe(
+      'The file changed after you opened it. Nothing was done: open it again to see what is in it now.',
+    );
+    expect(say({ kind: 'friend_name_taken', filename: 'a.jar' })).toBe(
+      'Your file “a.jar” has the same name as a different file in the friend’s set. Nothing was changed: remove or rename yours and try again.',
+    );
+  });
+
   it('formats mods_filename_conflict with the filename', () => {
     const msg = formatError({
       kind: 'mods_filename_conflict',
@@ -458,6 +474,7 @@ describe('formatError', () => {
         source: 'curseforge',
         project_id: '1',
       },
+      server_match_stale: { kind: 'server_match_stale' },
       mods_not_found: { kind: 'mods_not_found', source: 'modrinth' },
       mod_version_not_for_instance: {
         kind: 'mod_version_not_for_instance',
@@ -495,6 +512,13 @@ describe('formatError', () => {
         target: 't-gone',
         is_file: false,
       },
+      bisect_program_open: { kind: 'bisect_program_open' },
+      bisect_nothing_to_do: { kind: 'bisect_nothing_to_do' },
+      bisect_game_running: { kind: 'bisect_game_running' },
+      bisect_ask_game_closed: { kind: 'bisect_ask_game_closed' },
+      bisect_instance_changed: { kind: 'bisect_instance_changed' },
+      bisect_unreadable: { kind: 'bisect_unreadable' },
+      bisect_no_space: { kind: 'bisect_no_space', needed: 4 * 1024 ** 3, free: 1024 ** 3 },
       addon_entry_is_link: { kind: 'addon_entry_is_link', name: 'Dev Pack' },
       modpack_update_rolled_back: {
         kind: 'modpack_update_rolled_back',
@@ -509,6 +533,13 @@ describe('formatError', () => {
       },
       content_update_unfinished: { kind: 'content_update_unfinished', folder: 'f' },
       modpack_invalid_archive: { kind: 'modpack_invalid_archive', details: 'd' },
+      friend_file_invalid: { kind: 'friend_file_invalid', entry: 'mods/a.jar', details: 'd' },
+      friend_file_too_new: { kind: 'friend_file_too_new', version: 2 },
+      friend_file_changed: { kind: 'friend_file_changed' },
+      friend_name_taken: { kind: 'friend_name_taken', filename: 'a.jar' },
+      friend_file_part_too_big: { kind: 'friend_file_part_too_big', file: 'resourcepacks/a.zip' },
+      friend_file_too_big: { kind: 'friend_file_too_big' },
+      friend_folder_linked: { kind: 'friend_folder_linked', folder: 'config' },
       modpack_format_unknown: { kind: 'modpack_format_unknown' },
       import_url_invalid: { kind: 'import_url_invalid', reason: 'unsupported scheme' },
       import_url_unsupported_source: { kind: 'import_url_unsupported_source', platform: 'ftb' },
@@ -848,6 +879,7 @@ describe('formatError', () => {
       l10n_share_prefill_active: { kind: 'l10n_share_prefill_active' },
       l10n_share_dest_reserved: { kind: 'l10n_share_dest_reserved' },
       l10n_share_nothing_to_export: { kind: 'l10n_share_nothing_to_export' },
+      isolation: { kind: 'isolation', problem: { kind: 'unsupported_os' } },
     };
 
     it.each(Object.entries(samples))('renders real copy for %s', (_kind, sample) => {

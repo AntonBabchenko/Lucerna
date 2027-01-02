@@ -184,7 +184,8 @@ jobs:
 
   linux-bundle:
     name: linux bundle (smoke)
-    runs-on: ubuntu-latest
+    # The machine release.yml builds on; pinned there for a reason.
+    runs-on: ubuntu-24.04
     needs: changes
     if: ${{ needs.changes.outputs.bundle == 'true' }}
     steps:
@@ -220,8 +221,10 @@ jobs:
           workspaces: src-tauri
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+      - name: Install the Linux packing tool
+        run: pnpm --dir tools/linux-bundle install --frozen-lockfile --ignore-workspace
       - name: Build Linux bundles
-        run: pnpm tauri build
+        run: tools/linux-bundle/node_modules/.bin/tauri build
       - name: Assert AppImage/deb/rpm were produced
         run: |
           set -e
@@ -230,6 +233,51 @@ jobs:
           ls "$bundle/deb/"*.deb
           ls "$bundle/rpm/"*.rpm
           echo "Linux bundles present."
+      - name: Check what the AppImage needs
+        run: node tools/check-linux-bundle.mjs src-tauri/target/release/bundle/appimage/*.AppImage
+      - name: Upload the AppImage for the start check
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: ci-appimage
+          path: src-tauri/target/release/bundle/appimage/*.AppImage
+          if-no-files-found: error
+          retention-days: 1
+
+  # Starts the AppImage where it was built and on a newer distribution. Files
+  # that exist are not enough: v0.30.0 had all three, and its AppImage did not start.
+  linux-start:
+    name: linux start (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Ubuntu 26.04 renamed the package with WebKitWebDriver.
+        include:
+          - os: ubuntu-24.04
+            driver: webkit2gtk-driver
+          - os: ubuntu-26.04
+            driver: webkitgtk-webdriver
+    runs-on: ${{ matrix.os }}
+    needs: linux-bundle
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+      - name: Install Node
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af  # v4.1.0
+        with:
+          node-version: 24
+      - name: Install a screen and the web driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb dbus-x11 ${{ matrix.driver }} xdg-utils libglib2.0-bin libfuse2t64
+      - name: Download the AppImage
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: ci-appimage
+          path: appimage
+      - name: Start it
+        run: |
+          chmod +x appimage/*.AppImage
+          xvfb-run -a dbus-run-session -- node tools/linux-start-check.mjs appimage/*.AppImage
 
   frontend:
     name: frontend
@@ -429,6 +477,7 @@ jobs:
       - rust-windows
       - rust-macos
       - linux-bundle
+      - linux-start
       - frontend
       - e2e
       - lint

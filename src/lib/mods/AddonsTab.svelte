@@ -215,6 +215,8 @@
   // A status view requested by a deep-link (the Overview's attention item →
   // «Проблемы»). Handed to the Installed view, which applies it once.
   let requestedFilter = $state<'issues' | null>(null);
+  // One mod to show, asked for the same way (the result of a mod search).
+  let requestedMod = $state<{ sha1: string; name: string } | null>(null);
 
   // Cross-component navigation from Overview: open the Installed
   // sub-view directly. Only applies to mods (the Overview link is
@@ -226,8 +228,17 @@
     const nav = modBrowserNav.value;
     if (nav === null) return;
     untrack(() => {
+      if (nav.query !== undefined) {
+        selectKind('mod');
+        browseSeedQuery = nav.query;
+      }
+      // Only a mod can be asked for, and another kind may be on screen.
+      if (nav.locate) selectKind('mod');
       selectView(nav.view);
-      if (nav.view === 'installed') requestedFilter = nav.filter ?? null;
+      if (nav.view === 'installed') {
+        requestedFilter = nav.filter ?? null;
+        requestedMod = nav.locate ?? null;
+      }
     });
     modBrowserNav.value = null;
   });
@@ -723,6 +734,8 @@
               {loader}
               {requestedFilter}
               onFilterApplied={() => (requestedFilter = null)}
+              {requestedMod}
+              onModShown={() => (requestedMod = null)}
               onBrowseFor={browseForDependency}
               emptyDropzone={view === 'installed' ? installedDropzone : undefined}
               onEmptyChange={(e) => (installedEmpty = e)}

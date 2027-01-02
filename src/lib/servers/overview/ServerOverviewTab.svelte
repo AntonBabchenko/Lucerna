@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '$lib/i18n';
+  import type { InstanceWithStatus } from '$lib/ipc/bindings';
   import { formatHeapLabel } from '$lib/instances/heap';
   import { displayCore } from '$lib/servers/core-display';
   import { serverState } from '$lib/servers/server-state.svelte';
@@ -10,7 +11,7 @@
   // (variant B of the consolidation spec). Server card = zero-IPC facts from
   // the already-loaded list row; Connection card = the former Connect tab;
   // Console card = ServerConsole embedded unchanged, full width.
-  let { serverId }: { serverId: string } = $props();
+  let { serverId, instances }: { serverId: string; instances: InstanceWithStatus[] } = $props();
 
   const server = $derived(serverState.list.find((s) => s.id === serverId) ?? null);
 </script>
@@ -47,7 +48,7 @@
       </div>
     </div>
 
-    <ServerConnectCard {serverId} />
+    <ServerConnectCard {serverId} {instances} />
 
     <div
       class="rounded-xl border border-border-subtle bg-surface p-3.5 flex flex-col gap-2"

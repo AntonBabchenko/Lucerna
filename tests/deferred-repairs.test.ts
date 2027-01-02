@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const executeRepair = vi.fn();
+const runningInstances = vi.fn();
 const pushSuccess = vi.fn();
 const pushWarning = vi.fn();
 
 vi.mock('$lib/ipc/bindings', () => ({
-  commands: { executeRepair: (...a: unknown[]) => executeRepair(...a) },
+  commands: {
+    executeRepair: (...a: unknown[]) => executeRepair(...a),
+    runningInstances: () => runningInstances(),
+  },
 }));
 vi.mock('$lib/ipc/format-error', () => ({ formatError: (e: unknown) => `fmt:${String(e)}` }));
 vi.mock('$lib/toasts/toasts.svelte', () => ({
@@ -23,13 +27,19 @@ vi.mock('$lib/i18n', () => ({
 }));
 
 import {
+  __resetDeferredRepairsForTest,
   deferOrRunRepair,
   drainDeferredRepairs,
+  forgetCompleted,
   isCompleted,
   isDeferred,
 } from '$lib/logs/deferred-repairs.svelte';
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  __resetDeferredRepairsForTest();
+  runningInstances.mockResolvedValue([]);
+});
 
 const choice = { kind: 'disable_mod', sha1: 'a' } as const;
 
@@ -61,10 +71,41 @@ describe('deferred-repairs', () => {
     expect(isDeferred('i-def', 'b')).toBe(true);
     expect(pushSuccess).toHaveBeenCalledTimes(1); // queued toast
 
-    await drainDeferredRepairs();
+    // A game closed while another one runs: the repair would be refused and lost.
+    runningInstances.mockResolvedValue([{ instance_id: 'i-other' }]);
+    expect(await drainDeferredRepairs()).toEqual([]);
+    expect(executeRepair).not.toHaveBeenCalled();
+    expect(isDeferred('i-def', 'b')).toBe(true);
+
+    runningInstances.mockResolvedValue([]);
+    expect(await drainDeferredRepairs()).toEqual(['i-def']);
     expect(executeRepair).toHaveBeenCalledWith('i-def', choice);
     expect(isDeferred('i-def', 'b')).toBe(false);
     expect(isCompleted('i-def', 'b')).toBe(true);
+  });
+
+  it('keeps a repair queued until it is through, and runs it once', async () => {
+    let finish = (_: unknown) => {};
+    executeRepair.mockReturnValue(new Promise((r) => (finish = r)));
+    await deferOrRunRepair(true, { instanceId: 'i-once', sha1: 'd', label: 'Mod D', choice });
+    const first = drainDeferredRepairs();
+    await vi.waitFor(() => expect(executeRepair).toHaveBeenCalledTimes(1));
+    expect(isDeferred('i-once', 'd')).toBe(true);
+    // Two games closed one right after the other.
+    expect(await drainDeferredRepairs()).toEqual([]);
+    finish({ status: 'ok', data: null });
+    expect(await first).toEqual(['i-once']);
+    expect(executeRepair).toHaveBeenCalledTimes(1);
+    expect(isDeferred('i-once', 'd')).toBe(false);
+  });
+
+  it('forgets that a mod was dealt with when asked', async () => {
+    executeRepair.mockResolvedValue({ status: 'ok', data: null });
+    await deferOrRunRepair(false, { instanceId: 'i-f', sha1: 'a', label: 'A', choice });
+    forgetCompleted('i-f', 'other');
+    expect(isCompleted('i-f', 'a')).toBe(true);
+    forgetCompleted('i-f', 'a');
+    expect(isCompleted('i-f', 'a')).toBe(false);
   });
 
   it('reports failure via warning toast on immediate run', async () => {

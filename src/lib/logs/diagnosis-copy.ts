@@ -48,15 +48,15 @@ export const DIAGNOSIS_COPY: Record<string, DiagnosisCopyKeys> = {
     explanation: 'logs.diagnosis.patterns.diskFull.explanation',
     recommendation: 'logs.diagnosis.patterns.diskFull.recommendation',
   },
-  'server-missing-mods': {
-    title: 'logs.diagnosis.patterns.serverMissingMods.title',
-    explanation: 'logs.diagnosis.patterns.serverMissingMods.explanation',
-    recommendation: 'logs.diagnosis.patterns.serverMissingMods.recommendation',
+  'server-mod-mismatch': {
+    title: 'logs.diagnosis.patterns.serverModMismatch.title',
+    explanation: 'logs.diagnosis.patterns.serverModMismatch.explanation',
+    recommendation: 'logs.diagnosis.patterns.serverModMismatch.recommendation',
   },
-  'client-extra-mods': {
-    title: 'logs.diagnosis.patterns.clientExtraMods.title',
-    explanation: 'logs.diagnosis.patterns.clientExtraMods.explanation',
-    recommendation: 'logs.diagnosis.patterns.clientExtraMods.recommendation',
+  'server-mod-check-dropped': {
+    title: 'logs.diagnosis.patterns.serverModCheckDropped.title',
+    explanation: 'logs.diagnosis.patterns.serverModCheckDropped.explanation',
+    recommendation: 'logs.diagnosis.patterns.serverModCheckDropped.recommendation',
   },
   'create-goggle-overlay-crash': {
     title: 'logs.diagnosis.patterns.createGoggleOverlayCrash.title',
@@ -67,6 +67,26 @@ export const DIAGNOSIS_COPY: Record<string, DiagnosisCopyKeys> = {
     title: 'logs.diagnosis.patterns.javafmlLanguageProvider.title',
     explanation: 'logs.diagnosis.patterns.javafmlLanguageProvider.explanation',
     recommendation: 'logs.diagnosis.patterns.javafmlLanguageProvider.recommendation',
+  },
+  'no-graphics-backend': {
+    title: 'logs.diagnosis.patterns.noGraphicsBackend.title',
+    explanation: 'logs.diagnosis.patterns.noGraphicsBackend.explanation',
+    recommendation: 'logs.diagnosis.patterns.noGraphicsBackend.recommendation',
+  },
+  'opengl-failed-mod-needs-it': {
+    title: 'logs.diagnosis.patterns.openglFailedModNeedsIt.title',
+    explanation: 'logs.diagnosis.patterns.openglFailedModNeedsIt.explanation',
+    recommendation: 'logs.diagnosis.patterns.openglFailedModNeedsIt.recommendation',
+  },
+  'mod-needs-opengl': {
+    title: 'logs.diagnosis.patterns.modNeedsOpengl.title',
+    explanation: 'logs.diagnosis.patterns.modNeedsOpengl.explanation',
+    recommendation: 'logs.diagnosis.patterns.modNeedsOpengl.recommendation',
+  },
+  'vulkan-device-lost': {
+    title: 'logs.diagnosis.patterns.vulkanDeviceLost.title',
+    explanation: 'logs.diagnosis.patterns.vulkanDeviceLost.explanation',
+    recommendation: 'logs.diagnosis.patterns.vulkanDeviceLost.recommendation',
   },
   'forge-duplicate-mods': {
     title: 'logs.diagnosis.patterns.forgeDuplicateMods.title',

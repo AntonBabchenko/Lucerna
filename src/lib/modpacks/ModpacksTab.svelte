@@ -4,6 +4,7 @@
   import { commands } from '$lib/ipc/bindings';
   import { formatError } from '$lib/ipc/format-error';
   import type {
+    FriendTarget,
     InstanceWithStatus,
     ModpackHit,
     ModpackSummary,
@@ -13,6 +14,7 @@
   import { open as openFile } from '@tauri-apps/plugin-dialog';
   import { droppedModpack, modpacksActive, modpacksNav } from '$lib/settings/state.svelte';
   import ImportFromUrlDialog from './ImportFromUrlDialog.svelte';
+  import FriendSetDialog from '$lib/friend/FriendSetDialog.svelte';
   import ImportPickerDialog from './ImportPickerDialog.svelte';
   import ImportedView from './ImportedView.svelte';
   import ModpackBrowseView from './ModpackBrowseView.svelte';
@@ -134,6 +136,16 @@
   // Picker / progress / drawer state machine.
   let summary = $state<ModpackSummary | null>(null);
   let error = $state<string | null>(null);
+  // A friend's file whose set is already here: it updates that instance, unless
+  // the user wants a separate one, which goes on to the picker.
+  let friendSet = $state<{
+    path: string;
+    summary: ModpackSummary;
+    targets: FriendTarget[];
+    unreadable: string[];
+  } | null>(null);
+  // Instances that could not be checked: the picker below may make a second copy.
+  let friendUnreadable = $state<string[]>([]);
   let drawerHit = $state<ModpackHit | null>(null);
   // MC version filter the user had in the toolbar when they clicked the
   // card. Null = no filter → drawer lists every version of the pack.
@@ -155,12 +167,27 @@
 
   async function inspect(path: string) {
     error = null;
+    friendUnreadable = [];
     try {
       const r = await commands.modpackInspect(path);
       if (r.status === 'ok') {
         // Stash the path on the summary so confirmImport can use it
         // without re-prompting the user.
-        summary = { ...r.data, _path: path } as ModpackSummary & { _path: string };
+        const read = { ...r.data, _path: path } as ModpackSummary & { _path: string };
+        if (r.data.share) {
+          const found = await commands.friendFindTargets(path);
+          if (found.status === 'error') {
+            error = formatError(found.error);
+            return;
+          }
+          const { targets, unreadable } = found.data;
+          if (targets.length > 0) {
+            friendSet = { path, summary: read, targets, unreadable };
+            return;
+          }
+          friendUnreadable = unreadable;
+        }
+        summary = read;
       } else {
         error = formatError(r.error);
       }
@@ -362,6 +389,15 @@
         </div>
       {/if}
 
+      {#if friendUnreadable.length > 0}
+        <p
+          class="m-4 p-3 bg-warning-bg border border-warning-text/30 rounded text-sm text-warning-text"
+          data-testid="friend-unreadable"
+        >
+          {$t('friend.update.unreadable', { names: friendUnreadable.join(', ') })}
+        </p>
+      {/if}
+
       {#if browseEverActive}
         <div class:hidden={activeSub !== 'browse'}>
           <ModpackBrowseView
@@ -405,6 +441,25 @@
 
 {#if summary}
   <ImportPickerDialog {summary} onCancel={() => (summary = null)} onConfirm={confirmImport} />
+{/if}
+
+{#if friendSet}
+  {@const set = friendSet}
+  <FriendSetDialog
+    path={set.path}
+    targets={set.targets}
+    unreadable={set.unreadable}
+    onCancel={() => (friendSet = null)}
+    onSeparate={() => {
+      summary = set.summary;
+      friendSet = null;
+    }}
+    onUpdated={(id) => {
+      friendSet = null;
+      onListChanged?.();
+      onInstanceCreated(id);
+    }}
+  />
 {/if}
 
 {#if urlDialogOpen}

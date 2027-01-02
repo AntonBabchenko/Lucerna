@@ -1,7 +1,7 @@
 //! Tauri command wrappers for the screenshots module.
 
+use crate::platform::opener::OpenerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
-use tauri_plugin_opener::OpenerExt;
 
 #[tauri::command]
 #[specta::specta]

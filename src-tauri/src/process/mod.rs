@@ -4,10 +4,24 @@
 //! `docs/PRINCIPLES.md` Appendix A. Enforced by the structural test
 //! `tests/structural_no_raw_spawn.rs`.
 
+#[cfg(target_os = "linux")]
+mod child_env;
 pub mod registry;
+#[cfg(windows)]
+pub mod restricted;
 
 use crate::error::{Error, Result};
 use std::path::{Path, PathBuf};
+
+/// Every program started here is the user's or the system's, not a part of the
+/// launcher, so it gets the environment of the user's session: see
+/// `child_env`. Nothing to do outside Linux.
+fn clean_env(cmd: &mut std::process::Command) {
+    #[cfg(target_os = "linux")]
+    child_env::clean(cmd);
+    #[cfg(not(target_os = "linux"))]
+    let _ = cmd;
+}
 
 /// Run a Java processor: `java -cp <classpath> <main_class> <args...>`,
 /// wait for it, and map a spawn failure or non-zero exit to
@@ -39,6 +53,7 @@ pub async fn run_java_processor(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    clean_env(cmd.as_std_mut());
     cmd.arg("-cp").arg(&cp);
     cmd.arg(main_class);
     cmd.args(args);
@@ -81,6 +96,7 @@ pub async fn install_server(
     loader_label: &str,
 ) -> Result<()> {
     let mut cmd = tokio::process::Command::new(java_bin);
+    clean_env(cmd.as_std_mut());
     cmd.arg("-jar")
         .arg(installer_jar)
         .arg("--installServer")
@@ -134,6 +150,7 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(pipe: Option<R>) -> std::i
 /// decides what the answer means (`java::verdict`).
 pub async fn probe_java(console_exe: &Path) -> std::result::Result<String, String> {
     let mut cmd = tokio::process::Command::new(console_exe);
+    clean_env(cmd.as_std_mut());
     cmd.args(["-XshowSettings:properties", "-version"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -193,6 +210,8 @@ pub fn spawn_minecraft(
     log_stderr: std::fs::File,
 ) -> Result<tokio::process::Child> {
     let mut cmd = tokio::process::Command::new(java_path);
+    // Before `extra_env`, which adds what this game should have.
+    clean_env(cmd.as_std_mut());
     cmd.args(argv)
         .current_dir(game_dir)
         .envs(extra_env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
@@ -210,6 +229,52 @@ pub fn spawn_minecraft(
     })
 }
 
+/// A started game, with or without limited file access.
+pub enum GameChild {
+    Plain(tokio::process::Child),
+    #[cfg(windows)]
+    Limited(restricted::RestrictedChild),
+}
+
+impl GameChild {
+    pub fn id(&self) -> Option<u32> {
+        match self {
+            Self::Plain(child) => child.id(),
+            #[cfg(windows)]
+            Self::Limited(child) => Some(child.id()),
+        }
+    }
+
+    /// The exit code, or `None` when the system gave none.
+    pub async fn wait(&mut self) -> Option<i32> {
+        match self {
+            Self::Plain(child) => child.wait().await.ok().and_then(|st| st.code()),
+            #[cfg(windows)]
+            Self::Limited(child) => child.wait().await,
+        }
+    }
+}
+
+/// [`spawn_minecraft`] with a token that Windows refuses the user's files to
+/// (`crate::isolation`). `env` is the whole environment.
+#[cfg(windows)]
+pub fn spawn_minecraft_limited(
+    token: &crate::platform::win_access::token::LimitedToken,
+    java_path: &Path,
+    argv: &[String],
+    game_dir: &Path,
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    log_stdout: &std::fs::File,
+    log_stderr: &std::fs::File,
+) -> Result<restricted::RestrictedChild> {
+    restricted::spawn(
+        token, java_path, argv, game_dir, env, log_stdout, log_stderr,
+    )
+    .map_err(|e| Error::JavaSpawn {
+        details: format!("spawn {} with limits: {e}", java_path.display()),
+    })
+}
+
 /// Spawn a long-lived server JVM. stdin is PIPED (console command channel),
 /// stdout+stderr are PIPED (the caller spawns reader tasks to tee them to a
 /// log file and emit line events). Unlike `spawn_minecraft`, stdin is NOT
@@ -221,6 +286,7 @@ pub fn spawn_server(
     work_dir: &Path,
 ) -> Result<tokio::process::Child> {
     let mut cmd = tokio::process::Command::new(java_bin);
+    clean_env(cmd.as_std_mut());
     cmd.args(argv)
         .current_dir(work_dir)
         .stdin(std::process::Stdio::piped())
@@ -285,44 +351,50 @@ pub fn spawn_installer(installer: &Path) -> Result<()> {
 }
 
 /// Relaunch the just-replaced AppImage at `appimage` AFTER this process exits.
-/// A detached `sh` polls until our PID disappears, then `exec`s the new file.
-/// Waiting matters: the single-instance guard (tauri-plugin-single-instance)
-/// would otherwise make the freshly launched instance focus the still-running
-/// old one and exit, instead of starting the new build.
-///
-/// Injection: the new-AppImage path is passed via the `LUCERNA_NEW_APPIMAGE`
-/// environment variable and expanded as a quoted `exec "$LUCERNA_NEW_APPIMAGE"`,
-/// so a path with spaces or shell metacharacters cannot break out. The only
-/// value interpolated into the script text is our own PID — a decimal `u32`
-/// with no metacharacters, and not attacker-influenced.
-///
-/// The child is detached (`process_group(0)`, stdio nulled) so it survives our
-/// imminent exit, which reparents it to init. Linux-only — in-app self-update
-/// on other Unix targets is not supported.
+/// Linux-only — in-app self-update on other Unix targets is not supported.
 #[cfg(target_os = "linux")]
 pub fn spawn_appimage_relaunch(appimage: &Path) -> Result<()> {
+    spawn_relaunch(appimage, &[]).map_err(|e| Error::UpdateInstallFailed {
+        details: format!("relaunch spawn {}: {e}", appimage.display()),
+    })
+}
+
+/// Start `program` once this process has exited. A detached `sh` polls until our
+/// PID disappears, then `exec`s it. Waiting matters: the single-instance guard
+/// (tauri-plugin-single-instance) would otherwise make the new instance focus
+/// the still-running old one and exit.
+///
+/// The child is detached (`process_group(0)`, stdio nulled) so it survives our
+/// imminent exit, which reparents it to init.
+#[cfg(target_os = "linux")]
+pub fn spawn_relaunch(program: &Path, args: &[std::ffi::OsString]) -> std::io::Result<()> {
     use std::os::unix::process::CommandExt;
     use std::process::Stdio;
-    let pid = std::process::id();
-    let script = format!(
-        "while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; exec \"$LUCERNA_NEW_APPIMAGE\""
-    );
-    std::process::Command::new("sh")
-        .arg("-c")
-        .arg(&script)
-        .env("LUCERNA_NEW_APPIMAGE", appimage)
+    relaunch_command(std::process::id(), program, args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0)
         .spawn()
-        // Drop the Child: it is detached (own process group), and our process
-        // exits right after — wait() would never run, and the shell reparents
-        // to init rather than becoming our zombie.
+        // Drop the Child: our process exits right after — wait() would never
+        // run, and the shell reparents to init rather than becoming our zombie.
         .map(|_child| ())
-        .map_err(|e| Error::UpdateInstallFailed {
-            details: format!("relaunch spawn {}: {e}", appimage.display()),
-        })
+}
+
+/// Injection: `program` and `args` reach the script as positional parameters,
+/// expanded as a quoted `"$@"`, so spaces or shell metacharacters cannot break
+/// out. The only value in the script text is a PID, a decimal `u32`.
+#[cfg(target_os = "linux")]
+fn relaunch_command(
+    pid: u32,
+    program: &Path,
+    args: &[std::ffi::OsString],
+) -> std::process::Command {
+    let script = format!("while kill -0 {pid} 2>/dev/null; do sleep 0.2; done; exec \"$@\"");
+    let mut cmd = std::process::Command::new("sh");
+    clean_env(&mut cmd);
+    cmd.arg("-c").arg(script).arg("sh").arg(program).args(args);
+    cmd
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -330,6 +402,67 @@ pub fn spawn_appimage_relaunch(appimage: &Path) -> Result<()> {
     Err(Error::UpdateInstallFailed {
         details: format!("AppImage relaunch is Linux-only ({})", appimage.display()),
     })
+}
+
+/// Hand `target` (a folder or an `https://` address) to the desktop, from
+/// inside an AppImage: `xdg-open`, then `gio open`, each with the session's
+/// own environment. Everywhere else `platform::opener` leaves this to the
+/// opener plugin, which cannot change the environment.
+///
+/// Waits a moment for the answer: both programs report a missing handler by
+/// their exit code, and it is the only sign there is. One that is still running
+/// after that is showing the target.
+#[cfg(target_os = "linux")]
+pub fn open_with_desktop(target: &std::ffi::OsStr) -> std::io::Result<()> {
+    open_with(&[("xdg-open", &[]), ("gio", &["open"])], target)
+}
+
+#[cfg(target_os = "linux")]
+fn open_with(openers: &[(&str, &[&str])], target: &std::ffi::OsStr) -> std::io::Result<()> {
+    use std::process::Stdio;
+    const ANSWER_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
+
+    let mut failures = Vec::new();
+    for (program, args) in openers {
+        let mut cmd = std::process::Command::new(program);
+        clean_env(&mut cmd);
+        cmd.args(*args)
+            .arg(target)
+            // Ours is the AppImage's mount, which could not be unmounted while
+            // a browser started from here keeps it as its own.
+            .current_dir("/")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        let mut child = match cmd.spawn() {
+            Ok(child) => child,
+            Err(e) => {
+                failures.push(format!("{program}: {e}"));
+                continue;
+            }
+        };
+        let started = std::time::Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => {
+                    failures.push(format!("{program}: {status}"));
+                    break;
+                }
+                Ok(None) if started.elapsed() >= ANSWER_WITHIN => {
+                    // Collect it when it ends, or it stays a zombie.
+                    std::thread::spawn(move || child.wait());
+                    return Ok(());
+                }
+                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+                Err(e) => {
+                    failures.push(format!("{program}: {e}"));
+                    break;
+                }
+            }
+        }
+    }
+    Err(std::io::Error::other(failures.join("; ")))
 }
 
 /// Terminate `pid` and its child processes via `taskkill`. Best-effort: a
@@ -344,26 +477,22 @@ pub fn taskkill_tree(pid: u32) {
         .status();
 }
 
-/// Parse private (RFC1918) IPv4 addresses out of `ipconfig` output. `ipconfig`
-/// labels are localized, so we extract IPv4 tokens and filter by range — not by
-/// label. Drops loopback (127.) and link-local (169.254.). De-duped, order-
-/// preserved. Pure (testable); the OS call lives in `local_ipv4_addresses`.
+/// Parse this computer's private (RFC1918) IPv4 addresses out of `ipconfig`
+/// output. `ipconfig` labels are localized, so an address is told from the
+/// others by what follows it: a computer's own address is always followed by its
+/// subnet mask, a gateway's never is. Drops loopback (127.) and link-local
+/// (169.254.). De-duped, order-preserved. Pure (testable); the OS call lives in
+/// `local_ipv4_addresses`.
 pub fn parse_lan_ipv4(text: &str) -> Vec<String> {
+    let addresses: Vec<std::net::Ipv4Addr> = text
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .filter_map(|token| token.parse().ok())
+        .collect();
     let mut out: Vec<String> = Vec::new();
-    for tok in text.split(|c: char| !(c.is_ascii_digit() || c == '.')) {
-        let parts: Vec<&str> = tok.split('.').collect();
-        if parts.len() != 4 {
-            continue;
-        }
-        let octets: Option<Vec<u8>> = parts.iter().map(|p| p.parse::<u8>().ok()).collect();
-        let Some(o) = octets else { continue };
-        let is_private = o[0] == 10
-            || (o[0] == 172 && (16..=31).contains(&o[1]))
-            || (o[0] == 192 && o[1] == 168);
-        let is_loopback = o[0] == 127;
-        let is_link_local = o[0] == 169 && o[1] == 254;
-        if is_private && !is_loopback && !is_link_local {
-            let s = format!("{}.{}.{}.{}", o[0], o[1], o[2], o[3]);
+    for pair in addresses.windows(2) {
+        let (own, mask) = (pair[0], pair[1]);
+        if own.is_private() && mask.octets()[0] == 255 {
+            let s = own.to_string();
             if !out.contains(&s) {
                 out.push(s);
             }
@@ -591,6 +720,55 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_relaunch_waits_and_passes_awkward_words_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = dir.path().join("My $Games 'x' \"y\".AppImage");
+        let out = dir.path().join("out");
+        std::fs::write(&program, "#!/bin/sh\nprintf '%s|' \"$@\" > \"$OUT\"\n").unwrap();
+        crate::platform::set_executable(&program).unwrap();
+
+        let mut old_run = std::process::Command::new("sleep")
+            .arg("0.6")
+            .spawn()
+            .unwrap();
+        let pid = old_run.id();
+        let args = ["--launch".into(), "a b;$(id)".into()];
+        let mut relaunch = relaunch_command(pid, &program, &args)
+            .env("OUT", &out)
+            .spawn()
+            .unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        assert!(!out.exists(), "started while the old run was alive");
+        old_run.wait().unwrap();
+        assert!(relaunch.wait().unwrap().success());
+        assert_eq!(
+            std::fs::read_to_string(&out).unwrap(),
+            "--launch|a b;$(id)|"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_next_opener_is_tried_and_a_total_failure_is_said() {
+        let target = std::ffi::OsStr::new("/");
+        open_with(
+            &[
+                ("lucerna-no-such-opener", &[]),
+                ("false", &[]),
+                ("true", &[]),
+            ],
+            target,
+        )
+        .expect("the third one works");
+        let err = open_with(&[("lucerna-no-such-opener", &[]), ("false", &[])], target)
+            .expect_err("nothing opened it");
+        let text = err.to_string();
+        assert!(text.contains("lucerna-no-such-opener: "), "{text}");
+        assert!(text.contains("false: exit status: 1"), "{text}");
+    }
+
     #[test]
     fn spawn_server_missing_binary_errors() {
         let dir = tempdir().unwrap();
@@ -614,8 +792,11 @@ Windows IP Configuration
    Subnet Mask . . . . . . . . . . . : 255.255.255.0
 Ethernet adapter Ethernet:
    IPv4 Address. . . . . . . . . . . : 10.0.0.5
+   Subnet Mask . . . . . . . . . . . : 255.0.0.0
    Autoconfiguration IPv4 Address. . : 169.254.13.7
+   Subnet Mask . . . . . . . . . . . : 255.255.0.0
    IPv4 Address. . . . . . . . . . . : 127.0.0.1
+   Subnet Mask . . . . . . . . . . . : 255.0.0.0
    Default Gateway . . . . . . . . . : 192.168.1.1
 ";
         let got = super::parse_lan_ipv4(sample);
@@ -623,14 +804,14 @@ Ethernet adapter Ethernet:
         assert!(got.contains(&"10.0.0.5".to_string()));
         assert!(!got.iter().any(|a| a == "169.254.13.7"), "drop link-local");
         assert!(!got.iter().any(|a| a == "127.0.0.1"), "drop loopback");
-        // Gateway is also private (192.168.1.1) — acceptable to include; the
-        // important negatives are loopback + link-local. De-duped.
+        // The router is another device: a server there is not on this computer.
+        assert!(!got.iter().any(|a| a == "192.168.1.1"), "drop the gateway");
     }
 
     #[test]
     fn parse_lan_ipv4_dedupes_and_empty_on_none() {
         assert!(super::parse_lan_ipv4("no addresses here").is_empty());
-        let dup = "10.1.2.3 ... 10.1.2.3";
+        let dup = "10.1.2.3 255.0.0.0 10.1.2.3 255.0.0.0";
         assert_eq!(super::parse_lan_ipv4(dup), vec!["10.1.2.3".to_string()]);
     }
 

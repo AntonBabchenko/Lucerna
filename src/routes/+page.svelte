@@ -6,6 +6,7 @@
     type CrashReport,
     type Error as IpcError,
     type InstanceWithStatus,
+    type IsolationProblem,
     type JavaOrigin,
     type OptimisePlan,
   } from '$lib/ipc/bindings';
@@ -59,6 +60,7 @@
   import OverviewTab from '$lib/overview/OverviewTab.svelte';
   import { classifyExit } from '$lib/overview/exit-status';
   import ExportPackDialog from '$lib/modpacks/ExportPackDialog.svelte';
+  import PlayWithFriendDialog from '$lib/friend/PlayWithFriendDialog.svelte';
   import LauncherImportDialog from '$lib/instances/import/LauncherImportDialog.svelte';
   import ModpacksTab from '$lib/modpacks/ModpacksTab.svelte';
   import ModpacksModal from '$lib/modpacks/ModpacksModal.svelte';
@@ -95,12 +97,22 @@
   import type { ReasonLine } from '$lib/format/reason-lines';
   import { warningLines } from '$lib/launch/pre-launch-warning';
   import ConfirmDialog from '$lib/ui/ConfirmDialog.svelte';
-  import type { AppFile, PreflightReport, QuickPlay, SignInNotRenewed } from '$lib/ipc/bindings';
+  import type {
+    AppFile,
+    JavaNotice,
+    JavaNoticeOwner,
+    PreflightReport,
+    QuickPlay,
+    SignInNotRenewed,
+  } from '$lib/ipc/bindings';
   import { listen } from '@tauri-apps/api/event';
   import { dispatchIntent } from '$lib/launch/intent';
   import CreateShortcutDialog from '$lib/instances/CreateShortcutDialog.svelte';
   import { classifySignInError } from '$lib/accounts/sign-in-error';
   import { signInNotRenewedToast } from '$lib/accounts/sign-in-not-renewed';
+  import { firstTimeSaid, javaNoticeToast } from '$lib/java/java-notice';
+  import { prepareLaunch } from '$lib/launch/prepare';
+  import LaunchRefusedDialog from '$lib/launch/LaunchRefusedDialog.svelte';
   import { quickPlayDisabledKey } from '$lib/worlds/quick-play-gating';
   import { sweepPings, type PingState } from '$lib/worlds/server-ping';
   import { createQuickWorlds } from '$lib/worlds/quick-worlds.svelte';
@@ -169,6 +181,7 @@
   import DataMoveHost from '$lib/settings/DataMoveHost.svelte';
   import ModOpsHost from '$lib/mods/ops/ModOpsHost.svelte';
   import ManualDownloadsHost from '$lib/modpacks/manual/ManualDownloadsHost.svelte';
+  import BisectHost from '$lib/bisect/BisectHost.svelte';
   import CloseConfirmHost from '$lib/close/CloseConfirmHost.svelte';
   import { nativeCloseLabels } from '$lib/close/close-copy';
   import { trayLabels, trayRefusalKey } from '$lib/tray/tray-copy';
@@ -330,6 +343,11 @@
   // the sidebar row menu exports instances other than the active one.
   let exportTargetId = $state<string | null>(null);
   const exportTarget = $derived(instances.find((i) => i.id === exportTargetId) ?? null);
+  // Instance the «Play with a friend» window is open for (null = closed).
+  let friendTargetId = $state<string | null>(null);
+  const friendTarget = $derived(instances.find((i) => i.id === friendTargetId) ?? null);
+  // The Overview card counts changes since the last file again when this moves.
+  let friendRefresh = $state(0);
 
   // Per-instance Overview stats (installed-mod counts, incompatible count,
   // playtime, pack-missing mods) live in a dedicated rune composable. The page
@@ -486,6 +504,7 @@
   let exitUnlisten: (() => void) | null = null;
   let syncExitUnlisten: (() => void) | null = null;
   let signInNotRenewedUnlisten: (() => void) | null = null;
+  let javaNoticedUnlisten: (() => void) | null = null;
   let modInstalledUnlisten: (() => void) | null = null;
   let modUninstalledUnlisten: (() => void) | null = null;
   let modToggleUnlisten: (() => void) | null = null;
@@ -856,6 +875,7 @@
       screenshotsGalleryOpen ||
       settingsOpen.value !== null ||
       exportTargetId !== null ||
+      friendTargetId !== null ||
       msSigningIn;
     // Read compact state non-reactively (matches the activeInstance effect's
     // untrack idiom above): we react to overlays opening, not to our own
@@ -996,6 +1016,49 @@
     }
   }
 
+  // Apply any repairs the user queued while a game was running (its files were
+  // locked), unless another one still runs. A repair can settle the log's
+  // diagnosis, so read it again once they are through.
+  function applyDeferredRepairs() {
+    void drainDeferredRepairs().then((repaired) => {
+      const active = activeInstance?.id;
+      if (active !== undefined && repaired.includes(active)) void refreshDiagnosis(active);
+    });
+  }
+
+  function showJavaNotice(notice: JavaNotice, owner: JavaNoticeOwner) {
+    if (!firstTimeSaid(notice)) return;
+    const tr = get(t);
+    const toast = javaNoticeToast(notice);
+    const title = tr(toast.titleKey, toast.params);
+    const lines = [
+      ...toast.lineKeys.map((key) => tr(key, toast.params)),
+      ...(toast.cause ? [formatError(toast.cause)] : []),
+    ];
+    if (toast.settings) {
+      pushActionToast(
+        'warning',
+        title,
+        { label: tr('launch.java.openSettings'), run: () => openJavaSettings(owner) },
+        lines,
+      );
+    } else {
+      pushWarning(title, lines);
+    }
+  }
+
+  // Where the Java of whoever started on it is chosen.
+  function openJavaSettings(owner: JavaNoticeOwner) {
+    if (owner.kind === 'server') {
+      serversUi.setMode('servers');
+      serversUi.selectServer(owner.id);
+      serversUi.activeTab = 'settings';
+      return;
+    }
+    requestInstanceSettings(owner.id, 'java');
+    if (owner.id !== activeInstance?.id) void onSelectInstance(owner.id);
+  }
+
   // Keep the compact strip's height synced to its live content (status row
   // appearing/disappearing, etc.). Separate from the async onMount below so
   // Svelte actually uses the returned disposer for cleanup.
@@ -1036,6 +1099,7 @@
   // Each also re-runs the page pre-flight: its report feeds the Overview, and a
   // pre-flight is not a listing call (the no-relist pin below still holds).
   const debouncedModSetStats = debounceTrailing(() => {
+    friendRefresh++;
     pagePreflight.invalidate();
     void stats.refreshInstalledStats(activeInstance?.id ?? null);
     void stats.refreshIncompatible(activeInstance?.id ?? null, instances, { force: true });
@@ -1044,6 +1108,7 @@
     void stats.refreshUpdateCount(activeInstance?.id ?? null);
   }, 150);
   const debouncedModToggleStats = debounceTrailing(() => {
+    friendRefresh++;
     pagePreflight.invalidate();
     void stats.refreshInstalledStats(activeInstance?.id ?? null);
     void stats.refreshIncompatible(activeInstance?.id ?? null, instances, { force: true });
@@ -1066,6 +1131,7 @@
   // change, re-arms the marker and re-emits, for as long as the writer runs.
   // `tests/external-change-no-relist.test.ts` pins this.
   const debouncedExternalChangeStats = debounceTrailing(() => {
+    friendRefresh++;
     pagePreflight.invalidate();
     void stats.refreshIncompatible(activeInstance?.id ?? null, instances, { force: true });
   }, 150);
@@ -1171,8 +1237,9 @@
       .listen((event) => {
         const id = event.payload.instance_id;
         running.set(id, { pid: event.payload.pid, version_id: event.payload.version_id });
-        // A fresh spawn supersedes any prior exit status for THIS instance.
-        exited.delete(id);
+        // A fresh spawn supersedes any prior exit status for THIS instance. A test launch
+        // of a mod search is not one: the crash it looks into stays on screen.
+        if (!event.payload.trial) exited.delete(id);
       })
       .then((u) => {
         spawnUnlisten = u;
@@ -1258,14 +1325,19 @@
       .listen(async (event) => {
         const id = event.payload.instance_id;
         running.delete(id);
+        // The end of a test launch says nothing about the instance: no status, no
+        // crash, no new log. Only what waited for the files to be free goes on.
+        if (event.payload.trial) {
+          applyDeferredRepairs();
+          void refreshInstances();
+          return;
+        }
         exited.set(id, {
           code: event.payload.code,
           user_requested: event.payload.user_requested,
           log_path: event.payload.log_path,
         });
-        // Apply any repairs the user queued while the game was running (their
-        // files were locked); now the instance is free. Global drain.
-        void drainDeferredRepairs();
+        applyDeferredRepairs();
         // Instance list carries persisted per-instance status → always refresh.
         void refreshInstances();
 
@@ -1327,6 +1399,14 @@
         signInNotRenewedUnlisten = u;
       });
 
+    // A game or an own server started on a Java worth a word: one the user
+    // chose that may be vulnerable, or Lucerna's own that is not up to date.
+    events.javaNoticed
+      .listen(({ payload }) => showJavaNotice(payload.notice, payload.owner))
+      .then((u) => {
+        javaNoticedUnlisten = u;
+      });
+
     // Independent of settings — start these before the settings round-trip so
     // the MC version-manifest fetch and the account reads overlap it instead
     // of queueing behind it (cold start used to serialize 4 IPC hops before
@@ -1368,6 +1448,7 @@
     exitUnlisten?.();
     syncExitUnlisten?.();
     signInNotRenewedUnlisten?.();
+    javaNoticedUnlisten?.();
     modInstalledUnlisten?.();
     modUninstalledUnlisten?.();
     modToggleUnlisten?.();
@@ -1591,19 +1672,26 @@
     ask?.answer(choice);
   }
 
+  let launchRefused = $state<{ instanceId: string; problem: IsolationProblem } | null>(null);
+
   function answerGameClosed(closed: boolean) {
     const ask = gameClosedAsk;
     gameClosedAsk = null;
     ask?.answer(closed);
   }
 
-  // Every launch thunk's one IPC call: the launch, run again with the user's
-  // answer when settings sync stops it. `cancelled` = they backed out.
-  function launchSynced(
+  // Every launch thunk's one way to start the game: what it starts with is
+  // brought up to date once, then the launch itself, run again with the user's
+  // answer when settings sync stops it. `cancelled` = they backed out, or this
+  // was a second press while the first is still getting ready.
+  async function launchSynced(
     id: string,
     quickPlay: Parameters<typeof commands.launchInstance>[1],
   ): Promise<SyncLaunchOutcome> {
-    return launchWithSettingsSync({
+    const name = instances.find((i) => i.id === id)?.name ?? '';
+    const prepared = await prepareLaunch(id, name, get(t));
+    if (prepared === null) return { status: 'cancelled' };
+    const outcome = await launchWithSettingsSync({
       launch: (options) => commands.launchInstance(id, quickPlay, options),
       // One question at a time: a second launch (a shortcut while the first
       // asks) backs out instead of replacing the open question, whose launch
@@ -1621,6 +1709,17 @@
       stopSyncing: (kind) => commands.settingsSyncStop(id, kind),
       repair: (kind, how, confirmed) => commands.settingsSyncRepair(id, kind, how, confirmed),
     });
+    // A limit on file access that could not be kept: the dialog has the reason and
+    // the way to the setting, and there is no way around it (spec 2027-01-01 §1).
+    if (outcome.status === 'error' && outcome.error.kind === 'isolation') {
+      launchRefused = { instanceId: id, problem: outcome.error.problem };
+      return { status: 'cancelled' };
+    }
+    // Said only about a game that started: a failed launch has its own message.
+    if (outcome.status === 'ok' && prepared.java) {
+      showJavaNotice(prepared.java, { kind: 'instance', id });
+    }
+    return outcome;
   }
 
   // Shared launch path: used by the normal (no violations) flow AND by
@@ -2145,6 +2244,8 @@
               onPackUpdated={() => {
                 void refreshInstances();
               }}
+              {friendRefresh}
+              onPlayWithFriend={() => (friendTargetId = activeInstance?.id ?? null)}
               onNavInstalled={(filter) => (modBrowserNav.value = { view: 'installed', filter })}
               onNavBrowse={() => (modBrowserNav.value = { view: 'browse' })}
               onDismissError={(key) => {
@@ -2215,7 +2316,9 @@
     instanceName={activeInstance?.name ?? null}
     mcVersion={activeInstance?.mc_version ?? null}
     loader={activeInstance?.loader ?? null}
-    gameRunning={selectedRunning}
+    gameRunning={runningCount > 0}
+    crashed={selectedExited !== undefined && classifyExit(selectedExited).kind === 'crashed'}
+    hasEnabledMods={(stats.installedStatsFor(activeInstance?.id ?? null)?.enabled ?? 0) > 0}
   />
 
   {#if createInstanceOpen}
@@ -2295,6 +2398,8 @@
       }}
       onListChanged={() => {
         void refreshInstances();
+        // An update may have changed the mods of the instance that is shown.
+        debouncedModSetStats.call();
       }}
     />
   </ModpacksModal>
@@ -2424,6 +2529,17 @@
       onConfirm={() => answerGameClosed(true)}
     />
   {/if}
+  {#if launchRefused}
+    {@const refused = launchRefused}
+    <LaunchRefusedDialog
+      problem={refused.problem}
+      onClose={() => (launchRefused = null)}
+      onOpenSettings={() => {
+        launchRefused = null;
+        requestInstanceSettings(refused.instanceId, 'security');
+      }}
+    />
+  {/if}
   {#if launchWarningLines}
     <ConfirmDialog
       title={$t('launch.warning.title')}
@@ -2442,6 +2558,16 @@
         exportTargetId = null;
         void focusInstancePickerIfLost();
       }}
+    />
+  {/if}
+  {#if friendTarget}
+    <PlayWithFriendDialog
+      instance={friendTarget}
+      onClose={() => {
+        friendTargetId = null;
+        void focusInstancePickerIfLost();
+      }}
+      onSaved={() => friendRefresh++}
     />
   {/if}
   {#if optimiseOpen && optimisePlan && activeInstance}
@@ -2509,6 +2635,15 @@
   open={msSigningIn}
   onCancel={() => {
     msSigningIn = false;
+  }}
+/>
+<!-- The mod search: before ModOpsHost, whose question «Turn off» on a result asks. -->
+<BisectHost
+  activeInstanceId={activeInstance?.id ?? null}
+  instanceNameOf={(id) => instances.find((i) => i.id === id)?.name ?? null}
+  onOpenLogs={() => {
+    logsInitialPath = null;
+    logsOpen = true;
   }}
 />
 <!-- Guarded mod operations (dependents / requirements / unneeded-libraries questions). After

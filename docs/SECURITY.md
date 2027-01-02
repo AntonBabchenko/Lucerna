@@ -6,7 +6,7 @@ For vulnerability disclosure, see the short [`SECURITY.md`](../SECURITY.md) at t
 
 ## Part A — Reproducible builds and supply chain
 
-1. **Reproducible builds are a goal, not a release blocker.** The target: any third party can rebuild the binary from a tagged commit and get the same SHA256. Tauri has known sources of nondeterminism (embedded assets, bundle timestamps); these are documented as they are discovered and the gaps are closed over time. Until full reproducibility is achieved, the pipeline still ships — the gap is honest, not hidden. Three build inputs identify the build and are baked into it: `LUCERNA_BUILD_TAG`, `LUCERNA_BUILD_COMMIT` and `LUCERNA_BUILD_REPO` — the tag, commit and repository the release workflow ran for, shown in Settings → About. A rebuild must set the same three values to get the same binary.
+1. **Reproducible builds are a goal, not a release blocker.** The target: any third party can rebuild the binary from a tagged commit and get the same SHA256. Tauri has known sources of nondeterminism (embedded assets, bundle timestamps); these are documented as they are discovered and the gaps are closed over time. Until full reproducibility is achieved, the pipeline still ships — the gap is honest, not hidden. Three build inputs identify the build and are baked into it: `LUCERNA_BUILD_TAG`, `LUCERNA_BUILD_COMMIT` and `LUCERNA_BUILD_REPO` — the tag, commit and repository the release workflow ran for, shown in Settings → About. A rebuild must set the same three values to get the same binary. An Authenticode signature (Part B, item 3) changes the file, so a signed release can only be compared with a rebuild after the signature is removed.
 
 2. **All releases come from GitHub Actions, never local machines.** The release workflow is public; its logs and its inputs (the tagged commit, the lockfile, the cached dependencies) are public. **Status: implemented in `.github/workflows/release.yml`** — it builds every pushed `v*` tag on a GitHub-hosted runner, and has done so since `v0.9.0`. (The legacy `v0.1.0` tag predates this and was built locally.)
 
@@ -33,7 +33,7 @@ For vulnerability disclosure, see the short [`SECURITY.md`](../SECURITY.md) at t
 2. **GPG signing is optional and added later** if a maintainer chooses to publish a long-lived key. When that happens, the public key goes into a `KEYS` file at the repository root.
 
 3. **OS-level code signing when certificates exist:**
-   - Windows: an EV or OV code-signing certificate (without one, SmartScreen flags unsigned binaries). Status: not acquired yet.
+   - Windows: an Authenticode signature (without one, SmartScreen flags the binaries, and reputation starts from zero with every release). Status: **prepared, not active**. `release.yml` can sign through [SignPath Foundation](https://signpath.org), which signs open-source projects with its own certificate; it stays off until the project is accepted and the repository variable `SIGNPATH_SIGNING` is `true`. Signing comes before `SHA256SUMS` and cosign, because it changes the file. With signing on, a failed or refused signature stops the release. The policy is in [`CODE-SIGNING.md`](CODE-SIGNING.md).
    - macOS: Developer ID certificate + Apple notarization. Status: not acquired yet.
    - Linux: no OS-level signing scheme applies to the `.AppImage` / `.deb` / `.rpm` artifacts we publish; integrity rests on cosign + `SHA256SUMS`.
    - Until those certificates are acquired, Windows binaries ship unsigned at the OS level and SmartScreen warns on first run. macOS builds are **ad-hoc signed** (`codesign -s -`, asserted by a CI guard in `release.yml`) — enough to run, but not notarized, so Gatekeeper quarantines a downloaded copy until the user clears it with `xattr -dr com.apple.quarantine /Applications/Lucerna.app`. Every artifact on every platform is cosign-signed regardless; release notes link to verification instructions for `cosign` and `SHA256SUMS`.
@@ -65,11 +65,13 @@ The repository root contains a short [`SECURITY.md`](../SECURITY.md) with the co
 
 ## Part E — Bundled credentials
 
-1. **The CurseForge API key is embedded in release binaries, by necessity.** CurseForge's Eternal API requires an `x-api-key` header on every request; there is no anonymous access. Lucerna's official release binaries carry a CurseForge **application** key, injected at compile time from a GitHub Actions secret (`CURSEFORGE_API_KEY`) in `release.yml` and **never committed to the repository**. This mirrors how open-source launchers such as Prism ship CurseForge support.
+1. **The CurseForge API key is embedded in release binaries, by necessity.** CurseForge's Eternal API requires an `x-api-key` header on every request; there is no anonymous access, and its download host wants the same key. Lucerna's official release binaries carry a CurseForge **application** key, injected at compile time from a GitHub Actions secret (`CURSEFORGE_API_KEY`) in `release.yml` and **never committed to the repository**. This mirrors how open-source launchers such as Prism ship CurseForge support.
 
 2. **This key is extractable, and we say so.** Unlike a server-side secret, a key compiled into a distributed binary can be recovered by anyone who inspects it. It is therefore treated as an *application identity*, not a user secret: it is rate-limited per application (shared across release users) and can be rotated by the maintainer (which requires a new release). A user who prefers their own key can enter one in Settings → Integrations; a personal key takes precedence over the embedded one, so a user is never forced onto the shared key and can self-heal if the embedded key is ever revoked.
 
-3. **Self-built and forked binaries carry no key unless one is supplied.** Builds without the `LUCERNA_CURSEFORGE_API_KEY` env var set at compile time fall back to the manual key-entry flow — no key is hidden in source. See `CONTRIBUTING.md` for how a fork bakes in its own key.
+3. **Where the key goes.** Only to `api.curseforge.com` and `edge.forgecdn.net`, over HTTPS, in the `x-api-key` header, whichever key is in use. It is never put in a URL or a log, and never follows a redirect: an API answer that redirects to another origin is not followed, and a download that redirects is fetched from the new address without the key.
+
+4. **Self-built and forked binaries carry no key unless one is supplied.** Builds without the `LUCERNA_CURSEFORGE_API_KEY` env var set at compile time fall back to the manual key-entry flow — no key is hidden in source. See `CONTRIBUTING.md` for how a fork bakes in its own key.
 
 ## Part F — SFTP dependency and credential handling (own-server upload)
 
@@ -103,3 +105,27 @@ Desktop integration adds two ways for something outside the launcher to ask it t
 5. **Scope.** `curseforge://` and `modrinth://` are deliberately **not** claimed — those schemes belong to those vendors' own applications.
 
 6. **Shortcut contents are validated and escaped at creation time.** A shortcut's world folder and server address pass through the same validators the launch path uses (`worlds::fs::validate_segment`, `launch::quick_play::validate_server_address`) before the file is written, so a shortcut cannot encode an argument the launcher would refuse on double-click. Those validators reject whitespace and control characters but **not** quotes, so the argument encoder does not assume clean input: it follows the `CommandLineToArgvW` rules (quote the token, escape embedded `"` as `\"`, double backslash runs before a quote). Without that, a saved server address containing a quote would close its token early and the remainder would re-split into extra argv entries, launching with a corrupted target. Two tests pin it: one round-trips the argument vector through the parser, and one round-trips the *actual command-line string* through an OS-rule splitter and back into the parser.
+
+## Part H — Limited file access (Windows, beta)
+
+Mods are programs, and the game runs them with the user's own rights. An instance can be told to start the game with fewer (Settings tab → Security → "Limit file access", off by default). This part says what that covers, so that nobody relies on it for more.
+
+1. **What it covers.** A mod in such an instance cannot read or change files in the user's profile (browser passwords and sessions, documents, other programs' data, the launcher's own accounts and settings), read the memory of other programs, add or replace files in `mods/` (Sinytra Connector's cache `mods/.connector/` is the exception, and is deleted when the limit is turned off and never copied to a clone), change `instance.json`, or set itself to start with Windows.
+
+2. **What it does not cover.** A mod still has the Minecraft session it runs in, the network, the screen, the clipboard and the microphone. It can read files outside the profile that Windows lets every user read, and read and change the instance's own worlds and settings. With the data folder outside the profile it can read shared game files and may read other instances. Where the data folder gives full control to everyone, it can also change another limited instance, except its mods. The limit narrows what a malicious mod gets; it does not make one safe. The UI says so next to the switch.
+
+3. **How.** The game is started with `CreateProcessAsUserW` and a token made by `CreateRestrictedToken`: Low integrity, administrators disabled, privileges removed, and a list of restricting SIDs. Windows then checks every access twice, as the user and as one of those SIDs, and both must pass. Two SIDs are Lucerna's own: one for shared game files (read only), one for the instance (its own `.minecraft`). They name no account. The environment the game gets is an allowlist, and its home and temporary folders are inside the instance. No driver, service or helper process is involved.
+
+4. **No start without proof.** Before each start, one thread takes on the token and tries: what the game needs must work, and reading a test file in the profile, writing to `mods/` and `instance.json`, and planting a link must be refused. If anything differs, or cannot be tried, the game does not start and the reason is shown. There is no "start anyway".
+
+5. **Changed access rights can be undone.** Entries are added to folders of the instance, to shared game files, to allowed extra folders, and, without touching what is below them, to the parent folders Java has to list, in the profile too. Each is written to `file-access.json` in the launcher's folder in the profile before it is made. Two things are not recorded, because they only bring a file back to its folder's rule: inside the instance, and for files directly in the data folder, inheritance that was switched off for a single file is switched on again, and an integrity label an allowed folder had of its own is gone after the limit is turned off. Turning the limit off, deleting the instance, moving the data folder and uninstalling (also when the data is kept) remove them by that record. Only Lucerna's own entries are removed: what the user or another program changed since stays. What could not be removed is named and tried again at the next start of the launcher.
+
+6. **Extra folders.** The user can allow folders one by one, for reading only unless they choose otherwise. Drive roots, the profile, `AppData`, Windows, installed programs, the launcher's program folder and its data are refused, and so is any folder that contains them.
+
+7. **Java.** Lucerna runs a chosen Java with full rights to learn its version. A Java in a place that a limited game may change is therefore refused, before it is run.
+
+8. **Data that leaves the instance.** Settings sync and world moves still work from a limited instance. They carry files the game could write: options, hotbars, the server list, worlds. Datapacks in a moved world run inside the game it is moved to. A clone starts without the limit, and its dialog says so.
+
+9. **Older launchers.** A Lucerna from before this feature does not know the setting and starts the game without the limit.
+
+10. **Guards.** `structural_no_raw_spawn.rs` keeps `CreateProcessAsUserW` in its one place, and `structural_platform_chokepoint.rs` keeps the Windows security calls in `platform::`.

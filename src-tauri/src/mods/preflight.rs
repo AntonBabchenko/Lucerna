@@ -1627,8 +1627,41 @@ impl ParsedInstance {
 /// Would `row`, switched on, answer for `dep_id`? The same three routes
 /// [`ProviderIndex::is_provided`] accepts: an own id, an embedded (JIJ) id, or an
 /// umbrella alias of either.
-fn row_provides(row: &ParsedRow, dep_id: &str) -> bool {
+pub(crate) fn row_provides(row: &ParsedRow, dep_id: &str) -> bool {
     ids_provide(&provided_ids(row), dep_id)
+}
+
+/// Does `row` alone answer `dep`: does it provide the id, in a version inside
+/// the declared range? An unknown version satisfies, as in [`resolve`].
+pub(crate) fn row_satisfies(
+    row: &ParsedRow,
+    dep: &DeclaredDep,
+    loader: LoaderKind,
+    era: DescriptorEra,
+) -> bool {
+    if !row_provides(row, &dep.dep_id) {
+        return false;
+    }
+    let jij: Vec<(String, Option<String>)> = row
+        .jij_provided
+        .iter()
+        .map(|p| (p.mod_id.clone(), p.version.clone()))
+        .collect();
+    let index = ProviderIndex::build(std::slice::from_ref(&row.parsed), &jij, loader, era);
+    match index.get(&dep.dep_id) {
+        Some(Some(version)) => satisfies(version, &dep.range, dep.family) != Satisfaction::Violated,
+        _ => true,
+    }
+}
+
+/// The canonical ids `row` declares itself, without its embedded libraries.
+pub(crate) fn own_ids(row: &ParsedRow) -> HashSet<String> {
+    row.parsed
+        .manifest
+        .provided
+        .iter()
+        .map(|p| canon_id(&p.mod_id))
+        .collect()
 }
 
 /// The canonical ids `row`, switched on, answers for: its own and its embedded
@@ -1817,15 +1850,27 @@ pub async fn parse_instance(
     mc: &str,
     loader_version: Option<&str>,
 ) -> crate::error::Result<ParsedInstance> {
+    let installed = crate::mods::installed::list(root).await?;
+    let mods_dir = crate::mods::installed::mods_dir(root);
+    Ok(parse_rows(&mods_dir, installed, cache_path, loader, mc, loader_version).await)
+}
+
+/// [`parse_instance`] for any folder of mods and the rows that describe it: an own
+/// server's folder is read by the very same reader as a profile's.
+pub async fn parse_rows(
+    mods_dir: &std::path::Path,
+    installed: Vec<InstalledMod>,
+    cache_path: Option<&std::path::Path>,
+    loader: LoaderKind,
+    mc: &str,
+    loader_version: Option<&str>,
+) -> ParsedInstance {
     use crate::mods::jar_scan_cache::ScanCache;
 
     // Which descriptor this instance's loader actually opens. Decided by the
     // instance's MC version, never by which files a jar happens to ship.
     let era = crate::mods::local::descriptor_era(mc);
     let want_legacy = era == DescriptorEra::Legacy;
-
-    let installed = crate::mods::installed::list(root).await?;
-    let mods_dir = crate::mods::installed::mods_dir(root);
 
     // One read of a small JSON for the whole scan, then a map lookup per jar —
     // the shape `l10n::coverage::scan_instance` uses.
@@ -1834,7 +1879,7 @@ pub async fn parse_instance(
     let mut rows = Vec::new();
     let mut unreadable = Vec::new();
     for m in installed {
-        let Some(scan) = scan_row(&mods_dir, &m, &cached, want_legacy, &mut fresh).await else {
+        let Some(scan) = scan_row(mods_dir, &m, &cached, want_legacy, &mut fresh).await else {
             // Skipped, never fatal — one bad jar must not fail the whole scan —
             // and recorded, so nobody reads the silence as "declares nothing".
             unreadable.push(m);
@@ -1871,14 +1916,14 @@ pub async fn parse_instance(
         }
     }
 
-    Ok(ParsedInstance {
+    ParsedInstance {
         rows,
         unreadable,
         loader,
         era,
         mc: mc.to_string(),
         loader_version: loader_version.map(str::to_string),
-    })
+    }
 }
 
 /// The testable core of the `instance_dependency_preflight` Tauri command.
@@ -3399,6 +3444,7 @@ mod tests {
             resolved_missing: vec![],
             manual_supplied: vec![],
             inert_loader_jars: vec![],
+            share: None,
         };
         crate::mods::installed::set_pack_origin(root, origin)
             .await

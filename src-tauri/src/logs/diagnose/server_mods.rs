@@ -1,430 +1,555 @@
-//! Parser for "modded connection rejected — missing/mismatched mods"
-//! lines in a Minecraft client log. Pure: no I/O, no network. One
-//! recognizer per supported loader/format (anchors captured in the
-//! Phase 0 spike). `parse_server_mod_rejection` runs every recognizer and
-//! merges their results; an unrecognized log yields an empty vec so the
-//! feature simply does not appear (zero false positives).
+//! What a client log says about a server that refused the player over mods.
+//! Pure: no I/O, no network. Every format was taken from a real refused join
+//! (`tests/fixtures/server-refusals/`), and each says something different: who
+//! lacks the mod, whose version is refused, sometimes neither. [`Said`] keeps
+//! exactly that; what to do about it is `server_fix`'s question. A log no format
+//! recognises yields `None`, so nothing is shown.
 
 use once_cell::sync::Lazy;
 use regex::Regex;
-use serde::{Deserialize, Serialize};
-use specta::Type;
 
-/// One mod the server said the client is missing or running at the wrong
-/// version. `id` is the raw mod-id from the log (e.g. "farmersdelight",
-/// "create") — NOT a Modrinth slug or platform id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct CitedMod {
-    pub id: String,
-    pub version: Option<String>,
-    pub kind: CitedKind,
+/// The last refused join of a log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// The address the game was told to join; `None` when the log was cut above it.
+    pub address: Option<Address>,
+    /// Only the mods the game named: usually a part of what differs. Empty for
+    /// Forge 1.12.2, whose client log has no names at all.
+    pub mods: Vec<Named>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "snake_case")]
-pub enum CitedKind {
-    Missing,
-    VersionMismatch,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Address {
+    pub host: String,
+    pub port: u16,
 }
 
-/// Parse a (capped) client-log body into the cited mods. Runs every format
-/// recognizer and MERGES their results — a single rejection can mix formats
-/// (e.g. a datapack-registry failure for a library mod plus a channel mismatch
-/// for others). Empty when nothing is recognized. Deduped by `id`
-/// (case-insensitive, first occurrence wins, order-preserving).
-pub fn parse_server_mod_rejection(log: &str) -> Vec<CitedMod> {
-    let mut out: Vec<CitedMod> = Vec::new();
-    let recognizers = [
-        parse_forge_fml_channels(log),
-        parse_forge_datapack_registries(log),
-        parse_forge_missing_registry_data(log),
-    ];
-    for mods in recognizers.into_iter().flatten() {
-        for m in mods {
-            if !out.iter().any(|x| x.id.eq_ignore_ascii_case(&m.id)) {
-                out.push(m);
+/// One mod the game named. At least one of `id` and `title` is set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Named {
+    /// The namespace of a channel or of a registry entry: nearly always the mod id.
+    pub id: Option<String>,
+    /// The display name, when the game printed it.
+    pub title: Option<String>,
+    pub said: Said,
+    /// The server's version of the mod. Only Fabric's protocol check prints it.
+    pub server_version: Option<String>,
+}
+
+/// What the log says, no more. Ordered from the vaguest to the most certain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Said {
+    /// Named, in a language this parser has no phrase for.
+    Unsaid,
+    /// Forge: the server's channel was not accepted here. The profile lacks the
+    /// mod or has another version; the line does not say which.
+    ClientRejects,
+    /// Forge: a channel of the profile was not accepted by the server. It lacks
+    /// the mod or has another version; the line does not say which.
+    ServerRejects,
+    ClientLacks,
+    ServerLacks,
+    /// Both have it, in versions that do not fit.
+    Differs,
+}
+
+impl Named {
+    fn by_id(id: &str, said: Said) -> Self {
+        Self {
+            id: Some(id.to_string()),
+            title: None,
+            said,
+            server_version: None,
+        }
+    }
+
+    fn same_mod(&self, other: &Self) -> bool {
+        let eq = |a: &Option<String>, b: &Option<String>| match (a, b) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        };
+        eq(&self.id, &other.id) || eq(&self.title, &other.title)
+    }
+}
+
+/// Registry namespaces and channels that belong to the game or a loader.
+fn is_platform(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    matches!(
+        id.as_str(),
+        "minecraft" | "forge" | "neoforge" | "fml" | "c" | "brigadier" | "quilt" | "quilted"
+    ) || id == "fabric"
+        || id.starts_with("fabric-")
+        || id.starts_with("quilt_")
+}
+
+// Anchored on `]: `, the end of a log line's header. Chat lines are gone by then.
+static CONNECTING_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)\]: Connecting to (\S+), (\d{1,5})\s*$").expect("compiles — covered by tests")
+});
+
+/// The last attempt in `log` the server refused over mods. Attempts are told
+/// apart by `Connecting to <host>, <port>`, so a server refused earlier in the
+/// same session never lends its mods to a later one.
+pub fn parse_refusal(log: &str) -> Option<Refusal> {
+    // Anyone on a server can type words that look like a refusal. The game logs
+    // a message as one line: a line break inside it is written as `\n`.
+    let log: String = log
+        .split_inclusive('\n')
+        .filter(|l| !l.contains("[CHAT]"))
+        .collect();
+    let log = log.as_str();
+    let starts: Vec<(usize, Option<Address>)> = std::iter::once((0, None))
+        .chain(CONNECTING_RE.captures_iter(log).map(|c| {
+            let at = c.get(0).map_or(0, |m| m.start());
+            let address = c[2].parse().ok().map(|port| Address {
+                host: c[1].trim_end_matches('.').to_string(),
+                port,
+            });
+            (at, address)
+        }))
+        .collect();
+    let mut end = log.len();
+    for (start, address) in starts.into_iter().rev() {
+        let attempt = &log[start..end];
+        let mods = named_in(attempt);
+        if !mods.is_empty() || dropped_in_mod_check(attempt) {
+            return Some(Refusal { address, mods });
+        }
+        end = start;
+    }
+    None
+}
+
+/// Forge 1.12.2: the server hung up while the two sides compared their mods. The
+/// reason is only on the game's screen and in the server's own log.
+fn dropped_in_mod_check(attempt: &str) -> bool {
+    attempt.lines().any(|l| {
+        l.contains("Unexpected packet during modded negotiation") && l.contains("Disconnect")
+    })
+}
+
+/// Every format at once: one refusal can mix them. A mod named twice keeps the
+/// more certain statement, and the name and version either line gave.
+fn named_in(attempt: &str) -> Vec<Named> {
+    let mut out: Vec<Named> = Vec::new();
+    let found = forge_channels(attempt)
+        .into_iter()
+        .chain(forge_datapack_registries(attempt))
+        .chain(forge_missing_registry_data(attempt))
+        .chain(neoforge_channels(attempt))
+        .chain(unknown_registry_keys(attempt))
+        .chain(fabric_registry_entries(attempt))
+        .chain(fabric_protocols(attempt))
+        .filter(|n| !n.id.as_deref().is_some_and(is_platform));
+    for n in found {
+        match out.iter_mut().find(|m| m.same_mod(&n)) {
+            None => out.push(n),
+            Some(m) => {
+                m.said = m.said.max(n.said);
+                m.id = m.id.take().or(n.id);
+                m.title = m.title.take().or(n.title);
+                m.server_version = m.server_version.take().or(n.server_version);
             }
         }
     }
     out
 }
 
-/// Modern Forge / FML (1.13+, confirmed against 47.4.10 in Phase 0) rejects a
-/// client that lacks mods registering a mandatory network channel. The client
-/// log reads, e.g.:
-///
-/// ```text
-/// ...HandshakeHandler/FMLHANDSHAKE]: Channels [farmersdelight:main] rejected their client side version number
-/// ...HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list
-/// ```
-///
-/// Each bracket token is `<modid>:<channel>`; we take the mod-id. Only mods
-/// with an enforced channel appear here — but that is exactly the set that
-/// actually blocked the connection. FML gives no version on this line and does
-/// not distinguish "absent" from "wrong version", so kind is always `Missing`.
-///
-/// We match only the `client side` rejection: in a client log that means the
-/// server requires channels the client lacks → mods the client must install.
-/// The inverse `server side` rejection — the client carrying mods the server
-/// lacks (so the client rejects the server) — is NOT actionable here (we cannot
-/// add mods to a remote server), so it is deliberately ignored rather than
-/// mis-cited as "missing".
-fn parse_forge_fml_channels(log: &str) -> Option<Vec<CitedMod>> {
-    // Gate on the definitive terminator so a stray "Channels [...]" log line
-    // (e.g. a channel-registration message) never trips the parser.
-    if !log.contains("mismatched mod list") {
-        return None;
-    }
-    let out: Vec<CitedMod> = extract_channel_modids(&FORGE_CHANNEL_REJECT_RE, log)
-        .into_iter()
-        .map(|id| CitedMod {
-            id,
-            version: None,
-            kind: CitedKind::Missing,
-        })
-        .collect();
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
-}
+static FORGE_CHANNELS_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"Channels \[([^\]]+)\] rejected their (client|server) side version number")
+        .expect("compiles — covered by tests")
+});
 
-/// The mod-ids the CLIENT carries that the SERVER lacks — the inverse,
-/// "client has extra mods" reject. A client log reads, e.g.:
-///
-/// ```text
-/// ...NetworkRegistry/NETREGISTRY]: Channels [alexsmobs:main_channel,citadel:main_channel] rejected their server side version number
-/// ...HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list
-/// ```
-///
-/// `server side` (not `client side`): the client refused the server because it
-/// carries enforced-channel mods the server doesn't have. These are NOT mods to
-/// install — they are already present and must be *disabled* to join. Empty when
-/// the log isn't this reject (including the client-missing `client side` case,
-/// which `parse_server_mod_rejection` owns). Deduped case-insensitively,
-/// order-preserving.
-pub fn parse_blocking_client_mods(log: &str) -> Vec<String> {
-    if !log.contains("mismatched mod list") {
+/// Forge 1.13 to 1.20.1. Gated on the line that ends the connection: the same
+/// words can appear in a log without a refusal.
+fn forge_channels(s: &str) -> Vec<Named> {
+    if !s.contains("mismatched mod list") {
         return Vec::new();
     }
-    extract_channel_modids(&FORGE_CHANNEL_BLOCKING_RE, log)
+    FORGE_CHANNELS_RE
+        .captures_iter(s)
+        .flat_map(|c| {
+            let said = if &c[2] == "client" {
+                Said::ClientRejects
+            } else {
+                Said::ServerRejects
+            };
+            c[1].split(',')
+                .filter_map(|t| t.split(':').next().map(str::trim))
+                .filter(|id| !id.is_empty())
+                .map(|id| Named::by_id(id, said))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
-/// Extract deduped mod-ids from every `Channels [a:ch, b:ch] …` bracket the
-/// `re` matches (each token is `<modid>:<channel>`; we take the mod-id).
-/// Case-insensitive dedup, first occurrence wins, order-preserving.
-fn extract_channel_modids(re: &Regex, log: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for caps in re.captures_iter(log) {
-        for token in caps[1].split(',') {
-            let modid = token.split(':').next().unwrap_or("").trim();
-            if modid.is_empty() {
-                continue;
-            }
-            if out.iter().any(|m| m.eq_ignore_ascii_case(modid)) {
-                continue; // dedup by id, first wins
-            }
-            out.push(modid.to_string());
-        }
-    }
-    out
-}
-
-/// Captures the bracketed `modid:channel` list from a FML channel-rejection
-/// line: `Channels [a:main, b:net] rejected their client side version number`.
-/// Deliberately anchored to `client side` only — a `server side` rejection in a
-/// client log is the client-has-extra-mods case (see `parse_blocking_client_mods`).
-static FORGE_CHANNEL_REJECT_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"Channels \[([^\]]+)\] rejected their client side version number")
-        .expect("forge channel-reject regex compiles — covered by tests")
-});
-
-/// The `server side` counterpart of `FORGE_CHANNEL_REJECT_RE`: the client
-/// rejected the server because it carries enforced-channel mods the server
-/// lacks. Powers `parse_blocking_client_mods`.
-static FORGE_CHANNEL_BLOCKING_RE: Lazy<Regex> = Lazy::new(|| {
-    Regex::new(r"Channels \[([^\]]+)\] rejected their server side version number")
-        .expect("forge channel-blocking regex compiles — covered by tests")
-});
-
-/// Modern Forge / Minecraft datapack-registry sync (confirmed against 47.4.10
-/// in Phase 0): when the server has mods that register custom datapack
-/// registries (e.g. the Moonlight library — a Supplementaries dependency) and
-/// the client lacks them, FML rejects with one line per missing registry:
-///
-/// ```text
-/// ...HandshakeHandler/FMLHANDSHAKE]: Missing required datapack registry: moonlight:map_markers
-/// ...HandshakeHandler/FMLHANDSHAKE]: Missing required datapack registry: moonlight:soft_fluids
-/// ```
-///
-/// A registry id is `<namespace>:<path>`; the namespace is the registering
-/// mod's id (`moonlight`). We cite distinct namespaces. Installing that mod
-/// adds the registries; if other mods are also missing, the next join surfaces
-/// them (the channel-mismatch format above).
-fn parse_forge_datapack_registries(log: &str) -> Option<Vec<CitedMod>> {
-    if !log.contains("Missing required datapack registr") {
-        return None;
-    }
-    let mut out: Vec<CitedMod> = Vec::new();
-    for caps in FORGE_DATAPACK_REGISTRY_RE.captures_iter(log) {
-        let ns = caps[1].trim();
-        if ns.is_empty() {
-            continue;
-        }
-        if out.iter().any(|m| m.id.eq_ignore_ascii_case(ns)) {
-            continue; // dedup by id, first wins
-        }
-        out.push(CitedMod {
-            id: ns.to_string(),
-            version: None,
-            kind: CitedKind::Missing,
-        });
-    }
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
-}
-
-/// Captures the namespace of a missing datapack-registry id from a line like
-/// `Missing required datapack registry: moonlight:map_markers` (the real log
-/// form — one per line). The namespace is the registering mod's id.
 static FORGE_DATAPACK_REGISTRY_RE: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"Missing required datapack registr(?:y|ies):\s*([a-z0-9_.-]+):")
-        .expect("forge datapack-registry regex compiles — covered by tests")
+        .expect("compiles — covered by tests")
 });
 
-/// Modern Forge / FML registry-sync rejection (confirmed against 47.4.10): when
-/// the client is missing a mod whose content the server registers, FML can't
-/// load the registry and closes the connection. The client log reads, e.g.:
+/// Forge: a mod that adds registries of its own (Moonlight) is not here.
+fn forge_datapack_registries(s: &str) -> Vec<Named> {
+    FORGE_DATAPACK_REGISTRY_RE
+        .captures_iter(s)
+        .map(|c| Named::by_id(&c[1], Said::ClientLacks))
+        .collect()
+}
+
+/// Forge: blocks or items of the server this game does not know:
 ///
 /// ```text
-/// ...HandshakeHandler/FMLHANDSHAKE]: Missing registry data for impl connection:
+/// …]: Missing registry data for impl connection:
 /// 	minecraft:item: naturescompass:naturescompass
-/// ...HandshakeHandler/FMLHANDSHAKE]: Failed to load registry, closing connection.
 /// ```
 ///
-/// Each indented entry is `<registry-id>: <namespace>:<path>`; the namespace of
-/// the *value* (`naturescompass`) is the missing mod's id — we cite distinct
-/// namespaces. The block ends at the first non-indented (or blank) line. No
-/// version is given (kind `Missing`). This is the third client-missing format
-/// alongside the channel reject and the datapack-registry reject.
-fn parse_forge_missing_registry_data(log: &str) -> Option<Vec<CitedMod>> {
-    if !log.contains("Missing registry data for impl connection") {
-        return None;
-    }
-    let mut out: Vec<CitedMod> = Vec::new();
+/// The namespace of the value is the mod. The first line without an indent ends
+/// the block.
+fn forge_missing_registry_data(s: &str) -> Vec<Named> {
+    let mut out = Vec::new();
     let mut in_block = false;
-    for line in log.lines() {
+    for line in s.lines() {
         if line.contains("Missing registry data for impl connection") {
             in_block = true;
             continue;
         }
+        let entry = line.trim_start();
+        in_block = in_block && !entry.is_empty() && entry.len() < line.len();
         if !in_block {
             continue;
         }
-        let trimmed = line.trim_start();
-        // An indented entry line keeps the block open; anything else ends it.
-        if trimmed.is_empty() || trimmed.len() == line.len() {
-            in_block = false;
-            continue;
+        let id = entry
+            .split_once(": ")
+            .and_then(|(_, value)| value.split(':').next())
+            .map_or("", str::trim);
+        if !id.is_empty() {
+            out.push(Named::by_id(id, Said::ClientLacks));
         }
-        // "<registry-id>: <namespace>:<path>" — the value namespace is the mod id.
-        let Some((_, value)) = trimmed.split_once(": ") else {
-            continue;
-        };
-        let ns = value.split(':').next().unwrap_or("").trim();
-        if ns.is_empty() {
-            continue;
-        }
-        if out.iter().any(|m| m.id.eq_ignore_ascii_case(ns)) {
-            continue; // dedup by id, first wins
-        }
-        out.push(CitedMod {
-            id: ns.to_string(),
-            version: None,
-            kind: CitedKind::Missing,
-        });
     }
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
+    out
+}
+
+static NEOFORGE_CHANNEL_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(
+        r#"(?m)\]: Channel \[([a-z0-9_.-]+):[^\]]*\] failed to connect: (?:Channel of mod "(.+)" failed to connect: )?(.*)$"#,
+    )
+    .expect("compiles — covered by tests")
+});
+
+/// NeoForge's own wording in the languages Lucerna ships: the reason is printed
+/// in the language of the game, the frame around it is not.
+const NEOFORGE_REASONS: [(&str, Said); 9] = [
+    ("missing on the client side", Said::ClientLacks),
+    ("missing on the server side", Said::ServerLacks),
+    ("but the server wants it to be version", Said::Differs),
+    ("отсутствует на стороне клиента", Said::ClientLacks),
+    ("отсутствует на стороне сервера", Said::ServerLacks),
+    ("но сервер хочет, чтобы она имела версию", Said::Differs),
+    ("客户端缺少", Said::ClientLacks),
+    ("服务端缺少", Said::ServerLacks),
+    ("版本的载荷", Said::Differs),
+];
+
+/// NeoForge, one line per channel. Its channel version is a protocol number, not
+/// the version of the mod, so it is not passed on.
+fn neoforge_channels(s: &str) -> Vec<Named> {
+    NEOFORGE_CHANNEL_RE
+        .captures_iter(s)
+        .map(|c| Named {
+            id: Some(c[1].to_string()),
+            title: c.get(2).map(|m| m.as_str().to_string()),
+            said: NEOFORGE_REASONS
+                .iter()
+                .find(|(phrase, _)| c[3].contains(phrase))
+                .map_or(Said::Unsaid, |(_, said)| *said),
+            server_version: None,
+        })
+        .collect()
+}
+
+static UNKNOWN_KEY_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"ResourceKey\[[^/\]]+ / ([a-z0-9_.-]+):").expect("compiles — covered by tests")
+});
+
+/// NeoForge: blocks or items this game does not know, all in one line. 21.1
+/// writes "send", 26.2 "sent".
+fn unknown_registry_keys(s: &str) -> Vec<Named> {
+    s.lines()
+        .filter(|l| l.contains("The server sen") && l.contains(" registries with unknown keys"))
+        .flat_map(|l| {
+            UNKNOWN_KEY_RE
+                .captures_iter(l)
+                .map(|c| Named::by_id(&c[1], Said::ClientLacks))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+static FABRIC_ENTRY_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"Registry entry \(([a-z0-9_.-]+):[^)]*\) is missing from local registry")
+        .expect("compiles — covered by tests")
+});
+
+/// Fabric API registry sync, one line per block or item.
+fn fabric_registry_entries(s: &str) -> Vec<Named> {
+    FABRIC_ENTRY_RE
+        .captures_iter(s)
+        .map(|c| Named::by_id(&c[1], Said::ClientLacks))
+        .collect()
+}
+
+static FABRIC_PROTOCOL_RE: Lazy<Regex> = Lazy::new(|| {
+    Regex::new(r"(?m)^(?: - )?(.+) \(Local: (.+), Remote: (.+)\)\s*$")
+        .expect("compiles — covered by tests")
+});
+
+/// Fabric API for Minecraft 26.4: the one format with names and both versions.
+fn fabric_protocols(s: &str) -> Vec<Named> {
+    const ABSENT: &str = "Missing!";
+    if !s.contains("mismatched protocols") && !s.contains("mod versions are mismatched") {
+        return Vec::new();
     }
+    FABRIC_PROTOCOL_RE
+        .captures_iter(s)
+        .map(|c| {
+            let (local, remote) = (&c[2], &c[3]);
+            Named {
+                id: None,
+                title: Some(c[1].trim().to_string()),
+                said: match (local == ABSENT, remote == ABSENT) {
+                    (true, _) => Said::ClientLacks,
+                    (false, true) => Said::ServerLacks,
+                    (false, false) => Said::Differs,
+                },
+                server_version: (remote != ABSENT).then(|| remote.to_string()),
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // Real excerpt captured in the Phase 0 spike: modern Forge 47.4.10 client
-    // missing Farmer's Delight (which registers a mandatory network channel),
-    // joining a server that has it. Timestamps simplified; reject text verbatim.
-    const FORGE_REJECT: &str = "\
-[01:39:12.984] [Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Channels [farmersdelight:main] rejected their client side version number
-[01:39:12.985] [Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list
-[01:39:20.191] [Render thread/INFO] [net.minecraft.client.Minecraft/]: Stopping!";
-
-    #[test]
-    fn returns_empty_for_unrecognized_log() {
-        let log = "[12:00:00] [main/INFO]: Connecting to play.example.com\n\
-                   [12:00:01] [main/INFO]: Connected, joining world";
-        assert!(parse_server_mod_rejection(log).is_empty());
+    macro_rules! log {
+        ($name:literal) => {
+            include_str!(concat!(
+                "../../../tests/fixtures/server-refusals/",
+                $name,
+                ".txt"
+            ))
+        };
     }
 
-    #[test]
-    fn parses_forge_fml_channel_reject() {
-        let mods = parse_server_mod_rejection(FORGE_REJECT);
-        assert_eq!(mods.len(), 1);
-        assert_eq!(mods[0].id, "farmersdelight");
-        assert_eq!(mods[0].kind, CitedKind::Missing);
-        assert_eq!(mods[0].version, None);
-    }
-
-    #[test]
-    fn parses_multiple_channels_and_dedups() {
-        let log = "[ERROR] [HandshakeHandler/FMLHANDSHAKE]: Channels [create:main, farmersdelight:main, create:main] rejected their client side version number\n\
-                   [ERROR] [HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        let mods = parse_server_mod_rejection(log);
-        let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["create", "farmersdelight"]);
-    }
-
-    #[test]
-    fn ignores_server_side_rejection_when_client_has_extra_mods() {
-        // Inverse case (real 47.4.10 client log): the CLIENT carries mods with
-        // enforced channels the SERVER lacks, so the client rejects the server —
-        // "rejected their server side version number". These are NOT mods the
-        // client is missing (installing them is meaningless), so nothing is
-        // cited even though the "mismatched mod list" terminator is present.
-        let log = "[ERROR] [NetworkRegistry/NETREGISTRY]: Channels [alexsmobs:main_channel,citadel:main_channel] rejected their server side version number\n\
-                   [ERROR] [HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        assert!(parse_server_mod_rejection(log).is_empty());
-    }
-
-    #[test]
-    fn no_match_without_mismatch_terminator() {
-        // A stray channel mention without the terminator is a registration
-        // message, not a rejection — must not produce false positives.
-        let log = "[INFO]: Registered Channels [foo:main] for mod foo";
-        assert!(parse_server_mod_rejection(log).is_empty());
-    }
-
-    // Real excerpt: client missing the Moonlight library (a Supplementaries
-    // dependency) that registers custom datapack registries — one line each.
-    const FORGE_DATAPACK_REJECT: &str = "\
-[14:20:19.857] [Netty Client IO #0/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Missing required datapack registry: moonlight:map_markers
-[14:20:19.857] [Netty Client IO #0/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Missing required datapack registry: moonlight:soft_fluids";
-
-    #[test]
-    fn parses_datapack_registry_reject_dedups_namespace() {
-        let mods = parse_server_mod_rejection(FORGE_DATAPACK_REJECT);
-        assert_eq!(
-            mods.len(),
-            1,
-            "both registries share the namespace 'moonlight'"
-        );
-        assert_eq!(mods[0].id, "moonlight");
-        assert_eq!(mods[0].kind, CitedKind::Missing);
-        assert_eq!(mods[0].version, None);
-    }
-
-    #[test]
-    fn merges_channel_and_datapack_formats() {
-        let log = "[ERROR] [HandshakeHandler/FMLHANDSHAKE]: Missing required datapack registry: moonlight:map_markers\n\
-                   [ERROR] [HandshakeHandler/FMLHANDSHAKE]: Channels [farmersdelight:main] rejected their client side version number\n\
-                   [ERROR] [HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        let ids: Vec<String> = parse_server_mod_rejection(log)
+    /// What a refusal says, as `id|title:said:version`, sorted.
+    fn said(log: &str) -> Vec<String> {
+        let mut out: Vec<String> = parse_refusal(log)
+            .map(|r| r.mods)
+            .unwrap_or_default()
             .iter()
-            .map(|m| m.id.clone())
+            .map(|n| {
+                let name = n.id.clone().or(n.title.clone()).unwrap();
+                match &n.server_version {
+                    Some(v) => format!("{name}:{:?}:{v}", n.said),
+                    None => format!("{name}:{:?}", n.said),
+                }
+            })
             .collect();
-        assert!(ids.iter().any(|s| s == "farmersdelight"), "got: {ids:?}");
-        assert!(ids.iter().any(|s| s == "moonlight"), "got: {ids:?}");
-        assert_eq!(ids.len(), 2);
+        out.sort();
+        out
     }
 
-    // Real excerpt (47.4.10): client missing Nature's Compass; the server's
-    // registry entries can't be loaded, so FML closes the connection. The value
-    // namespace (`naturescompass`) is the missing mod-id.
-    const FORGE_MISSING_REGISTRY: &str = "\
-[15.06.2026 17:05:35.831] [Render thread/ERROR] [net.minecraftforge.registries.GameData/REGISTRIES]: Unidentified mapping from registry minecraft:item
-	naturescompass:naturescompass: 1829
-[15.06.2026 17:05:35.831] [Render thread/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Missing registry data for impl connection:
-	minecraft:item: naturescompass:naturescompass
-[15.06.2026 17:05:35.831] [Netty Client IO #1/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Failed to load registry, closing connection.";
-
     #[test]
-    fn parses_missing_registry_data_cites_value_namespace() {
-        let mods = parse_server_mod_rejection(FORGE_MISSING_REGISTRY);
+    fn neoforge_names_the_mod_and_the_side_in_english_and_in_russian() {
+        let lacks = [
+            "lootr:ClientLacks",
+            "toms_storage:ClientLacks",
+            "travelersbackpack:ClientLacks",
+        ];
+        assert_eq!(said(log!("neo-a1-missing")), lacks);
+        assert_eq!(said(log!("neo-a3-missing-ru")), lacks);
         assert_eq!(
-            mods.len(),
-            1,
-            "only the value namespace, not the registry id"
+            said(log!("neo-b1-extra")),
+            [
+                "lootr:ServerLacks",
+                "toms_storage:ServerLacks",
+                "travelersbackpack:ServerLacks"
+            ]
         );
-        assert_eq!(mods[0].id, "naturescompass");
-        assert_eq!(mods[0].kind, CitedKind::Missing);
-        assert_eq!(mods[0].version, None);
-    }
-
-    #[test]
-    fn missing_registry_block_stops_at_non_indented_line() {
-        // The registry id side (`minecraft:item`) must NOT be cited, and parsing
-        // must stop at the next timestamped (non-indented) line.
-        let mods = parse_server_mod_rejection(FORGE_MISSING_REGISTRY);
-        let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["naturescompass"]);
-        assert!(!ids.contains(&"minecraft"), "registry id is not a mod");
-    }
-
-    #[test]
-    fn missing_registry_dedups_repeated_namespaces() {
-        let log = "[ERROR] [HandshakeHandler/FMLHANDSHAKE]: Missing registry data for impl connection:\n\
-                   \tminecraft:item: naturescompass:compass\n\
-                   \tminecraft:block: naturescompass:block\n\
-                   [ERROR] [HandshakeHandler/FMLHANDSHAKE]: Failed to load registry, closing connection.";
-        let mods = parse_server_mod_rejection(log);
-        let ids: Vec<&str> = mods.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, vec!["naturescompass"]);
-    }
-
-    // ── parse_blocking_client_mods (the "client has extra mods" reject) ──────
-
-    // Real 47.4.10 client log: the client carries alexsmobs + citadel (enforced
-    // channels) that the server lacks, so the client rejects the server.
-    const FORGE_BLOCKING: &str = "\
-[16:37:08.506] [Netty Client IO #0/ERROR] [net.minecraftforge.network.NetworkRegistry/NETREGISTRY]: Channels [alexsmobs:main_channel,citadel:main_channel] rejected their server side version number
-[16:37:08.507] [Netty Client IO #0/ERROR] [net.minecraftforge.network.HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-
-    #[test]
-    fn blocking_parses_modids_from_server_side_reject() {
         assert_eq!(
-            parse_blocking_client_mods(FORGE_BLOCKING),
-            vec!["alexsmobs".to_string(), "citadel".to_string()]
+            said(log!("neo262-missing")),
+            ["travelersbackpack:ClientLacks"]
+        );
+        assert_eq!(
+            said(log!("neo262-extra")),
+            ["travelersbackpack:ServerLacks"]
+        );
+        let titles: Vec<_> = parse_refusal(log!("neo-a1-missing"))
+            .unwrap()
+            .mods
+            .into_iter()
+            .filter_map(|n| n.title)
+            .collect();
+        assert!(
+            titles.contains(&"Traveler's Backpack".to_string()),
+            "{titles:?}"
         );
     }
 
     #[test]
-    fn blocking_empty_on_client_side_reject() {
-        // The client-MISSING case (client side) is not a blocking-mods situation.
-        assert!(parse_blocking_client_mods(FORGE_REJECT).is_empty());
+    fn neoforge_in_another_language_names_the_mod_and_leaves_the_side_unsaid() {
+        let log = "[x] [y]: Channel [lootr:open] failed to connect: Channel of mod \"Lootr\" failed to connect: Ce canal manque";
+        assert_eq!(said(log), ["lootr:Unsaid"]);
+        let versions = "[x] [y]: Channel [lootr:open] failed to connect: Channel of mod \"Lootr\" failed to connect: The client wants the payload to be version: 1, but the server wants it to be version: 2!";
+        assert_eq!(said(versions), ["lootr:Differs"]);
     }
 
     #[test]
-    fn blocking_empty_without_mismatch_terminator() {
-        // A "server side" line without the terminator is not a fatal reject.
-        let log = "[ERROR] [NetworkRegistry/NETREGISTRY]: Channels [alexsmobs:main_channel] rejected their server side version number";
-        assert!(parse_blocking_client_mods(log).is_empty());
-    }
-
-    #[test]
-    fn blocking_dedups_repeated_ids() {
-        let log = "[ERROR] [NetworkRegistry/NETREGISTRY]: Channels [alexsmobs:main_channel,alexsmobs:other] rejected their server side version number\n\
-                   [ERROR] [HandshakeHandler/FMLHANDSHAKE]: Terminating connection with server, mismatched mod list";
-        assert_eq!(
-            parse_blocking_client_mods(log),
-            vec!["alexsmobs".to_string()]
+    fn chat_is_neither_a_refusal_nor_an_attempt() {
+        let key =
+            "The server sent registries with unknown keys: ResourceKey[minecraft:item / lootr:x]";
+        assert_eq!(said(&format!("[x] [y]: {key}")), ["lootr:ClientLacks"]);
+        assert!(said(&format!("[x] [y]: [System] [CHAT] {key}")).is_empty());
+        let log = format!(
+            "[x] [y]: Connecting to localhost, 25565\n[x] [y]: {key}\n[x] [y]: [CHAT] <a> [b]: Connecting to h, 1\n"
         );
+        let address = parse_refusal(&log).unwrap().address.unwrap();
+        assert_eq!((address.host.as_str(), address.port), ("localhost", 25565));
+    }
+
+    #[test]
+    fn unknown_registry_keys_name_the_mods_by_namespace() {
+        assert_eq!(
+            said(log!("neo-c1-blocks-missing")),
+            ["create_compressed:ClientLacks", "ecologics:ClientLacks"]
+        );
+        assert_eq!(
+            said(log!("neo262b-missing")),
+            ["advancednetherite:ClientLacks"]
+        );
+    }
+
+    #[test]
+    fn forge_says_which_side_refused_not_who_lacks_the_mod() {
+        assert_eq!(
+            said(log!("forge1201-missing")),
+            ["travelersbackpack:ClientRejects"]
+        );
+        assert_eq!(
+            said(log!("forge1201-extra")),
+            ["travelersbackpack:ServerRejects"]
+        );
+        assert_eq!(
+            said(log!("forge1201b-missing")),
+            ["advancednetherite:ClientLacks"]
+        );
+    }
+
+    #[test]
+    fn forge_lists_several_channels_in_one_line() {
+        let log = "[E]: Channels [create:main, farmersdelight:main,create:b] rejected their client side version number\n\
+                   [E]: Missing required datapack registry: moonlight:map_markers\n\
+                   [E]: Terminating connection with server, mismatched mod list";
+        assert_eq!(
+            said(log),
+            [
+                "create:ClientRejects",
+                "farmersdelight:ClientRejects",
+                "moonlight:ClientLacks"
+            ]
+        );
+    }
+
+    #[test]
+    fn forge_channels_without_the_end_of_the_connection_are_not_a_refusal() {
+        let log = "[E]: Channels [create:main] rejected their client side version number";
+        assert_eq!(parse_refusal(log), None);
+    }
+
+    #[test]
+    fn a_registry_block_ends_at_the_first_line_without_an_indent() {
+        let log = "[E]: Missing registry data for impl connection:\n\
+                   \tminecraft:item: naturescompass:naturescompass\n\
+                   [E]: Failed to load registry, closing connection.\n\
+                   \tminecraft:item: other:thing";
+        assert_eq!(said(log), ["naturescompass:ClientLacks"]);
+    }
+
+    #[test]
+    fn fabric_names_mods_by_registry_entries_or_by_protocol() {
+        assert_eq!(
+            said(log!("fab1201-missing")),
+            ["advancednetherite:ClientLacks", "toms_storage:ClientLacks"]
+        );
+        assert_eq!(
+            said(log!("fab264-missing")),
+            ["Traveler's Backpack:ClientLacks:11.5.3"]
+        );
+        assert_eq!(
+            said(log!("fab264-extra")),
+            ["Traveler's Backpack:ServerLacks"]
+        );
+        let differs =
+            "Disconnected due to mismatched protocols!\n - Lootr (Local: 1.0, Remote: 1.2)";
+        assert_eq!(said(differs), ["Lootr:Differs:1.2"]);
+    }
+
+    #[test]
+    fn forge_1_12_names_nobody_and_still_tells_the_server() {
+        let r = parse_refusal(log!("forge1122-missing")).unwrap();
+        assert_eq!(r.mods, []);
+        assert_eq!(r.address.unwrap().port, 25595);
+    }
+
+    #[test]
+    fn the_address_is_the_refused_servers() {
+        let address = |log| parse_refusal(log).unwrap().address;
+        assert_eq!(
+            address(log!("neo-a1-missing")),
+            Some(Address {
+                host: "127.0.0.1".into(),
+                port: 25599
+            })
+        );
+        assert_eq!(
+            address(log!("fab264-missing")),
+            Some(Address {
+                host: "127.0.0.1".into(),
+                port: 25596
+            })
+        );
+    }
+
+    #[test]
+    fn the_last_refused_attempt_wins_and_attempts_do_not_mix() {
+        let first = log!("neo-a1-missing");
+        let second = log!("neo262b-missing");
+        let joined = "[12:00:00] [Render thread/INFO]: Connecting to play.example.com, 25565\n[12:00:09]: joined";
+        let r = parse_refusal(&format!("{first}\n{second}\n{joined}")).unwrap();
+        assert_eq!(r.address.unwrap().port, 25598);
+        assert_eq!(r.mods.len(), 1, "{:?}", r.mods);
+    }
+
+    #[test]
+    fn a_chat_line_does_not_start_an_attempt() {
+        let log = format!(
+            "{}\n[12:00:00] [Render thread/INFO]: [CHAT] <x> Connecting to evil.example, 1",
+            log!("neo262b-missing")
+        );
+        assert_eq!(parse_refusal(&log).unwrap().address.unwrap().port, 25598);
+    }
+
+    #[test]
+    fn the_game_and_the_loaders_are_not_mods() {
+        let log = "[E]: Client disconnected with reason: The server sent registries with unknown keys: ResourceKey[minecraft:item / minecraft:new], ResourceKey[minecraft:item / neoforge:x]";
+        assert_eq!(parse_refusal(log), None);
+    }
+
+    #[test]
+    fn an_ordinary_log_is_not_a_refusal() {
+        let log = "[12:00:00] [main/INFO]: Connecting to play.example.com, 25565\n\
+                   [12:00:01] [main/INFO]: Registered Channels [foo:main] for mod foo";
+        assert_eq!(parse_refusal(log), None);
     }
 }

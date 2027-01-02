@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration "program": lucerna.exe, before it is packed.
+     SignPath holds the live copy; this one is here to be reviewed. Used by
+     .github/workflows/release.yml, described in docs/CODE-SIGNING.md. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="lucerna.exe" product-name="Lucerna" product-version="${version}">
+      <authenticode-sign description="Lucerna" description-url="https://github.com/AntonBabchenko/Lucerna" />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

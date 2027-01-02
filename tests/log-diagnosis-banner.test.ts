@@ -2,7 +2,13 @@ import { fireEvent, render } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$lib/ipc/bindings', () => ({
-  commands: { diagnoseLatest: vi.fn(), buildRepairPlan: vi.fn() },
+  commands: {
+    diagnoseLatest: vi.fn(),
+    buildRepairPlan: vi.fn(),
+    readServerRefusal: vi.fn(),
+    serverCompareMods: vi.fn(),
+    resolveRefusedMods: vi.fn(),
+  },
 }));
 
 import { commands } from '$lib/ipc/bindings';
@@ -118,5 +124,96 @@ describe('LogDiagnosisBanner', () => {
     diagnosisDismiss.restore('log:inst-1');
     const second = render(LogDiagnosisBanner, { props });
     expect(second.queryByTestId('log-diagnosis-banner')).not.toBeNull();
+  });
+
+  describe('a server refused the player over mods', () => {
+    const nothing = { missing: [], different: [], extra: [], unread: [] };
+    const extra = {
+      name: 'Jade',
+      version: '1',
+      sha1: 'j',
+      needed_by: [],
+      named: true,
+      duplicate: false,
+    };
+
+    async function refused(data: unknown, status = 'ok') {
+      vi.mocked(commands.diagnoseLatest).mockResolvedValue({
+        status: 'ok',
+        data: {
+          status: 'actionable',
+          diagnosis: {
+            pattern_id: 'server-mod-mismatch',
+            title: 't',
+            explanation: 'e',
+            recommendation: 'r',
+            matched_excerpt: 'x',
+            repair: 'match_server_mods',
+          },
+          path: 'p',
+          signature: 's',
+        },
+        // biome-ignore lint/suspicious/noExplicitAny: test fixture for the mocked command result
+      } as any);
+      vi.mocked(commands.readServerRefusal).mockResolvedValue(
+        // biome-ignore lint/suspicious/noExplicitAny: test fixture for the mocked command result
+        (status === 'ok' ? { status, data } : { status, error: data }) as any,
+      );
+      await refreshDiagnosis('inst-1');
+      return render(LogDiagnosisBanner, { props });
+    }
+    const compared = (difference: unknown) =>
+      vi.mocked(commands.serverCompareMods).mockResolvedValue({
+        status: 'ok',
+        data: { server_name: 'Dacha', result: { kind: 'compared', difference } },
+        // biome-ignore lint/suspicious/noExplicitAny: test fixture for the mocked command result
+      } as any);
+
+    it('lists the named mods by itself, without a button to press first', async () => {
+      const { findByTestId, queryByTestId } = await refused({
+        own_server: null,
+        mods: [
+          {
+            id: 'jade',
+            title: null,
+            name: 'Jade',
+            installed_version: '1',
+            server_version: null,
+            fix: { kind: 'disable', sha1: 'j', needed_by: [] },
+          },
+        ],
+      });
+      expect(await findByTestId('refused-row-jade')).toBeTruthy();
+      expect(queryByTestId('diagnosis-fix')).toBeNull();
+      expect(commands.serverCompareMods).not.toHaveBeenCalled();
+    });
+
+    it('compares both sides when the server is the user’s own, and names it', async () => {
+      compared({ ...nothing, extra: [extra] });
+      const { findByTestId, getByTestId } = await refused({
+        own_server: { id: 'srv', name: 'Dacha' },
+        mods: [],
+      });
+      expect(await findByTestId('server-compare-list')).toBeTruthy();
+      expect(getByTestId('log-diagnosis-banner').textContent).toContain('Dacha');
+      expect(commands.serverCompareMods).toHaveBeenCalledWith('inst-1', 'srv', 'p');
+    });
+
+    it('does not claim a mismatch once both sides match', async () => {
+      compared(nothing);
+      const { findByTestId, getByTestId } = await refused({
+        own_server: { id: 'srv', name: 'Dacha' },
+        mods: [],
+      });
+      await findByTestId('compare-same');
+      expect(getByTestId('log-diagnosis-banner').textContent).not.toContain('Dacha');
+    });
+
+    it('says it when the log could not be read, and can try again', async () => {
+      const { findByText } = await refused({ kind: 'instance_busy' }, 'error');
+      await findByText(/Couldn't check the mods/);
+      await fireEvent.click(await findByText('Try again'));
+      expect(commands.readServerRefusal).toHaveBeenCalledTimes(2);
+    });
   });
 });

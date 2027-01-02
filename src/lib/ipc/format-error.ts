@@ -1,5 +1,6 @@
 import { get } from 'svelte/store';
 import { offlineNameRejectionKey } from '$lib/accounts/offline-name';
+import { formatSize } from '$lib/format/size';
 import { t } from '$lib/i18n';
 import type { TranslationKey } from '$lib/i18n/keys.generated';
 import { displayLoader } from '$lib/instances/loader-display';
@@ -9,8 +10,10 @@ import type {
   BundleError,
   DatapackRejection,
   FolderProblem,
+  FolderRefusal,
   FormatError,
   Error as IpcError,
+  IsolationProblem,
   JavaOrigin,
   JavaUnusableReason,
   JreUnavailableReason,
@@ -122,7 +125,21 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   mod_groups_unusable: 'opaque',
   // Built from the link's path, its target and its kind: no raw tail.
   link_target_missing: 'clean',
+  bisect_program_open: 'clean',
+  bisect_nothing_to_do: 'clean',
+  bisect_game_running: 'clean',
+  bisect_ask_game_closed: 'clean',
+  bisect_instance_changed: 'clean',
+  bisect_unreadable: 'clean',
+  bisect_no_space: 'clean',
   modpack_invalid_archive: 'opaque',
+  friend_file_invalid: 'opaque',
+  friend_file_too_new: 'clean',
+  friend_file_changed: 'clean',
+  friend_name_taken: 'clean',
+  friend_file_part_too_big: 'clean',
+  friend_file_too_big: 'clean',
+  friend_folder_linked: 'clean',
   modpack_manifest_invalid: 'opaque',
   modpack_instance_creation_failed: 'opaque',
   // Names the unfinished profile and its folder; the import's own failure is the tail.
@@ -185,6 +202,7 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   mods_platform_auth: 'clean',
   mods_distribution_disabled: 'clean',
   mods_not_found: 'clean',
+  server_match_stale: 'clean',
   mod_version_not_for_instance: 'clean',
   mods_platform_unsupported: 'clean',
   changelog_unsupported: 'clean',
@@ -304,6 +322,8 @@ export const ERROR_CLASS: Record<IpcError['kind'], ErrorClass> = {
   // Clean: the reason is typed. Its nested `details` (probe output, an OS
   // error) are shown cut to one line by `javaUnusableReasonText`.
   java_unusable: 'clean',
+  // Built from the typed reason; the raw cause of two of them is cut to one line.
+  isolation: 'clean',
   // Settings could not be read: an io or parse failure, whose raw text is
   // useful only in the log.
   java_settings_unreadable: 'opaque',
@@ -460,6 +480,10 @@ function jreUnavailableReasonText(reason: JreUnavailableReason): string {
 export function javaUnusableReasonText(reason: JavaUnusableReason): string {
   const translate = get(t);
   switch (reason.kind) {
+    case 'open_to_limited_game':
+      return translate('errors.javaUnusableReason.openToLimitedGame');
+    case 'file_access_unknown':
+      return translate('errors.javaUnusableReason.fileAccessUnknown');
     case 'not_found':
       return translate('errors.javaUnusableReason.notFound');
     case 'unreadable':
@@ -488,6 +512,61 @@ export function javaUnusableReasonText(reason: JavaUnusableReason): string {
     }
   }
 }
+
+/** Why the limit on file access could not be put on, or the game was not
+ *  started with it. Exhaustive: a new reason does not compile unworded. */
+export function isolationProblemText(problem: IsolationProblem): string {
+  const translate = get(t);
+  switch (problem.kind) {
+    case 'unsupported_os':
+      return translate('errors.isolation.unsupportedOs');
+    case 'disk_without_rights':
+      return translate('errors.isolation.diskWithoutRights', { path: problem.path });
+    case 'cannot_apply':
+      return withDetailTail(
+        translate('errors.isolation.cannotApply', { path: problem.path }),
+        problem.details,
+      );
+    case 'not_effective':
+      return translate(
+        problem.links ? 'errors.isolation.notEffectiveLinks' : 'errors.isolation.notEffective',
+      );
+    case 'linked_folder':
+      return translate('errors.isolation.linkedFolder', {
+        folder: problem.folder,
+        target: problem.target,
+      });
+    case 'mods_linked':
+      return translate('errors.isolation.modsLinked', { target: problem.target });
+    case 'java_unreadable':
+      return translate('errors.isolation.javaUnreadable', { path: problem.path });
+    case 'record_unreadable':
+      return withDetailTail(
+        translate('errors.isolation.recordUnreadable', { path: problem.path }),
+        problem.details,
+      );
+    case 'folder_refused':
+      return translate('errors.isolation.folder', {
+        path: problem.path,
+        reason: translate(FOLDER_REFUSAL[problem.reason]),
+      });
+    default: {
+      const _exhaustive: never = problem;
+      return _exhaustive;
+    }
+  }
+}
+
+const FOLDER_REFUSAL: Record<FolderRefusal, TranslationKey> = {
+  not_a_folder: 'errors.isolation.folderReason.notAFolder',
+  drive_root: 'errors.isolation.folderReason.driveRoot',
+  profile: 'errors.isolation.folderReason.profile',
+  app_data: 'errors.isolation.folderReason.appData',
+  system: 'errors.isolation.folderReason.system',
+  launcher_data: 'errors.isolation.folderReason.launcherData',
+  contains_protected: 'errors.isolation.folderReason.containsProtected',
+  already_listed: 'errors.isolation.folderReason.alreadyListed',
+};
 
 /**
  * Map a backend `DatapackRejection` (a typed enum, not a message — see the
@@ -662,6 +741,8 @@ export function formatError(e: IpcError): string {
         major: e.origin.kind === 'default' ? e.origin.major : 0,
         reason: javaUnusableReasonText(e.reason),
       });
+    case 'isolation':
+      return isolationProblemText(e.problem);
     case 'java_settings_unreadable':
       return withDetailTail(translate('errors.javaSettingsUnreadable'), e.details);
     case 'managed_java_missing':
@@ -788,6 +869,8 @@ export function formatError(e: IpcError): string {
       return translate('errors.modsPlatformUnreachable');
     case 'mods_distribution_disabled':
       return translate('errors.modsDistributionDisabled', { source: e.source });
+    case 'server_match_stale':
+      return translate('errors.serverMatchStale');
     case 'mods_not_found':
       return translate('errors.modsNotFound', { source: e.source });
     case 'mod_version_not_for_instance':
@@ -852,6 +935,23 @@ export function formatError(e: IpcError): string {
         path: e.path,
         target: e.target,
       });
+    case 'bisect_program_open':
+      return translate('errors.bisectProgramOpen');
+    case 'bisect_nothing_to_do':
+      return translate('errors.bisectNothingToDo');
+    case 'bisect_game_running':
+      return translate('errors.bisectGameRunning');
+    case 'bisect_ask_game_closed':
+      return translate('errors.bisectAskGameClosed');
+    case 'bisect_instance_changed':
+      return translate('errors.bisectInstanceChanged');
+    case 'bisect_unreadable':
+      return translate('errors.bisectUnreadable');
+    case 'bisect_no_space':
+      return translate('errors.bisectNoSpace', {
+        needed: formatSize(translate, e.needed),
+        free: formatSize(translate, e.free) || '0',
+      });
     case 'addon_entry_is_link':
       return translate('errors.addonEntryIsLink', { name: e.name });
     case 'modpack_update_rolled_back':
@@ -870,6 +970,20 @@ export function formatError(e: IpcError): string {
       );
     case 'content_update_unfinished':
       return translate('errors.contentUpdateUnfinished');
+    case 'friend_file_invalid':
+      return withDetailTail(translate('errors.friendFileInvalid'), `${e.entry}: ${e.details}`);
+    case 'friend_file_too_new':
+      return translate('errors.friendFileTooNew');
+    case 'friend_file_changed':
+      return translate('errors.friendFileChanged');
+    case 'friend_name_taken':
+      return translate('errors.friendNameTaken', { filename: e.filename });
+    case 'friend_file_part_too_big':
+      return translate('errors.friendFilePartTooBig', { file: e.file });
+    case 'friend_file_too_big':
+      return translate('errors.friendFileTooBig');
+    case 'friend_folder_linked':
+      return translate('errors.friendFolderLinked', { folder: e.folder });
     case 'modpack_invalid_archive':
       return withDetailTail(translate('errors.modpackInvalidArchive'), e.details);
     case 'modpack_format_unknown':

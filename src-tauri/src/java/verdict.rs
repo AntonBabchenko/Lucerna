@@ -1,5 +1,6 @@
 //! Whether a probed Java can run a Minecraft version (spec §4.3).
 
+use super::java4shell::{self, Guard};
 use super::path::Existence;
 use super::probe::{parse_probe_output, Arch, JavaInfo};
 use serde::Serialize;
@@ -25,6 +26,12 @@ pub enum JavaUnusableReason {
     /// Built for another architecture than this launcher, whose natives it
     /// therefore cannot load.
     WrongArch { found: String, expected: String },
+    /// A game with limited file access may change this file, and Lucerna would
+    /// run it with the user's full rights to check it.
+    OpenToLimitedGame,
+    /// Whether that is so could not be told: the list of such places cannot be
+    /// read.
+    FileAccessUnknown,
 }
 
 /// A usable Java's standing against what the Minecraft version needs.
@@ -54,6 +61,8 @@ pub struct JavaReport {
     /// Windows it is a registry entry keyed by the executable, and Lucerna
     /// writes it only for its own runtime (spec §8.3).
     pub gpu_choice_ignored: bool,
+    /// What CVE-2026-114938 asks of this Java ([`java4shell`]).
+    pub base64_guard: Guard,
 }
 
 /// The facts gathered about a stored executable by I/O, before judging.
@@ -114,6 +123,7 @@ pub fn judge_custom(
     facts: Facts,
     required: Option<u32>,
     host: &Arch,
+    cpu_vbmi: bool,
 ) -> Result<JavaReport, JavaUnusableReason> {
     let output = match facts {
         Facts::NotFound => return Err(JavaUnusableReason::NotFound),
@@ -124,6 +134,13 @@ pub fn judge_custom(
     let info = parse_probe_output(&output)
         .map_err(|details| JavaUnusableReason::ProbeFailed { details })?;
     let verdict = judge(&info, required, host)?;
+    let base64_guard = java4shell::judge(
+        Some(&info.version),
+        Some(info.major),
+        &info.arch,
+        info.hotspot,
+        cpu_vbmi,
+    );
     Ok(JavaReport {
         path: exe.to_string_lossy().into_owned(),
         version: info.version,
@@ -132,6 +149,7 @@ pub fn judge_custom(
         arch: info.arch.label(),
         verdict,
         gpu_choice_ignored: cfg!(windows),
+        base64_guard,
     })
 }
 
@@ -145,6 +163,7 @@ mod tests {
             major,
             vendor: None,
             arch,
+            hotspot: true,
         }
     }
 
@@ -202,11 +221,17 @@ mod tests {
     fn every_could_not_tell_is_a_refusal() {
         let exe = Path::new("/j/bin/java");
         assert_eq!(
-            judge_custom(exe, Facts::NotFound, Some(8), &Arch::X64),
+            judge_custom(exe, Facts::NotFound, Some(8), &Arch::X64, true),
             Err(JavaUnusableReason::NotFound)
         );
         assert_eq!(
-            judge_custom(exe, Facts::Unreadable("denied".into()), Some(8), &Arch::X64),
+            judge_custom(
+                exe,
+                Facts::Unreadable("denied".into()),
+                Some(8),
+                &Arch::X64,
+                true
+            ),
             Err(JavaUnusableReason::Unreadable {
                 details: "denied".into()
             })
@@ -216,7 +241,8 @@ mod tests {
                 exe,
                 Facts::Probed(Err("timed out".into())),
                 Some(8),
-                &Arch::X64
+                &Arch::X64,
+                true
             ),
             Err(JavaUnusableReason::ProbeFailed {
                 details: "timed out".into()
@@ -227,7 +253,8 @@ mod tests {
                 exe,
                 Facts::Probed(Ok("nonsense".into())),
                 Some(8),
-                &Arch::X64
+                &Arch::X64,
+                true
             ),
             Err(JavaUnusableReason::ProbeFailed { .. })
         ));
@@ -242,11 +269,30 @@ mod tests {
             Facts::Probed(Ok(out.into())),
             Some(21),
             &Arch::X64,
+            true,
         )
         .unwrap();
         assert_eq!(r.major, 21);
         assert_eq!(r.vendor.as_deref(), Some("Eclipse Adoptium"));
         assert_eq!(r.verdict, JavaVerdict::Matches);
         assert_eq!(r.gpu_choice_ignored, cfg!(windows));
+    }
+
+    #[test]
+    fn an_affected_java_is_reported_as_one() {
+        let out = "    java.version = 21.0.4\n    java.vm.name = OpenJDK 64-Bit Server VM\n    os.arch = amd64\n";
+        let guard = |vbmi| {
+            judge_custom(
+                Path::new("/j/bin/java"),
+                Facts::Probed(Ok(out.into())),
+                Some(21),
+                &Arch::X64,
+                vbmi,
+            )
+            .unwrap()
+            .base64_guard
+        };
+        assert!(guard(true).flag && guard(true).may_be_exposed);
+        assert!(guard(false).flag && !guard(false).may_be_exposed);
     }
 }

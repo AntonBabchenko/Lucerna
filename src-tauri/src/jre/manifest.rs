@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-const TOP_LEVEL_URL: &str =
+pub(crate) const TOP_LEVEL_URL: &str =
     "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 const CACHE_TTL: Duration = Duration::from_secs(5 * 60);
 

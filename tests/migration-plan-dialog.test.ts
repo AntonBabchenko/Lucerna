@@ -574,6 +574,18 @@ describe('MigrationPlanDialog — the modpack block', () => {
     expect(section).not.toContain('modpack update flow');
   });
 
+  it('a set from a friend is fixed by a newer file, not by another pack version', async () => {
+    modsPlanMcMigration.mockResolvedValue({
+      status: 'ok',
+      data: packPlan({ kind: 'from_friend' }),
+    });
+    renderDialog();
+    const section = await screen.findByTestId('migration-stranded-section');
+    expect(section.textContent).toContain('newer file');
+    expect(section.textContent).not.toContain('another modpack version');
+    expect(screen.queryByTestId('migration-pack-block')).toBeNull();
+  });
+
   it('says plainly when the pack has no other version for this Minecraft', async () => {
     modsPlanMcMigration.mockResolvedValue({ status: 'ok', data: packPlan(DIFFERS) });
     renderDialog();

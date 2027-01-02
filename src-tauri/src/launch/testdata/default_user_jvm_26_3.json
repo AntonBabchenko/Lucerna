@@ -1,0 +1,65 @@
+{
+ "id": "26.3",
+ "arguments": {
+  "default-user-jvm": [
+   {
+    "value": [
+     "-Xms2G",
+     "-Xmx4G",
+     "-XX:+UseCompactObjectHeaders",
+     "-XX:+AlwaysPreTouch",
+     "-XX:+UseStringDeduplication"
+    ]
+   },
+   {
+    "rules": [
+     {
+      "action": "allow",
+      "os": {
+       "name": "osx"
+      }
+     },
+     {
+      "action": "allow",
+      "os": {
+       "name": "linux"
+      }
+     },
+     {
+      "action": "allow",
+      "os": {
+       "name": "windows",
+       "versionRange": {
+        "min": "10.0.17134"
+       }
+      }
+     }
+    ],
+    "value": [
+     "-XX:+UseZGC"
+    ]
+   },
+   {
+    "rules": [
+     {
+      "action": "allow",
+      "os": {
+       "name": "windows",
+       "versionRange": {
+        "max": "10.0.17134"
+       }
+      }
+     }
+    ],
+    "value": [
+     "-XX:+UnlockExperimentalVMOptions",
+     "-XX:+UseG1GC",
+     "-XX:G1NewSizePercent=20",
+     "-XX:G1ReservePercent=20",
+     "-XX:MaxGCPauseMillis=50",
+     "-XX:G1HeapRegionSize=32M"
+    ]
+   }
+  ]
+ }
+}

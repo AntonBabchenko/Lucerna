@@ -3028,16 +3028,6 @@
           "explanation": "Minecraft 尝试写入文件（区块、截图、模组缓存、日志），但磁盘因空间不足而拒绝。",
           "recommendation": "请释放存放启动器数据所在驱动器的空间——在 Windows 上通常是 %APPDATA%。启动器的「存储」设置会显示模组缓存占用的空间，如果您想从那里开始清理。"
         },
-        "serverMissingMods": {
-          "title": "服务器需要您没有的模组",
-          "explanation": "服务器拒绝了连接，因为您的客户端缺少它所需的模组，或者这些模组版本不对。Minecraft 在断开连接前已列出它们。",
-          "recommendation": "打开此日志并使用「安装缺失的模组」将它们添加到此实例，然后重新连接。启动器无法自动识别的模组会被列出，以便您在「附加组件」浏览器中查找。"
-        },
-        "clientExtraMods": {
-          "title": "服务器拒绝接受您的部分模组",
-          "explanation": "服务器因这些模组拒绝了连接。可能是服务器没有它们，也可能是您的版本与服务器不同——Minecraft 无法告诉启动器是哪一种，但其断开连接界面会显示所需的任何版本。",
-          "recommendation": "打开此日志。如果服务器没有某个模组，请禁用它（可逆）并重新连接。如果是版本差异，请安装服务器所需的版本，而不是禁用它。"
-        },
         "createGoggleOverlayCrash": {
           "title": "Create 护目镜不断刷出错误",
           "explanation": "佩戴 Create 护目镜并看向生物或其他实体时，某个 Create 附加组件每帧都会抛出错误。游戏仍会继续运行，但日志会被迅速填满，护目镜叠加层也会不断闪烁。",
@@ -3235,48 +3225,12 @@
       "toastDone": "已对 {name} 应用修复。",
       "toastError": "无法修复 {name}：{error}",
       "queuedToast": "已将 {name} 加入队列——关闭游戏后生效。",
-      "missingMods": {
-        "title": "安装缺失的模组",
-        "intro": "服务器需要这些模组。已确认匹配的项已勾选；匹配不确定的请从建议中选择。",
-        "exactHeading": "可安装",
-        "fuzzyHeading": "选择正确的一个",
-        "unresolvedHeading": "无法识别——请自行查找",
-        "serverWants": "服务器需要 {version}",
-        "findInBrowser": "在附加组件中查找",
-        "installedLabel": "已安装",
-        "none": "已找到问题所在，但无法自动识别任何模组。请使用上方的名称在附加组件浏览器中查找。",
-        "installedToast": "已安装 {name}",
-        "failedToast": "无法安装 {name}：{error}"
-      },
       "fixMod": {
         "intro": "Lucerna 可以为此安装社区修复：",
         "thirdPartyNote": "第三方社区模组，并非官方补丁",
         "install": "安装修复",
         "degraded": "Lucerna 无法在此自动安装此项。",
         "openProject": "打开项目页面"
-      },
-      "blockingMods": {
-        "title": "服务器拒绝的模组",
-        "intro": "服务器因这些模组而拒绝了连接。通常只是您的版本与服务器的不同。打开游戏内的断开连接界面——每个模组都会在「Server has」列中显示服务器的版本，旁边是您的版本；请为下方列出的模组安装该版本。只有当某个模组确实不在服务器上时，禁用才有帮助。",
-        "disableQuestion": "服务器没有此模组？",
-        "disableHint": "仅当服务器确实没有此模组时才禁用——这无法解决版本差异。禁用操作可以撤销。",
-        "disable": "禁用",
-        "disabledLabel": "已禁用",
-        "breaks": "禁用此项还会导致以下内容失效：{names}——它们需要它。",
-        "reconnectHint": "禁用服务器缺少的模组，然后重新连接。",
-        "allResolved": "已完成——请重新连接服务器。",
-        "disabledToast": "已禁用 {name}",
-        "failedToast": "无法禁用 {name}：{error}",
-        "replaceVersion": "替换版本……",
-        "pickVersionLabel": "选择「Server has」下显示的版本：",
-        "installThisVersion": "安装此版本",
-        "replacing": "替换中……",
-        "replacedReconnect": "已替换——请重新连接以确认。",
-        "loadingVersions": "正在加载版本……",
-        "noVersionsFound": "未找到适用于此 Minecraft + 加载器的版本。",
-        "replacedToast": "已将 {name} 替换为 {version}",
-        "replaceFailedToast": "无法替换 {name}：{error}",
-        "queued": "已排队——关闭游戏后生效。"
       }
     },
     "empty": {

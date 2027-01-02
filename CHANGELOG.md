@@ -23,16 +23,94 @@ behaviour is worth knowing, it is stated as a property of the feature under
 
 ### Added
 
+- **Find the mod that breaks the game.** Lucerna starts the game a few times with
+  different mods on, each time in a temporary copy, and names the mod, or the two
+  that only break together. Your instance and worlds stay untouched; start it after
+  a crash on the Overview or in the logs, or from the ⋯ menu of the mod list.
 - **Move the window by any empty place (Windows).** Hold the background, a gap
   between cards or a plain label and pull, in a dialog too. A maximised window
   still moves only by its top row.
+- **Play with a friend.** A new window on Overview helps you choose a mod that lets
+  a friend into your world without a server of your own, and saves your mods and
+  settings as one file. When your set changes, the next file updates the instance
+  your friend already has: their worlds and the mods they added stay.
+- **Shared game options on Minecraft 26.4 and 26.4.1.** They were refused there as
+  too new. The new "Improved Fog" setting is shared too, and the key for the Social
+  Interactions screen carries over to its new name, Other Players.
+- **Vulkan crashes explained (Minecraft 26.2 and newer).** Lucerna now recognises a
+  mod that needs OpenGL, a graphics card that stopped responding, and a game that
+  found no working graphics. Where OpenGL can help, one button switches the instance
+  to it in the game's own settings.
+- **Limit file access (Windows, beta).** With it on, mods can't read browser passwords
+  or other personal files in your user folder; they still see the Minecraft session and
+  the screen. Turn it on per instance under Settings → Security; an older Lucerna
+  ignores it.
 - **Groups in the list of mods.** The "Groups" button splits the list into the
   pack's mods, the ones you added and the libraries, and you can make groups of
   your own. A group of yours turns on or off as a whole, and Lucerna asks first
   when other mods need it.
+- **See which mods don't match the server.** When a server refuses you over mods,
+  the Logs window lists them with a button for each: install, switch the version,
+  enable or disable. For your own server Lucerna compares both sides and copies
+  what is missing from it; "Compare with a profile…" on the server's Overview does
+  that before you join.
+- **Minecraft's own Java settings on 26.1 and newer.** On a computer with 16 GB of
+  memory or more, an instance now starts with the Java settings Mojang ships for its
+  version, unless you gave it another Java version. The memory and Java arguments you
+  set still come first.
+
+### Fixed
+
+- **A server's Overview no longer offers your router's address.** Among the
+  addresses for friends on your network it listed the router too, and nobody could
+  join through that one.
+- **Turning a mod on or off never replaces another file.** If the folder already
+  held a different jar under the name the mod was about to get, that jar was lost.
+  Lucerna now refuses and names the file.
+- **Forge and NeoForge mods added from a file keep their own name.** The list showed
+  the name of the file instead, such as `lootr-neoforge-1.21.1`. Mods added before
+  keep the name they have.
+- **Offline accounts no longer ask Mojang for a skin.** The launcher sent the
+  account's UUID on startup to look for a picture that could not exist. The
+  lookup for Microsoft accounts is now described in `PRIVACY.md`.
+- **The AppImage starts on Ubuntu 24.04 again.** Those of 0.29.0 and 0.30.0 asked
+  for a newer system library and closed at once there and on other systems of
+  that age.
+- **The AppImage starts on Wayland without X11.** It used to insist on X11 and
+  close with an error when there was none.
+- **Links and folders open from the AppImage.** On some distributions nothing
+  happened, and signing in with Microsoft was impossible because its page never
+  appeared.
+- **The AppImage no longer passes its own libraries to the game, Java and
+  servers.** They now get the settings of your session.
+- **Desktop shortcuts made from the AppImage keep working after you close
+  Lucerna.** Delete the old ones and create them again. A `%` or a quote in a
+  world's name no longer breaks a shortcut either.
+- **An empty window with an NVIDIA card on Linux is less likely.** Lucerna sets
+  the switch WebKitGTK needs there, unless you set one yourself.
+- **Updated game files reach versions you already installed.** Mojang re-issued
+  282 versions on 2026-12-28; Lucerna now fetches such changes before the game
+  starts, without touching mods or worlds.
+- **CurseForge downloads follow the new key rule.** Lucerna sends the CurseForge
+  key with each download, and says so when a download needs a key and there is
+  none.
+- **Java is no longer lost to an interrupted update.** A new build replaces the
+  old one only once it is complete, and never while a game or server uses it.
+- **Your own server starts while Mojang is down,** if the Java it needs is already
+  there.
 
 ### Security
 
+- **A crafted modpack can no longer delete a `.jar` outside its instance.** A
+  `.mrpack` with a path in place of a file's checksum could lead the cleanup of
+  the download cache to another file. Anything that is not a checksum is now
+  refused.
+- **Lucerna's Java stays up to date (CVE-2026-114938, "Java4Shell").** Before a
+  game or your own server starts, Lucerna installs the newer Java if Mojang has
+  one. A game can be started on the old one instead, and offline play still works.
+- **A vulnerable Java runs with the affected part switched off.** If you chose
+  that Java yourself, Lucerna also warns you, at launch and under the Java
+  choice, because only you can update it.
 - Bumped `zbus` 5.19.2 → 5.19.3 for RUSTSEC-2026-0752, a deadlock in Linux
   programs that add or remove D-Bus objects while they answer calls. Lucerna
   adds its only one at startup, so it was not affected.

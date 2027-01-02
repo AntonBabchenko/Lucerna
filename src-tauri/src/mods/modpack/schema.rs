@@ -211,6 +211,19 @@ pub struct ModpackSummary {
     pub has_overrides: bool,
     pub has_client_overrides: bool,
     pub has_saves_in_overrides: bool,
+    /// Set when a friend made this file (`modpack::friend`).
+    #[serde(default)]
+    pub share: Option<FriendFileInfo>,
+}
+
+/// What a friend's file says about itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct FriendFileInfo {
+    pub share_id: String,
+    pub revision: u32,
+    pub created_unix_ms: f64,
+    /// Names of the jars that lie in the file itself: no site has checked them.
+    pub inside: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -558,6 +571,7 @@ mod tests {
             has_overrides: false,
             has_client_overrides: false,
             has_saves_in_overrides: false,
+            share: None,
         };
         let j = serde_json::to_vec(&s).unwrap();
         let back: ModpackSummary = serde_json::from_slice(&j).unwrap();

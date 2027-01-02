@@ -11,7 +11,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InstanceCoverage } from '$lib/ipc/bindings';
 
 vi.mock('$lib/ipc/bindings', () => ({
-  commands: { modpacksCheckUpdates: vi.fn(), l10nCoverage: vi.fn() },
+  commands: {
+    modpacksCheckUpdates: vi.fn(),
+    l10nCoverage: vi.fn(),
+    friendStatus: vi.fn(async () => ({
+      status: 'ok',
+      data: { last: null, added: 0, removed: 0, updated: 0, version_changed: false },
+    })),
+  },
 }));
 
 import { commands } from '$lib/ipc/bindings';
@@ -61,6 +68,7 @@ const fabricInst = {
   },
   imported_from: null,
   created_from_server: null,
+  from_friend: false,
   java: null,
 };
 

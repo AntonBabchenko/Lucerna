@@ -107,6 +107,7 @@ pub fn migrate_or_seed(app: &tauri::AppHandle) -> Result<()> {
         created_from_server: None,
         handled_log_sig: None,
         java: None,
+        file_access: None,
     };
     write_instance_json(
         &instance_json(app, &id).map_err(|e| Error::io("<instance_json>", e))?,

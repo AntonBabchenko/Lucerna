@@ -37,6 +37,7 @@ pub mod manual_downloads;
 pub mod mc_compat;
 pub mod migration;
 pub mod mod_annotation;
+pub mod mod_lookup;
 pub mod modpack;
 pub mod modrinth;
 pub mod optimise;

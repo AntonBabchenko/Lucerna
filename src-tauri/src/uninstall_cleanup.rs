@@ -7,6 +7,7 @@
 //! the binary, as the single source of truth.
 //!
 //! Two modes:
+//! - `--file-access`: only take back the access entries of limited file access.
 //! - `--list`: produce a localized (EN, or RU for LCID 1049) inventory block —
 //!   one line per directory that would be deleted (label, path, size), plus a
 //!   saved-sign-ins summary and an offline-data-root note when applicable.
@@ -274,15 +275,25 @@ pub fn execute(plan: &CleanupPlan) -> Vec<Report> {
             keychain::delete(&keychain::ai_provider_key(id)),
         ));
     }
+    // While the record of them is still there, and the folders too.
+    let mut keep: Vec<&str> = Vec::new();
+    #[cfg(windows)]
+    {
+        let removed = crate::isolation::service::remove_everything(&plan.default_dir);
+        if removed.is_err() {
+            // Without it nobody could ever take the rest back.
+            keep.push(crate::isolation::plan::RECORD_FILE);
+        }
+        out.push(report("file access entries".to_string(), removed));
+    }
+    if plan.keeps_pointer() {
+        keep.extend(POINTER_FILES);
+    }
     for dir in &plan.dirs {
-        let preserve_pointer = plan.keeps_pointer() && dir.path == plan.default_dir;
-        if preserve_pointer {
+        if !keep.is_empty() && dir.path == plan.default_dir {
             out.push(report(
-                format!(
-                    "dir {} (kept the data-location files: the configured data root is not reachable or the file could not be read)",
-                    dir.path.display()
-                ),
-                remove_children_except(&dir.path, POINTER_FILES),
+                format!("dir {} (kept {})", dir.path.display(), keep.join(", ")),
+                remove_children_except(&dir.path, &keep),
             ));
         } else {
             out.push(report(
@@ -612,6 +623,9 @@ pub fn maybe_run_from_args(identifier: &str) -> Option<i32> {
     if !args.iter().any(|a| a == "--uninstall-cleanup") {
         return None;
     }
+    if args.iter().any(|a| a == "--file-access") {
+        return Some(take_back_file_access(identifier));
+    }
     let list_only = args.iter().any(|a| a == "--list");
     let lang = args
         .iter()
@@ -625,6 +639,25 @@ pub fn maybe_run_from_args(identifier: &str) -> Option<i32> {
         .and_then(|i| args.get(i + 1))
         .map(PathBuf::from);
     Some(run(identifier, list_only, lang, out))
+}
+
+/// `--file-access`: only take back the access entries Lucerna added to folders
+/// (`crate::isolation`). They are of no use without it, so every uninstall does
+/// this, also one that keeps the data. An instance that is started by a later
+/// installation gets them again.
+#[cfg(windows)]
+fn take_back_file_access(identifier: &str) -> i32 {
+    let Some(roaming) = std::env::var_os("APPDATA").map(PathBuf::from) else {
+        eprintln!("APPDATA is not set");
+        return 1;
+    };
+    match crate::isolation::service::remove_everything(&roaming.join(identifier)) {
+        Ok(()) => 0,
+        Err(e) => {
+            println!("FAIL file access entries: {e}");
+            1
+        }
+    }
 }
 
 #[cfg(windows)]

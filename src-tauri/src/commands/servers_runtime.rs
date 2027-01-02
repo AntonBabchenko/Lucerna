@@ -640,7 +640,7 @@ pub async fn server_set_java(
                 reason,
             };
             let exe = crate::java::path::normalize(&path).map_err(|r| refuse(&path, r))?;
-            let report = crate::java::check(&exe, major)
+            let report = crate::java::check(&app, &exe, major)
                 .await
                 .map_err(|r| refuse(&exe.to_string_lossy(), r))?;
             (
@@ -2009,7 +2009,7 @@ pub async fn server_public_address(app: AppHandle, id: String) -> Result<ServerP
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| crate::error::Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).runtime;
     tokio::fs::create_dir_all(&dir)
@@ -2079,6 +2079,8 @@ async fn provision_loader(
                 .await?
                 .component;
             crate::jre::ensure_jre(&component, app, |_, _, _| {}).await?;
+            // Until the installer is done, nothing may replace this runtime.
+            let _java_in_use = crate::jre::lease(&component);
             let java_bin = crate::jre::java_executable_path(&component, app)?;
             create::create_installer_server(base, file, &bytes, &java_bin, label).await?;
             // The install must leave one install Lucerna can start. Say so
@@ -2327,7 +2329,7 @@ pub fn server_read_log(app: AppHandle, id: String, file_name: String) -> Result<
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_logs_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).logs;
     tokio::fs::create_dir_all(&dir)
@@ -3885,7 +3887,7 @@ pub fn server_delete_plugin(app: AppHandle, id: String, filename: String) -> Res
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_plugins_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).plugins;
     tokio::fs::create_dir_all(&dir)
@@ -3905,7 +3907,7 @@ pub async fn server_open_plugins_folder(app: AppHandle, id: String) -> Result<()
 #[tauri::command]
 #[specta::specta]
 pub async fn server_open_mods_folder(app: AppHandle, id: String) -> Result<()> {
-    use tauri_plugin_opener::OpenerExt;
+    use crate::platform::opener::OpenerExt;
     let base = crate::paths::app_dir(&app).map_err(|e| Error::io("<app_dir>", e))?;
     let dir = crate::paths::server_paths(&base, &id).mods;
     tokio::fs::create_dir_all(&dir)
