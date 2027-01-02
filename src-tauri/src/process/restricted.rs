@@ -285,8 +285,8 @@ mod tests {
     }
 
     /// A console program does not start without a desktop it may use. The one
-    /// of a signed-in user admits limited processes. A service's, which the CI
-    /// runner has, does not: open that one to the identities of these tests.
+    /// of a signed-in user admits limited processes, a service's does not: open
+    /// that one to the identities of these tests.
     fn let_limited_children_onto_the_desktop() {
         use windows_sys::Win32::Security::Authorization::{
             ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -439,6 +439,14 @@ mod tests {
         assert_eq!(c.wait().await, Some(7));
         // USERNAME was not in the list, so the child does not have it.
         assert!(r.output().contains("given-%USERNAME%"), "{}", r.output());
+    }
+
+    #[tokio::test]
+    async fn a_game_starts_when_the_launcher_runs_as_administrator() {
+        let mut r = setup(7104);
+        r.token = LimitedToken::create_as_administrator(&sids(7104).0, &r.instance);
+        let mut c = r.start("cmd.exe", &["/d", "/c", "exit", "7"], &[]);
+        assert_eq!(c.wait().await, Some(7));
     }
 
     #[tokio::test]

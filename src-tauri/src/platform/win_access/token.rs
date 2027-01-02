@@ -93,7 +93,11 @@ fn own_token() -> io::Result<Owned> {
 
 /// The user this process runs as.
 pub fn current_user() -> io::Result<Sid> {
-    let buf = query(own_token()?.raw(), TokenUser)?;
+    user_of(own_token()?.raw())
+}
+
+fn user_of(token: HANDLE) -> io::Result<Sid> {
+    let buf = query(token, TokenUser)?;
     // SAFETY: a TOKEN_USER answer whose SID points into `buf`.
     Ok(unsafe { Sid::copy_from((*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid) })
 }
@@ -146,28 +150,35 @@ impl LimitedToken {
             ))?;
         }
         let token = Self(Owned::new(raw).ok_or_else(io::Error::last_os_error)?);
-        token.open_own_objects(&me, instance)?;
+        token.open_own_objects(instance)?;
         token.lower()?;
         Ok(token)
     }
 
     /// What the game creates without naming an access list (events, sections,
-    /// its own threads) must be reachable by the game itself.
-    fn open_own_objects(&self, me: &Owned, instance: &Sid) -> io::Result<()> {
-        let current = query(me.raw(), TokenDefaultDacl)?;
-        // SAFETY: a zeroed trustee is valid; `current` and the SID outlive the
+    /// its own threads) must be reachable by the game itself, in both of
+    /// Windows' checks. The user is named too: a launcher that runs as
+    /// administrator gives such objects to Administrators, which the game is
+    /// not, and the game would end before its first instruction.
+    fn open_own_objects(&self, instance: &Sid) -> io::Result<()> {
+        let current = query(self.0.raw(), TokenDefaultDacl)?;
+        let user = user_of(self.0.raw())?;
+        // SAFETY: a zeroed trustee is valid; `current` and the SIDs outlive the
         // calls; the merged list is freed once after it was copied in.
         unsafe {
-            let mut grant: EXPLICIT_ACCESS_W = std::mem::zeroed();
-            grant.grfAccessPermissions = GENERIC_ALL;
-            grant.grfAccessMode = GRANT_ACCESS;
-            grant.grfInheritance = NO_INHERITANCE;
-            grant.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-            grant.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
-            grant.Trustee.ptstrName = instance.as_psid().cast();
+            let grants = [instance, &user].map(|sid| {
+                let mut grant: EXPLICIT_ACCESS_W = std::mem::zeroed();
+                grant.grfAccessPermissions = GENERIC_ALL;
+                grant.grfAccessMode = GRANT_ACCESS;
+                grant.grfInheritance = NO_INHERITANCE;
+                grant.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                grant.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+                grant.Trustee.ptstrName = sid.as_psid().cast();
+                grant
+            });
             let old = (*current.as_ptr().cast::<TOKEN_DEFAULT_DACL>()).DefaultDacl;
             let mut merged: *mut ACL = std::ptr::null_mut();
-            let code = SetEntriesInAclW(1, &grant, old, &mut merged);
+            let code = SetEntriesInAclW(grants.len() as u32, grants.as_ptr(), old, &mut merged);
             if code != 0 {
                 return Err(io::Error::from_raw_os_error(code as i32));
             }
@@ -206,6 +217,55 @@ impl LimitedToken {
 
     pub(crate) fn raw(&self) -> HANDLE {
         self.0.raw()
+    }
+
+    /// As `create` in a launcher that runs as administrator: what its
+    /// processes create belongs to Administrators, and the user is not named.
+    #[cfg(test)]
+    pub(crate) fn create_as_administrator(common: &Sid, instance: &Sid) -> Self {
+        let token = Self::create(common, instance).unwrap();
+        token.set_default_list("D:(A;;GA;;;BA)(A;;GA;;;SY)");
+        token.open_own_objects(instance).unwrap();
+        token
+    }
+
+    #[cfg(test)]
+    fn set_default_list(&self, sddl: &str) {
+        use windows_sys::Win32::Security::Authorization::{
+            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        };
+        let sddl: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+        let mut sd = std::ptr::null_mut();
+        let (mut present, mut defaulted) = (0, 0);
+        let mut value = TOKEN_DEFAULT_DACL {
+            DefaultDacl: std::ptr::null_mut(),
+        };
+        // SAFETY: out-pointers to locals; the list points into the descriptor,
+        // which is freed after Windows copied the list.
+        unsafe {
+            check(ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                std::ptr::null_mut(),
+            ))
+            .unwrap();
+            check(windows_sys::Win32::Security::GetSecurityDescriptorDacl(
+                sd,
+                &mut present,
+                &mut value.DefaultDacl,
+                &mut defaulted,
+            ))
+            .unwrap();
+            check(SetTokenInformation(
+                self.0.raw(),
+                TokenDefaultDacl,
+                (&raw const value).cast(),
+                size_of_val(&value) as u32,
+            ))
+            .unwrap();
+            windows_sys::Win32::Foundation::LocalFree(sd);
+        }
     }
 
     /// Read the token back: is it limited the way it was asked to be?
