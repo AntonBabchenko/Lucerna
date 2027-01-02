@@ -230,8 +230,8 @@ wiremock = "0.6.5"
 
 [target.'cfg(windows)'.dev-dependencies]
 # `CommandLineToArgvW`, to check `process::restricted`'s quoting against Windows'
-# own parser; the calls that open a service's desktop to its test children. Tests only.
-windows-sys = { version = "0.59", features = ["Win32_UI_Shell", "Win32_System_StationsAndDesktops"] }
+# own parser. Tests only.
+windows-sys = { version = "0.59", features = ["Win32_UI_Shell"] }
 
 [profile.dev]
 # Local disk is the bottleneck during test/dev builds on the maintainer's

@@ -284,97 +284,6 @@ mod tests {
         v
     }
 
-    /// A console program does not start without a desktop it may use. The one
-    /// of a signed-in user admits limited processes, a service's does not: open
-    /// that one to the identities of these tests.
-    fn let_limited_children_onto_the_desktop() {
-        use windows_sys::Win32::Security::Authorization::{
-            ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
-        };
-        use windows_sys::Win32::Security::{
-            SetUserObjectSecurity, DACL_SECURITY_INFORMATION, LABEL_SECURITY_INFORMATION,
-            PSECURITY_DESCRIPTOR,
-        };
-        use windows_sys::Win32::System::StationsAndDesktops::{
-            CloseDesktop, CloseWindowStation, GetProcessWindowStation, GetThreadDesktop,
-            GetUserObjectInformationW, OpenDesktopW, OpenWindowStationW, UOI_FLAGS, UOI_NAME,
-            USEROBJECTFLAGS,
-        };
-        use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-        const WSF_VISIBLE: u32 = 1;
-        // READ_CONTROL, WRITE_DAC and WRITE_OWNER: what replacing a list and a
-        // label takes.
-        const CHANGE: u32 = 0x0002_0000 | 0x0004_0000 | 0x0008_0000;
-
-        fn name_of(object: HANDLE) -> Vec<u16> {
-            let mut name = vec![0u16; 256];
-            let mut need = 0;
-            // SAFETY: a live handle, and a buffer with its size in bytes.
-            check(unsafe {
-                GetUserObjectInformationW(
-                    object,
-                    UOI_NAME,
-                    name.as_mut_ptr().cast(),
-                    512,
-                    &mut need,
-                )
-            })
-            .unwrap();
-            name
-        }
-
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| {
-            let me = crate::platform::win_access::token::current_user().unwrap();
-            let (common, _) = sids(0);
-            let rules: Vec<u16> = format!(
-                "D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{me})(A;;GA;;;{common})S:(ML;;NW;;;LW)\0"
-            )
-            .encode_utf16()
-            .collect();
-            // SAFETY: the two borrowed handles belong to this process and
-            // thread; the opened ones are closed once; every buffer outlives
-            // its call; the descriptor is freed after its last use.
-            unsafe {
-                let station = GetProcessWindowStation();
-                let mut flags: USEROBJECTFLAGS = std::mem::zeroed();
-                let (size, mut need) = (size_of::<USEROBJECTFLAGS>() as u32, 0);
-                check(GetUserObjectInformationW(
-                    station,
-                    UOI_FLAGS,
-                    (&raw mut flags).cast(),
-                    size,
-                    &mut need,
-                ))
-                .unwrap();
-                if flags.dwFlags & WSF_VISIBLE != 0 {
-                    return;
-                }
-                let desktop = name_of(GetThreadDesktop(GetCurrentThreadId()));
-                let station = OpenWindowStationW(name_of(station).as_ptr(), 0, CHANGE);
-                assert!(!station.is_null(), "{}", io::Error::last_os_error());
-                let desktop = OpenDesktopW(desktop.as_ptr(), 0, 0, CHANGE);
-                assert!(!desktop.is_null(), "{}", io::Error::last_os_error());
-
-                let mut list: PSECURITY_DESCRIPTOR = std::ptr::null_mut();
-                check(ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                    rules.as_ptr(),
-                    SDDL_REVISION_1,
-                    &mut list,
-                    std::ptr::null_mut(),
-                ))
-                .unwrap();
-                let parts = DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION;
-                for object in [station, desktop] {
-                    check(SetUserObjectSecurity(object, &parts, list)).unwrap();
-                }
-                windows_sys::Win32::Foundation::LocalFree(list);
-                CloseDesktop(desktop);
-                CloseWindowStation(station);
-            }
-        });
-    }
-
     struct Run {
         _dir: TempDir,
         log: PathBuf,
@@ -383,7 +292,6 @@ mod tests {
         instance: Sid,
     }
     fn setup(n: u32) -> Run {
-        let_limited_children_onto_the_desktop();
         let dir = TempDir::new().unwrap();
         let work = dir.path().join("игра folder");
         std::fs::create_dir(&work).unwrap();
@@ -459,9 +367,10 @@ mod tests {
         assert_ne!(c.wait().await, Some(0));
         assert!(!r.output().contains("passwords"));
         // The same command finds it where the instance may read.
-        let g = r.work.join("s.txt");
-        std::fs::write(&g, b"passwords").unwrap();
-        let mut c = r.start("findstr.exe", &["pass", g.to_str().unwrap()], &[]);
+        // By its name alone: findstr cannot open a path with letters that the
+        // system's code page lacks, and the folder has some.
+        std::fs::write(r.work.join("s.txt"), b"passwords").unwrap();
+        let mut c = r.start("findstr.exe", &["pass", "s.txt"], &[]);
         assert_eq!(c.wait().await, Some(0), "{}", r.output());
     }
 
