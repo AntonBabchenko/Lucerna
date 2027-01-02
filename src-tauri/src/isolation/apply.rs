@@ -165,6 +165,10 @@ fn walk(dir: &Path, depth: usize, f: &mut dyn FnMut(&Path, bool) -> Result<bool>
 /// Give every multi-name file under `dir` a file of its own. `only_ours`: in a
 /// user's folder, only those that share a file with Lucerna's data.
 fn unshare(dir: &Path, only_ours: Option<&Path>) -> Result<()> {
+    // Real paths on both sides: Windows names the links by theirs, and the data
+    // folder may be given through a junction or by a short name.
+    let real = |p: &Path| std::fs::canonicalize(p).map_err(|e| cannot(p, e));
+    let only_ours = only_ours.map(real).transpose()?;
     walk(dir, usize::MAX, &mut |path, is_dir| {
         if is_dir {
             return Ok(true);
@@ -172,8 +176,8 @@ fn unshare(dir: &Path, only_ours: Option<&Path>) -> Result<()> {
         if acl::link_count(path).map_err(|e| cannot(path, e))? < 2 {
             return Ok(true);
         }
-        if let Some(data) = only_ours {
-            let names = acl::names_of(path).map_err(|e| cannot(path, e))?;
+        if let Some(data) = &only_ours {
+            let names = acl::names_of(&real(path)?).map_err(|e| cannot(path, e))?;
             if !names.iter().any(|n| within(n, data)) {
                 return Ok(true);
             }

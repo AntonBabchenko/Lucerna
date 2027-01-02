@@ -317,6 +317,27 @@ fn a_folder_of_the_users_opens_as_asked_and_closes_again() {
     assert_eq!(w.lists(), before);
 }
 
+// Windows names the other links of a file by their real path. The data folder
+// may be written another way: through a junction, or with a short name like the
+// `RUNNER~1` of the temp folder on CI.
+#[test]
+fn a_file_of_the_store_is_known_when_the_data_folder_is_behind_a_link() {
+    let mut w = world();
+    let out = w.dir.path().join("out");
+    let stored = w.l.data_root.join("mods-store/ab");
+    fs::create_dir(&out).unwrap();
+    fs::hard_link(&stored, out.join("linked")).unwrap();
+    let door = w.dir.path().join("door");
+    junction::create(&w.l.data_root, &door).unwrap();
+    w.l.data_root = door;
+    w.l.folders = vec![AllowedFolder {
+        path: out.display().to_string(),
+        write: true,
+    }];
+    enable(&w.l).unwrap();
+    assert_eq!(acl::link_count(&out.join("linked")).unwrap(), 1);
+}
+
 #[test]
 fn links_to_places_that_are_not_allowed_are_named() {
     let mut w = world();
